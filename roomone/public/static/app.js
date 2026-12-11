@@ -19,7 +19,7 @@
   }
 
   /* A room opens from its own level up. The server sends the names of the levels and of any further room this member is in. */
-  var LEVEL = ["Thirty days", "Room One"];
+  var LEVEL = ["The Big 30", "Room One"];
   var ROOMS = {
     start: { slug: "start", min: 0, sub: "Say GM. Show your work. Ask for help.", hello: "This is where you start." },
     roomone: { slug: "room-one", min: 1, sub: "For everyone who finished the thirty days.", hello: "Welcome to Room One." },

@@ -12,7 +12,7 @@ const TOPICS = ["General", "Ecom"];
 /** The level a member needs for each room: 0 the thirty days, 1 Room One, 2 Restricted. */
 const ROOM_LEVEL = { start: 0, roomone: 1, wins: 1, restricted: 2 };
 /** Names of the levels. A member is only ever sent the names up to Room One, unless they were invited further. */
-const LEVEL_NAMES = ["Thirty days", "Room One", "Restricted"];
+const LEVEL_NAMES = ["The Big 30", "Room One", "Restricted"];
 /** Rooms above Room One: their name and text reach the browser only for members who are in them. */
 const TOP_ROOMS = { restricted: { slug: "restricted", min: 2, sub: "By invitation.", hello: "Welcome to Restricted." } };
 const GM_ROOMS = ["start", "roomone"];
@@ -229,7 +229,7 @@ ${body}
 const topBar = () => `<div class="top"><a class="mark" href="/">Room One</a></div>`;
 const footer = () => `<footer class="wrap">
   <div class="foot">
-    <a href="/how">How it works</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:${CONTACT}">Contact</a>
+    <a href="/what">What is Room One</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:${CONTACT}">Contact</a>
   </div>
 </footer>`;
 
@@ -250,13 +250,6 @@ const ICONS = {
 };
 const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 
-const emailForm = () => `<form class="gate-form" method="post" action="/join">
-        <input type="hidden" name="step" value="1">
-        <div class="gate-row">
-          <input name="email" type="email" required maxlength="120" autocomplete="email" placeholder="email" aria-label="Email">
-          <button class="btn big" type="submit">Enter</button>
-        </div>
-      </form>`;
 function landingPage(m) {
   return layout("Room One", `<div class="intro" aria-hidden="true">${LOGO}</div>
 <main class="gate">
@@ -264,35 +257,49 @@ function landingPage(m) {
     <h1>Room One</h1>
     <p class="gate-enter"><a class="btn join" href="${m ? "/app" : "/join"}">${m ? "Enter" : "Join"}</a></p>
   </div>
-  <p class="gate-links">${m ? "" : '<a href="/login">Log in</a>'}<a href="/how">How it works</a></p>
+  <p class="gate-links">${m ? "" : '<a href="/login">Log in</a>'}<a href="/what">What is Room One</a></p>
 </main>`, { video: true });
 }
-/** Why join, in plain words: what you do, what you get, what opens after day 30, what it costs. */
-function howPage(m, free, until) {
-  return layout("How it works | Room One", `<header class="wrap">${topBar()}</header>
+/** What Room One is: who it is for, why it exists, what you get, and the thirty-day test that comes first. */
+function whatPage(m, free, until) {
+  return layout("What is Room One | Room One", `<header class="wrap">${topBar()}</header>
 <main class="prose how">
-  <h1>Thirty days. Then the room.</h1>
-  <p class="how-lead">Room One is for people who are building something online and want to do it every day, next to others who do the same.</p>
-  <h2>Every day, for thirty days</h2>
+  <h1>What is Room One?</h1>
+  <p class="how-lead">Room One is one network for entrepreneurs who are serious. You do business here, you network here and you get things done here.</p>
+
+  <h2>Who it is for</h2>
+  <p>For entrepreneurs who mean it. Most members build in ecommerce. Around that we work on crypto, on life and on development. If you want to work every day and you finish what you start, this is your place.</p>
+
+  <h2>Why it exists</h2>
+  <p>Building alone is slow, and most groups online are full of talk. Room One is one place with people who have the same hard mindset as you: people who get things done, and who help where help is needed.</p>
+
+  <h2>What you get</h2>
+  <ul>
+    <li><b>One big network.</b> People who work the way you work.</li>
+    <li><b>People for your work.</b> Do you have a job to do? Here you find the people who fix it.</li>
+    <li><b>Business inside the platform.</b> You build, sell and team up here.</li>
+    <li><b>A system for your day.</b> A dashboard, short tasks and a chat that keep you at work.</li>
+  </ul>
+
+  <h2>First: The Big 30</h2>
+  <p>Nobody walks straight in. You start with a test of thirty days, The Big 30. You work hard, every day:</p>
   <ol>
     <li><b>Say GM</b> in the chat at the time you chose to get up.</li>
     <li><b>Do the work</b> on your one path.</li>
     <li><b>Show it</b> in the chat. Nobody judges it. We look, so we know you are really at work.</li>
-    <li><b>Log your day:</b> your work, your number, your sleep and your sport.</li>
+    <li><b>Fill in your day:</b> your work, your result, your sleep and your sport.</li>
   </ol>
-  <h2>What you get while you do it</h2>
-  <ul>
-    <li>A dashboard with your thirty days, your streak and your own numbers.</li>
-    <li>Short tasks, most of them on ecom, that you can do the same day.</li>
-    <li>People on the same road, to ask and to help.</li>
-  </ul>
-  <h2>What opens after day 30</h2>
-  <p>We look at your run: the days you logged and your GMs. When you made it, Room One opens. That is one room with everyone who finished, a place for wins, teams to build with and direct messages. From there, further rooms open by invitation.</p>
+  <p>In these thirty days you prove that you are worth a seat at the table in Room One.</p>
+
+  <h2>After The Big 30</h2>
+  <p>We look at your thirty days: the days you filled in and your GMs. When you made it, Room One opens. That is the room with everyone who finished, a place for wins, teams to build with and direct messages. From there, further rooms open by invitation.</p>
+
   <h2>What it costs</h2>
   <p>${free ? (until ? `Room One is free until ${until}. Join before that day and your account stays free for good. From ${until} it costs €30 a month from day one.` : "Room One is free right now.") : "Room One costs €30 a month from day one. You can cancel any month."}</p>
+
   <h2>What it is not</h2>
-  <p>Room One does not promise that you will earn money. It gives you a structure and people. The work is yours.</p>
-  ${m ? '<p class="how-go"><a class="btn big" href="/app">Enter</a></p>' : `<div class="how-go">${emailForm()}</div>`}
+  <p>Room One does not promise that you will earn money, and nothing here is financial advice. It gives you a system and people. The work is yours.</p>
+  <p class="how-go"><a class="btn big" href="${m ? "/app" : "/join"}">${m ? "Enter" : "Join"}</a></p>
 </main>
 ${footer()}`);
 }
@@ -468,8 +475,8 @@ function appPage(m) {
           <button type="button" class="ch" data-view="program" aria-current="true">${icon("dash")}<span>Dashboard</span></button>
           <button type="button" class="ch" data-view="training">${icon("book")}<span>Training</span></button>
         </nav>
-        <nav class="nav" aria-label="Thirty days">
-          <span class="cat">Thirty days</span>
+        <nav class="nav" aria-label="The Big 30">
+          <span class="cat">The Big 30</span>
           <button type="button" class="ch" data-room="start"><i>#</i><span>start</span></button>
         </nav>
         <nav class="nav" aria-label="Room One">
@@ -679,7 +686,7 @@ function appPage(m) {
 
     <section class="view" id="v-chat" hidden>
       <details class="pin" id="pin" hidden>
-        <summary>How the thirty days work</summary>
+        <summary>How The Big 30 works</summary>
         <ol>
           <li><b>Say GM here every day</b> at the time you set. That is how we see you are up.</li>
           <li><b>Show your work here every day.</b> What you did, and your number.</li>
@@ -1367,7 +1374,8 @@ async function route(req, env) {
   }
 
   if (path === "/") return html(landingPage(m));
-  if (path === "/how") return html(howPage(m, freeNow(env), freeUntilText(env)));
+  if (path === "/what") return html(whatPage(m, freeNow(env), freeUntilText(env)));
+  if (path === "/how") return redirect("/what");
   if (path === "/terms") return html(termsPage(m, freeNow(env), freeUntilText(env)));
   if (path === "/privacy") return html(privacyPage(m));
 
