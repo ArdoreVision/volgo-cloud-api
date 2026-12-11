@@ -657,7 +657,7 @@ async function apiState(env, m) {
   };
   if (m.admin) {
     const all = await DB.prepare("SELECT id, name, email, level, status, free, verified, sub_status FROM members ORDER BY id LIMIT 1000").all();
-    out.members = all.results.map((x) => ({ id: x.id, name: x.name, email: x.email, level: x.level, status: x.status, free: !!x.free, verified: !!x.verified, sub: SUB_OK.includes(x.sub_status) }));
+    out.members = all.results.map((x) => ({ id: x.id, name: x.name, email: x.email, level: x.level, status: x.status, free: !!x.free, verified: !!x.verified, sub: SUB_OK.includes(x.sub_status), owner: isAdmin(env, x.email) }));
   }
   return json(out);
 }
