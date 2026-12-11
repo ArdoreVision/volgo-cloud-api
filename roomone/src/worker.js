@@ -161,7 +161,7 @@ function layout(title, body, opts = {}) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<meta name="description" content="Room One. One path, thirty days, then the door.">
+<meta name="description" content="Room One. Training and a network. Not for everyone.">
 ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -186,56 +186,35 @@ const footer = () => `<footer class="wrap">
 </footer>`;
 
 function landingPage(m, seatsLeft) {
-  const cta = m ? '<a class="btn big" href="/app">Enter</a>' : '<a class="btn big" href="/join">Take your seat</a>';
-  const seatNote = seatsLeft > 0
-    ? `${seatsLeft} of ${SEATS} founding seats left. The first thirty walk Big30 free.`
-    : "€30 a month, from day one.";
+  const cta = m ? '<a class="btn big" href="/app">Enter</a>' : '<a class="btn big" href="/join">Start</a>';
   return layout("Room One", `<header class="wrap">
   ${topBar(m)}
-  <section class="hero">
-    <div>
-      <h1>Room <i>One</i></h1>
-      <p class="line">Prove your way in.</p>
-      <p>One path. Thirty days. Then the door.</p>
-      ${cta}
-      <span class="note">${esc(seatNote)}</span>
-    </div>
-    <div class="door" aria-hidden="true"><div class="leaf"><b>I</b></div></div>
-  </section>
 </header>
-<main class="wrap">
-  <section class="steps3">
-    <span class="label">The way in</span>
-    <h2>Three steps. Each one higher than the last.</h2>
-    <article class="room">
-      <span class="num">I</span>
-      <div><h3>Big30</h3><p><strong>Pick one path. Walk it for thirty days.</strong> You start alone. You meet others on the way.</p></div>
-      <span class="label">The path</span>
-    </article>
-    <article class="room">
-      <span class="num">II</span>
-      <div><h3>Room One</h3><p><strong>Pass, and the door opens.</strong> Here you build more, and you build it with others.</p></div>
-      <span class="label">The room</span>
-    </article>
-    <article class="room">
-      <span class="num">III</span>
-      <div><h3>Restricted</h3><p><strong>By invite only.</strong> Those above you sit here. And there is higher still.</p></div>
-      <span class="label">The invite</span>
-    </article>
+<main class="wrap lp">
+  <section class="say">
+    <p>This is not for everyone.</p>
+    <p>You work for thirty days, with people who work too.</p>
+    <p>Stop playing games and play this one.</p>
+    ${cta}
   </section>
-  <section class="price" id="price">
-    <div>
-      <span class="label">The price</span>
-      <p class="sum">€30<small>A month. Cancel any month.${seatsLeft > 0 ? " The first thirty members walk Big30 free." : ""}</small></p>
-    </div>
-    <div>
-      <ol class="flow">
-        <li>Make your account.</li>
-        <li>Pick one path.</li>
-        <li>Day one starts.</li>
-      </ol>
-      ${cta}
-    </div>
+  <section class="more">
+    <details>
+      <summary>Training</summary>
+      <p>Dropshipping. Branding. Ads. Websites. Apps. You learn it by doing it, day by day.</p>
+    </details>
+    <details>
+      <summary>Network</summary>
+      <p>Chats, teams and one to one. You work with others and you get things done.</p>
+    </details>
+    <details>
+      <summary>Restricted</summary>
+      <p>Opens on day 31. For those who kept the code for thirty days and made a sale. Inside sit the ones who made it too.</p>
+    </details>
+  </section>
+  <section class="go">
+    <p class="sum">€30 a month.</p>
+    <p class="note">You enter Room One at once.${seatsLeft > 0 ? ` The first thirty enter free. ${seatsLeft} left.` : ""}</p>
+    ${cta}
   </section>
 </main>
 ${footer()}`);
@@ -254,7 +233,7 @@ const field = (label, name, type, extra = "") =>
   `<label class="field"><span class="label">${label}</span><input id="f-${name}" name="${name}" type="${type}" required ${extra}></label>`;
 
 function joinPage(error, v = {}, seatsLeft = 0) {
-  return authPage("Take your seat", "Join", `<p class="lead">${seatsLeft > 0 ? `${seatsLeft} of ${SEATS} founding seats left. They walk Big30 free.` : "Membership is €30 a month. You pay after you confirm your email."}</p>
+  return authPage("Take your seat", "Join", `<p class="lead">${seatsLeft > 0 ? `The first thirty enter free. ${seatsLeft} left.` : "Membership is €30 a month. You pay after you confirm your email."}</p>
   ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
   <form method="post" action="/join">
     ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" value="${esc(v.name)}"`)}
@@ -297,8 +276,8 @@ function verifyPage(m, note, devLink) {
   <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
 }
 function payPage(m, note) {
-  return authPage("One step left", no(m.id), `<p class="lead">The founding seats are taken. Membership is €30 a month. Cancel any month.</p>
-  ${m.level >= 1 ? '<p class="lead">You passed Big30. Room One opens when your membership starts.</p>' : ""}
+  return authPage("One step left", no(m.id), `<p class="lead">The free seats are taken. Membership is €30 a month. Cancel any month.</p>
+  ${m.level >= 1 ? '<p class="lead">You made it. Restricted opens when your membership starts.</p>' : ""}
   ${note ? `<p class="err" role="alert">${esc(note)}</p>` : ""}
   <p style="margin-top:28px"><a class="btn big" href="/pay">Start my membership</a></p>
   <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
@@ -314,11 +293,11 @@ function termsPage(m) {
   <h1>The terms</h1>
   <p>${esc(COMPANY_LINE)}. Questions: <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
   <h2>What Room One is</h2>
-  <p>Room One is a members' platform. In Big30 you pick one path and log thirty days. Members who pass can be let into Room One, and later be invited to Restricted. Who passes and who is invited is decided by Room One.</p>
+  <p>Room One is a members' platform with training and a network. You enter Room One at once, pick one path and log thirty days. From day 31, members who kept the code and made a sale can be let into Restricted. Who is let in is decided by Room One.</p>
   <h2>No promise of income</h2>
   <p>Room One gives you a structure and a group. It does not promise that you will earn money, and nothing on the platform is financial, legal or tax advice. What you do with your path is your own choice and your own risk.</p>
   <h2>Price and payment</h2>
-  <p>Membership costs €30 a month, paid through Stripe. The first thirty members walk Big30 free. Entering Room One or Restricted needs a paid membership.</p>
+  <p>Membership costs €30 a month, paid through Stripe. The first thirty members enter free. Entering Restricted needs a paid membership.</p>
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Conduct</h2>
@@ -365,8 +344,7 @@ function appPage(m) {
       <span class="label">Rooms</span>
       <button type="button" data-room="path">The path</button>
       <button type="button" data-room="wins">Wins</button>
-      <button type="button" data-room="roomone">Room One <small data-lock="1">Locked</small></button>
-      <button type="button" data-room="restricted">Restricted <small data-lock="2">Locked</small></button>
+      <button type="button" data-room="restricted">Restricted <small data-lock="1">Locked</small></button>
     </nav>
     <nav class="nav" aria-label="People">
       <span class="label">People</span>
@@ -387,13 +365,12 @@ function appPage(m) {
     <div class="status" id="status" role="status">Opening Room One.</div>
 
     <section class="view" id="v-program">
-      <span class="label">Big30</span>
+      <span class="label">Room One</span>
       <h1>One path. Thirty days.</h1>
-      <p class="lead">You start alone. Log each day. On day thirty we look at what you did.</p>
+      <p class="lead">Log each day. Keep the code. On day thirty we look at what you did.</p>
       <div class="ladder" id="ladder">
-        <div data-step="0" class="here"><span class="label">I</span><b>Big30</b><span>The path. Thirty days.</span></div>
-        <div data-step="1"><span class="label">II</span><b>Room One</b><span>Pass, and you build with others.</span></div>
-        <div data-step="2"><span class="label">III</span><b>Restricted</b><span>By invite only.</span></div>
+        <div data-step="0" class="here"><span class="label">I</span><b>Room One</b><span>Thirty days. Everyone starts here.</span></div>
+        <div data-step="1"><span class="label">II</span><b>Restricted</b><span>From day 31. For those who made it.</span></div>
       </div>
       <div class="cols">
         <div>
@@ -486,7 +463,7 @@ function appPage(m) {
     <section class="view" id="v-members" hidden>
       <span class="label">Owner</span>
       <h1>The members.</h1>
-      <p class="lead">Set who passes. Level II opens Room One, level III opens Restricted.</p>
+      <p class="lead">Set who made it. Restricted opens for a member at that level with a paid membership.</p>
       <p class="linkbox" id="reset-box" hidden></p>
       <div class="scroll-x">
         <table class="board">
@@ -632,8 +609,7 @@ async function readJson(req) {
 async function roomFor(env, m, raw) {
   raw = String(raw || "");
   if (raw === "path" || raw === "wins") return { id: raw, ok: true };
-  if (raw === "roomone") return { id: raw, ok: m.admin || (m.level >= 1 && subOk(m)), why: m.level >= 1 ? "pay" : "level" };
-  if (raw === "restricted") return { id: raw, ok: m.admin || (m.level >= 2 && subOk(m)), why: m.level >= 2 ? "pay" : "level" };
+  if (raw === "restricted") return { id: raw, ok: m.admin || (m.level >= 1 && subOk(m)), why: m.level >= 1 ? "pay" : "level" };
   let x = /^team:(\d{1,9})$/.exec(raw);
   if (x) {
     const r = await env.DB.prepare("SELECT 1 AS y FROM team_members WHERE team = ? AND member = ?").bind(Number(x[1]), m.id).first();
@@ -779,7 +755,7 @@ async function handleApi(req, env, url, m) {
     if (!t) return json({ error: "That member does not exist." }, 404);
     if (path === "/api/admin/level") {
       const level = Number(b.level);
-      if (![0, 1, 2].includes(level)) return json({ error: "Pick a level." }, 400);
+      if (![0, 1].includes(level)) return json({ error: "Pick a level." }, 400);
       await DB.prepare("UPDATE members SET level = ? WHERE id = ?").bind(level, t.id).run();
       return json({ ok: true });
     }
