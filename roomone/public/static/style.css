@@ -477,3 +477,24 @@ html.in body{font-size:15px;line-height:1.45}
 .af-text{width:100%;padding:11px 13px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r);resize:vertical;line-height:1.5}
 .af-rules{margin-top:26px}
 #v-affiliate .card .btn.small{justify-self:start}
+
+/* ---------- member cards and message labels ---------- */
+.pop-card{display:grid;gap:8px;width:100%;margin-top:12px}
+.pop-card>div{display:grid;gap:1px;padding:10px 12px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r)}
+.pop-card .k{font-size:12px;color:var(--dim)}
+.looks{display:block;font-size:12px;color:var(--dim)}
+.who-t{display:grid!important;min-width:0}
+.who-t span,.who-t small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who-t small{font-size:11px;color:var(--dim)}
+.filterbar,.tagbar{flex:none;display:flex;align-items:center;gap:8px;padding:8px 24px;overflow-x:auto;scrollbar-width:none}
+.filterbar{border-bottom:1px solid var(--line)}
+.tagbar{padding-bottom:6px}
+.tagset{display:flex;gap:6px}
+.tg{flex:none;padding:3px 10px;background:var(--glass);border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--soft);cursor:pointer;white-space:nowrap}
+.tg:hover{color:var(--ink);border-color:var(--line2)}
+.tg.on{background:var(--ink);border-color:var(--ink);color:#000}
+.tg-in{display:inline-block;margin-right:8px;padding:0 8px;cursor:default;color:var(--lit);border-color:rgba(169,200,255,.4)}
+#direct-rows .row span+span{margin-top:1px}
+@media (max-width:760px){.filterbar,.tagbar{padding-left:12px;padding-right:12px}}
+.preview{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 24px;background:rgba(169,200,255,.1);border-bottom:1px solid rgba(169,200,255,.35);font-size:13px;color:var(--ink)}
+@media (max-width:760px){.preview{padding:9px 14px}}
