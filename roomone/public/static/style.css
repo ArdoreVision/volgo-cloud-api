@@ -470,3 +470,10 @@ html.in body{font-size:15px;line-height:1.45}
 .onvideo .steps li.on span{background:rgba(255,255,255,.86);border-color:rgba(255,255,255,.86)}
 .onvideo .steps li span{border-color:rgba(255,255,255,.4)}
 .onvideo .plainsteps b{color:rgba(255,255,255,.92)}
+
+/* ---------- affiliate ---------- */
+.af-link{margin-top:26px}
+.af-link input{font-variant-numeric:tabular-nums}
+.af-text{width:100%;padding:11px 13px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r);resize:vertical;line-height:1.5}
+.af-rules{margin-top:26px}
+#v-affiliate .card .btn.small{justify-self:start}

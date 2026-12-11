@@ -33,6 +33,7 @@
     sleep: { slug: "Sleep", sub: "Hours per night.", space: "home", nav: "program" },
     finance: { slug: "Finance", sub: "Money in, money out.", space: "home", nav: "program" },
     training: { slug: "Training", sub: "Do one, show it, mark it done.", space: "home" },
+    affiliate: { slug: "Affiliate", sub: "Share your link. Earn when people pay.", space: "home" },
     lesson: { slug: "Training", sub: "Do it, show it, mark it done.", space: "home", nav: "training" },
     members: { slug: "Members", sub: "Owner only.", space: "home" },
     teams: { slug: "Teams", sub: "Find or start a team.", space: "home", min: 1 },
@@ -94,7 +95,7 @@
   }
 
   /* ---------- frame: rail, side, bar ---------- */
-  var VIEWS = ["program", "work", "sport", "sleep", "finance", "training", "lesson", "chat", "teams", "direct", "account", "members"];
+  var VIEWS = ["program", "work", "sport", "sleep", "finance", "training", "affiliate", "lesson", "chat", "teams", "direct", "account", "members"];
   function setHash(h) { try { history.replaceState(null, "", "#" + h); } catch (e) { /* ignore */ } }
   function setBar(glyph, title, sub) {
     $("bar-glyph").textContent = glyph || "";
@@ -152,6 +153,7 @@
     if (pg.space) setSpace(pg.space); else markNav();
     if (pg.space === "home") lastHome = { view: v === "lesson" ? "training" : v };
     setHash(v === "lesson" ? "training" : v);
+    if (v === "affiliate") loadAffiliate();
     // Coming back to the dashboard: fetch fresh data, so today's list shows what was just done elsewhere.
     if (v === "program" && S && Date.now() - lastLoad > 1500) load().catch(function () {});
     syncPeople(); renderUnread();
@@ -896,6 +898,50 @@
     $("lesson-save").disabled = true;
     api("/api/admin/lesson", body).then(function () { resetLessonForm(); setStatus(""); return load(); }, fail).then(function () { $("lesson-save").disabled = false; });
   });
+
+  /* ---------- affiliate ---------- */
+  function copyText(text, btn) {
+    var done = function () { var t = btn.textContent; btn.textContent = "Copied"; setTimeout(function () { btn.textContent = t; }, 1400); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { setStatus("Select the text and copy it yourself."); });
+    else setStatus("Select the text and copy it yourself.");
+  }
+  function loadAffiliate() {
+    api("/api/affiliate").then(function (a) {
+      var has = !!a.username;
+      $("af-pct").textContent = a.percent + "%";
+      $("af-url").value = has ? a.link : "";
+      $("af-copy").disabled = !has;
+      $("af-nouser").hidden = has;
+      $("af-bio").value = "Building online, every day. Join me in Room One (affiliate link): " + (has ? a.link : "");
+      $("af-post").value = "I joined Room One: thirty days of real work, every day, and then a network of people who get things done.\n\nIf you are serious about building online, this is the place.\n\nJoin through my link (affiliate link): " + (has ? a.link : "");
+      var per = Math.floor(a.price * a.percent / 100);
+      stats("af-stats", [[String(a.joined), "Joined through your link"], [String(a.paying), "Paying now"], [euro(a.earned), "Earned in total"], [euro(a.owed), "Still to be paid to you"]]);
+      $("af-freenote").textContent = (a.free ? "Room One is free until " + a.until + ". People who join before then pay nothing, so they bring no commission. From " + a.until + " every new member pays " + euro(a.price) + " a month: that is " + euro(per) + " a month for you, per person." : "Every member pays " + euro(a.price) + " a month: that is " + euro(per) + " a month for you, per person who stays.");
+      var body = $("af-rows");
+      if (!a.all) return;
+      body.textContent = "";
+      a.all.forEach(function (r) {
+        body.appendChild(el("tr", null,
+          el("td", { text: r.name + (r.username ? " @" + r.username : "") }),
+          el("td", { text: r.email }),
+          el("td", { class: "n", text: String(r.joined) }),
+          el("td", { class: "n", text: euro(r.earned) }),
+          el("td", { class: "n", text: euro(r.paid) }),
+          el("td", { class: "n", text: euro(r.owed) }),
+          el("td", null, r.owed > 0 ? el("button", { type: "button", text: "I paid this", onclick: function (ev) {
+            var b = ev.target;
+            if (b.getAttribute("data-sure") !== "1") { b.setAttribute("data-sure", "1"); b.textContent = "Press again: paid " + euro(r.owed) + "?"; return; }
+            api("/api/admin/payout", { member: r.id }).then(loadAffiliate, fail);
+          } }) : null)));
+      });
+      $("af-empty").hidden = a.all.length > 0;
+    }, fail);
+  }
+  $("af-copy").addEventListener("click", function () { copyText($("af-url").value, $("af-copy")); });
+  (function () {
+    var bs = document.querySelectorAll("[data-copy]");
+    for (var i = 0; i < bs.length; i++) (function (b) { b.addEventListener("click", function () { copyText($(b.getAttribute("data-copy")).value, b); }); })(bs[i]);
+  })();
 
   /* ---------- account ---------- */
   var nameFilled = false;
