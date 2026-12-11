@@ -22,7 +22,7 @@
   var LEVELS_TO_SET = ["Room One", "Restricted"];
   var ROOMS = {
     path: { slug: "the-path", sub: "Say what you did. Meet the others." },
-    wins: { slug: "wins", sub: "Numbers only." },
+    wins: { slug: "wins", sub: "Share a win. Show the number." },
     ecom: { slug: "ecom", sub: "Products, shops, ads." },
     sales: { slug: "sales", sub: "Leads, offers, follow-up." },
     development: { slug: "development", sub: "Websites, apps, tools." },
@@ -39,7 +39,7 @@
     board: { slug: "the-board", sub: "Every runner, every day.", space: "home" },
     training: { slug: "training", sub: "Read one, do it, mark it done.", space: "home" },
     lesson: { slug: "training", sub: "Read it, do it, mark it done.", space: "home", nav: "training" },
-    code: { slug: "the-code", sub: "Seven rules. No more.", space: "home" },
+    code: { slug: "the-code", sub: "What Room One stands for.", space: "home" },
     members: { slug: "members", sub: "Owner only.", space: "home" },
     teams: { slug: "groups", sub: "Find or start a group.", space: "find" },
     direct: { slug: "people", glyph: "@", sub: "Find a person and write.", space: "dm" },
@@ -315,11 +315,17 @@
       grid.appendChild(el("span", { class: cls.trim(), text: String(i) }));
     }
     $("t-logged").textContent = String(logged);
-    $("t-missed").textContent = String(missed);
+    $("t-left").textContent = String(!me.path || d < 1 ? 30 : Math.max(0, 30 - d));
     $("t-up").textContent = String(up);
     $("t-streak").textContent = String(streak());
     $("dash-date").textContent = dateLabel(S.today, true);
-    $("dash-title").textContent = !me.path ? "Room One" : (d < 1 ? "Day one is " + dateLabel(me.start) : (d <= 30 ? "Day " + d + " of 30" : "Thirty days done"));
+    var title = $("dash-title");
+    title.textContent = "";
+    if (me.path && d >= 1 && d <= 30) {
+      title.appendChild(el("span", { class: "pre", text: "Day" }));
+      title.appendChild(el("span", { class: "n", text: String(d) }));
+      title.appendChild(el("span", { class: "of", text: "of 30" }));
+    } else title.textContent = !me.path ? "Room One" : (d < 1 ? "Day one is " + dateLabel(me.start) : "Thirty days done");
     $("run-path").textContent = me.path ? me.path + (me.goal ? " · Day 30: " + me.goal : "") : "No path set yet.";
     $("runbar-fill").style.width = Math.max(0, Math.min(100, (d || 0) / 30 * 100)) + "%";
     $("run-goal").textContent = rank() >= 1 ? "Restricted is open" : "Restricted opens after day 30";
@@ -340,7 +346,7 @@
       $("join-start").min = S.today;
     }
     var t = day(S.today);
-    $("day-note").textContent = (t ? "Saved. You can change today until midnight." : "Only today can be logged. A missed day stays missed.")
+    $("day-note").textContent = (t ? "Saved. You can change today until midnight." : "Log today before midnight. Each day counts once.")
       + (me.path && d < 1 ? " Your run starts on " + dateLabel(me.start) + "." : "") + (d > 30 ? " The run is done. Keep logging." : "");
     if (formDate !== S.today) {
       formDate = S.today;
@@ -524,7 +530,8 @@
         clearInterval(chat.timer); chat.timer = null;
         chat.locked = true;
         $("lockbox").hidden = false; $("msgs").hidden = true; $("compose").hidden = true;
-        $("lock-sub").textContent = j.why === "pay" ? "You made it. Start your membership to enter." : "Opens after day 30, for those who finished the training.";
+        $("lock-title").textContent = j.why === "pay" ? "You made it." : "Opens after day 30.";
+        $("lock-sub").textContent = j.why === "pay" ? "Start your membership to enter." : "Finish your thirty days and the training. The next room is waiting for you.";
         $("lock-pay").hidden = j.why !== "pay";
         syncPeople();
         return;
