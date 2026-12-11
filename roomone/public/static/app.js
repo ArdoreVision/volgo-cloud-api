@@ -152,6 +152,8 @@
     if (pg.space) setSpace(pg.space); else markNav();
     if (pg.space === "home") lastHome = { view: v === "lesson" ? "training" : v };
     setHash(v === "lesson" ? "training" : v);
+    // Coming back to the dashboard: fetch fresh data, so today's list shows what was just done elsewhere.
+    if (v === "program" && S && Date.now() - lastLoad > 1500) load().catch(function () {});
     syncPeople(); renderUnread();
   }
 
@@ -342,25 +344,38 @@
       $("join-start").min = S.today;
     }
     var t = day(S.today);
-    $("day-note").textContent = (t ? "Saved. You can change today until midnight." : "Log today before midnight. Each day counts once.")
-      + (me.path && d < 1 ? " Your run starts on " + dateLabel(me.start) + "." : "") + (d > 30 ? " The run is done. Keep logging." : "");
+    $("day-note").textContent = (t && t.did ? "Saved. You can change it until midnight." : "Fill it in before midnight. Each day counts one time.")
+      + (me.path && d < 1 ? " Your 30 days start on " + dateLabel(me.start) + "." : "") + (d > 30 ? " Your 30 days are done. Keep filling it in." : "");
     if (formDate !== S.today) {
       formDate = S.today;
       $("day-did").value = t ? t.did : "";
       [["day-num", "num"], ["day-sleep", "sleep"], ["day-work", "work"], ["day-sport", "sport"]].forEach(function (x) { $(x[0]).value = t && t[x[1]] != null ? t[x[1]] : ""; });
       $("day-sport-what").value = t ? t.what : "";
     }
-    $("gm-state").textContent = t && t.gm ? "GM at " + t.gm + (t.up ? ". On time." : ". Later than your time.") : "No GM yet today.";
-    $("gm-note").textContent = t && t.gm ? "" : (me.wake ? "Your time is " + me.wake + ". Say it in the chat." : "Say it in the chat when you are up.");
-    $("gm-go").hidden = !!(t && t.gm);
-    var roll = S.gmToday || { said: 0, total: 0 };
-    $("gm-roll").textContent = roll.total > 1 ? roll.said + " of " + roll.total + " said GM today." : "";
-    var next = S.lessons.filter(function (l) { return !l.done; })[0], doneCount = S.lessons.filter(function (l) { return l.done; }).length;
-    $("next-card").hidden = !S.lessons.length;
-    $("next-title").textContent = next ? next.title : "All tasks done.";
-    $("next-note").textContent = next ? next.topic + ", task " + (doneCount + 1) + " of " + S.lessons.length : "Post what came out of it in the chat.";
-    $("next-go").hidden = !next;
+    if (!$("money-date").value) $("money-date").value = S.today;
+    $("money-date").max = S.today;
+    /* the list of four things for today */
+    var roll = S.gmToday || { said: 0, total: 0 }, rollText = roll.total > 1 ? " " + roll.said + " of " + roll.total + " members said GM today." : "";
+    var next = S.lessons.filter(function (l) { return !l.done; })[0], T = S.todo || {};
+    var gmDone = !!(t && t.gm), taskDone = !!T.task || (S.lessons.length > 0 && !next), showDone = !!T.shown, logDone = !!(t && t.did);
+    function step(id, done, sub, btn) {
+      $(id).className = done ? "done" : "";
+      $(id + "-sub").textContent = sub;
+      $(id).querySelector(".num").textContent = done ? "\u2713" : $(id).getAttribute("data-n");
+      if (btn) $(btn).hidden = done;
+    }
+    ["st-gm", "st-task", "st-show", "st-log"].forEach(function (id, i) { $(id).setAttribute("data-n", String(i + 1)); });
+    step("st-gm", gmDone, gmDone ? "Done at " + t.gm + (t.up ? ", on time." : ", later than your time.") + rollText
+      : "Say it in the chat when you get up." + (me.wake ? " Your time is " + me.wake + "." : "") + rollText, "gm-go");
+    step("st-task", taskDone, !S.lessons.length ? "There are no tasks yet." : (!next ? "Done. You did all the training tasks." : (T.task ? "Done today. Tomorrow: " + next.title + "." : "Today: " + next.title + ". Read it, do it, then press \u201cI did this\u201d.")), "next-go");
+    $("st-task").hidden = !S.lessons.length;
+    $("next-go").hidden = taskDone || !next;
     $("next-go").onclick = next ? function () { openLesson(next.id); } : null;
+    step("st-show", showDone, showDone ? "Done. You wrote in the chat today." : "Write in the chat what you did. One line is enough.", "show-go");
+    step("st-log", logDone, logDone ? "Done. You can change it until midnight." : "Answer the questions below. Do it before midnight.", "log-jump");
+    var all = [gmDone, showDone, logDone].concat(S.lessons.length ? [taskDone] : []), n = all.filter(Boolean).length;
+    $("steps-count").textContent = n === all.length ? "All done today." : n + " of " + all.length + " done";
+    $("today-card").hidden = !me.path;
     $("after-card").hidden = rank() >= 1;
     if (!$("money-date").value) $("money-date").value = S.today;
     $("money-date").max = S.today;
@@ -378,9 +393,11 @@
     var val = function (id) { var v = $(id).value.trim(); return v === "" ? null : Number(v); };
     $("day-go").disabled = true;
     api("/api/day", { did: $("day-did").value.trim(), num: val("day-num"), sleep: val("day-sleep"), work: val("day-work"), sport: val("day-sport"), what: $("day-sport-what").value.trim() })
-      .then(function () { setStatus(""); $("day-go").textContent = "Saved"; setTimeout(function () { $("day-go").textContent = "Save the day"; }, 1600); return load(); }, fail)
+      .then(function () { setStatus(""); $("day-go").textContent = "Saved"; setTimeout(function () { $("day-go").textContent = "Save my day"; }, 1600); return load(); }, fail)
       .then(function () { $("day-go").disabled = false; });
   });
+  $("show-go").addEventListener("click", function () { openHomeRoom(rank() >= 1 ? "roomone" : "start"); });
+  $("log-jump").addEventListener("click", function () { var f = $("day-did"); f.scrollIntoView({ block: "center", behavior: "smooth" }); f.focus({ preventScroll: true }); });
   $("gm-go").addEventListener("click", function () {
     $("gm-go").disabled = true;
     api("/api/room", { id: rank() >= 1 ? "roomone" : "start", text: "GM" }).then(load, fail).then(function () { $("gm-go").disabled = false; });
@@ -409,7 +426,7 @@
           el("label", null, cb, el("span", { text: t.text })),
           el("button", { type: "button", text: "Remove", "aria-label": "Remove task: " + t.text, onclick: function () { api("/api/task/delete", { id: t.id }).then(load, fail); } })));
       });
-      box.appendChild(el("p", { class: "note", text: open.length || doneToday.length ? open.length + " open, " + doneToday.length + " done today" : "No tasks yet. Add the first one." }));
+      box.appendChild(el("p", { class: "note", text: open.length || doneToday.length ? open.length + " to do, " + doneToday.length + " done today" : "Nothing on your list yet." }));
     }
   }
   (function () {
@@ -837,7 +854,7 @@
     var ok = typeof lesson.link === "string" && lesson.link.indexOf("https://") === 0;
     $("lesson-view-linkrow").hidden = !ok;
     if (ok) $("lesson-view-link").setAttribute("href", lesson.link);
-    $("lesson-done").textContent = lesson.done ? "Done. Mark as open" : "Mark done";
+    $("lesson-done").textContent = lesson.done ? "Done. Press to undo" : "I did this";
     $("lesson-done").className = lesson.done ? "btn ghost" : "btn";
   }
   function openLesson(id) {
@@ -966,7 +983,9 @@
     renderUnread();
     if (!$("people").hidden) renderPeople();
   }
+  var lastLoad = 0;
   function load() {
+    lastLoad = Date.now();
     return api("/api/state").then(function (j) {
       S = j;
       if (j.levels && j.levels.length) LEVEL = j.levels;
