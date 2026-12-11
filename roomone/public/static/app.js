@@ -18,31 +18,26 @@
     return e;
   }
 
-  var LEVEL = ["Room One", "Restricted", "Restricted"];
-  var LEVELS_TO_SET = ["Room One", "Restricted"];
+  /* Three levels: 0 the thirty days, 1 Room One, 2 Restricted. A room opens from its own level up. */
+  var LEVEL = ["Thirty days", "Room One", "Restricted"];
   var ROOMS = {
-    path: { slug: "the-path", sub: "Say what you did. Meet the others." },
-    wins: { slug: "wins", sub: "Share a win. Show the number." },
-    ecom: { slug: "ecom", sub: "Products, shops, ads." },
-    sales: { slug: "sales", sub: "Leads, offers, follow-up." },
-    development: { slug: "development", sub: "Websites, apps, tools." },
-    closing: { slug: "closing", sub: "Calls, deals, getting paid." },
-    restricted: { slug: "restricted", sub: "For those who made it." }
+    start: { slug: "start", min: 0, sub: "Say GM. Show your work. Ask for help.", hello: "This is where you start." },
+    roomone: { slug: "room-one", min: 1, sub: "For everyone who finished the thirty days.", hello: "Welcome to Room One." },
+    wins: { slug: "wins", min: 1, sub: "Share a win. Show the number.", hello: "Welcome to #wins." },
+    restricted: { slug: "restricted", min: 2, sub: "By invitation.", hello: "Welcome to Restricted." }
   };
   /* Pages that are not chats. `space` is the part of the left rail they belong to. */
   var PAGES = {
     program: { slug: "Dashboard", sub: "Your day at a glance.", space: "home" },
-    work: { slug: "Work", sub: "Tasks and hours.", space: "home" },
-    sport: { slug: "Sport", sub: "Minutes per day.", space: "home" },
-    sleep: { slug: "Sleep", sub: "Hours per night.", space: "home" },
-    finance: { slug: "Finance", sub: "Money in, money out.", space: "home" },
-    board: { slug: "The board", sub: "Every runner, every day.", space: "home" },
-    training: { slug: "Training", sub: "Read one, do it, mark it done.", space: "home" },
-    lesson: { slug: "Training", sub: "Read it, do it, mark it done.", space: "home", nav: "training" },
-    code: { slug: "The code", sub: "What Room One stands for.", space: "home" },
+    work: { slug: "Work", sub: "Tasks and hours.", space: "home", nav: "program" },
+    sport: { slug: "Sport", sub: "Minutes per day.", space: "home", nav: "program" },
+    sleep: { slug: "Sleep", sub: "Hours per night.", space: "home", nav: "program" },
+    finance: { slug: "Finance", sub: "Money in, money out.", space: "home", nav: "program" },
+    training: { slug: "Training", sub: "Do one, show it, mark it done.", space: "home" },
+    lesson: { slug: "Training", sub: "Do it, show it, mark it done.", space: "home", nav: "training" },
     members: { slug: "Members", sub: "Owner only.", space: "home" },
-    teams: { slug: "Groups", sub: "Find or start a group.", space: "find" },
-    direct: { slug: "People", sub: "Find a person and write.", space: "dm" },
+    teams: { slug: "Teams", sub: "Find or start a team.", space: "home", min: 1 },
+    direct: { slug: "People", sub: "Find a person and write.", space: "dm", min: 1 },
     account: { slug: "Account", sub: "Your name, username and password." }
   };
   var S = null;
@@ -72,7 +67,7 @@
   }
   function fail(e) { setStatus(e && e.message ? e.message : "Something went wrong. Try again."); }
   function no(id) { return "No. " + ("00" + id).slice(-3); }
-  function rank() { return S && S.me.admin ? 1 : (S ? Math.min(1, S.me.level) : 0); }
+  function rank() { return S && S.me.admin ? 2 : (S ? Math.max(0, Math.min(2, S.me.level)) : 0); }
   function initial(name) { return (String(name || "?").trim().charAt(0) || "?").toUpperCase(); }
   function avatar(p, size) { return el("span", { class: "av" + (size ? " " + size : "") + (p && p.owner ? " own" : ""), text: initial(p && p.name), "aria-hidden": "true" }); }
   function meAsPerson() { var me = S.me; return { id: me.id, name: me.name, username: me.username, level: me.level, path: me.path, owner: me.admin, self: true }; }
@@ -100,7 +95,7 @@
   }
 
   /* ---------- frame: rail, side, bar ---------- */
-  var VIEWS = ["program", "work", "sport", "sleep", "finance", "board", "training", "lesson", "code", "chat", "teams", "direct", "account", "members"];
+  var VIEWS = ["program", "work", "sport", "sleep", "finance", "training", "lesson", "chat", "teams", "direct", "account", "members"];
   function setHash(h) { try { history.replaceState(null, "", "#" + h); } catch (e) { /* ignore */ } }
   function setBar(glyph, title, sub) {
     $("bar-glyph").textContent = glyph || "";
@@ -135,7 +130,7 @@
       key = b.hasAttribute("data-view") ? "view:" + b.getAttribute("data-view") : "room:" + b.getAttribute("data-room");
       if (key === current) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
     }
-    var pills = { "rail-home": "home", "rail-dm": "dm", "rail-add": "find" };
+    var pills = { "rail-home": "home", "rail-dm": "dm" };
     for (key in pills) { if (space === pills[key]) $(key).setAttribute("aria-current", "true"); else $(key).removeAttribute("aria-current"); }
     list = document.querySelectorAll("#rail-groups .pill");
     for (i = 0; i < list.length; i++) { if ("g:" + list[i].getAttribute("data-group") === space) list[i].setAttribute("aria-current", "true"); else list[i].removeAttribute("aria-current"); }
@@ -150,13 +145,14 @@
   /** Opens a page that is not a chat. */
   function go(v) {
     var pg = PAGES[v];
+    if (pg.min && rank() < pg.min) return lockedPage(pg.slug, "view:" + v);
     closeChat();
     showView(v);
     current = "view:" + (pg.nav || v);
     setBar("", pg.slug, pg.sub);
     if (pg.space) setSpace(pg.space); else markNav();
-    if (pg.space === "home") lastHome = { view: pg.nav || v };
-    setHash(pg.nav || v);
+    if (pg.space === "home") lastHome = { view: v === "lesson" ? "training" : v };
+    setHash(v === "lesson" ? "training" : v);
     syncPeople(); renderUnread();
   }
 
@@ -194,7 +190,7 @@
     $("pop-name").textContent = p.name;
     $("pop-handle").textContent = (p.username ? "@" + p.username + ", " : "") + levelOf(p) + ", member " + no(p.id).toLowerCase();
     $("pop-path").textContent = p.self ? "This is you." : (p.path ? "Path: " + p.path : "No path set yet.");
-    $("pop-msg").hidden = !!p.self;
+    $("pop-msg").hidden = !!p.self || rank() < 1 || !(p.level >= 1 || p.owner);
     $("pop-msg").onclick = function () { closePop(true); closeNav(); peopleDrawer = false; openDM(p); };
     $("pop").hidden = false;
     syncShade();
@@ -224,7 +220,6 @@
     var sp = b.getAttribute("data-space");
     if (sp === "home") { if (lastHome.room) openHomeRoom(lastHome.room); else go(lastHome.view); }
     else if (sp === "dm") go("direct");
-    else if (sp === "find") { go("teams"); closeNav(); }
     else if (b.hasAttribute("data-group")) { var t = team(Number(b.getAttribute("data-group"))); if (t) { openGroup(t); closeNav(); } }
   });
   document.querySelector(".side").addEventListener("click", function (ev) {
@@ -327,11 +322,11 @@
       title.appendChild(el("span", { class: "pre", text: "Day" }));
       title.appendChild(el("span", { class: "n", text: String(d) }));
       title.appendChild(el("span", { class: "of", text: "of 30" }));
-    } else title.textContent = !me.path ? "Room One" : (d < 1 ? "Day one is " + dateLabel(me.start) : "Thirty days done");
+    } else title.textContent = !me.path || rank() >= 1 ? "Room One" : (d < 1 ? "Day one is " + dateLabel(me.start) : "Thirty days done");
     $("run-path").textContent = me.path || "No path set yet.";
     $("run-aim").textContent = me.path && me.goal ? "Goal for day 30: " + me.goal : "";
     $("runbar-fill").style.width = Math.max(0, Math.min(100, (d || 0) / 30 * 100)) + "%";
-    $("run-goal").textContent = rank() >= 1 ? "Restricted is open" : "Restricted opens after day 30";
+    $("run-goal").textContent = rank() >= 1 ? "You are in Room One" : (d > 30 ? "We are looking at your run" : "Room One opens after day 30");
 
     var sleepAvg = avg(week, "sleep"), sessions = count(week, function (r) { return r.sport > 0; }), net = M.month["in"] - M.month.out;
     var tiles = $("tiles");
@@ -343,7 +338,6 @@
 
     $("join-form").hidden = !!me.path;
     $("day-form").hidden = !me.path;
-    $("day-up-text").textContent = me.wake ? "I was up at " + me.wake : "I was up on time";
     if (!me.path) {
       if (!$("join-start").value) $("join-start").value = S.today;
       $("join-start").min = S.today;
@@ -353,11 +347,13 @@
       + (me.path && d < 1 ? " Your run starts on " + dateLabel(me.start) + "." : "") + (d > 30 ? " The run is done. Keep logging." : "");
     if (formDate !== S.today) {
       formDate = S.today;
-      $("day-up").checked = !!(t && t.up);
       $("day-did").value = t ? t.did : "";
       [["day-num", "num"], ["day-sleep", "sleep"], ["day-work", "work"], ["day-sport", "sport"]].forEach(function (x) { $(x[0]).value = t && t[x[1]] != null ? t[x[1]] : ""; });
       $("day-sport-what").value = t ? t.what : "";
     }
+    $("gm-state").textContent = t && t.gm ? "GM at " + t.gm + (t.up ? ". On time." : ". Later than your time.") : "No GM yet today.";
+    $("gm-note").textContent = t && t.gm ? "" : (me.wake ? "Your time is " + me.wake + ". Say it in the chat." : "Say it in the chat when you are up.");
+    $("gm-go").hidden = !!(t && t.gm);
     if (!$("money-date").value) $("money-date").value = S.today;
     $("money-date").max = S.today;
   }
@@ -373,9 +369,13 @@
     ev.preventDefault();
     var val = function (id) { var v = $(id).value.trim(); return v === "" ? null : Number(v); };
     $("day-go").disabled = true;
-    api("/api/day", { up: $("day-up").checked, did: $("day-did").value.trim(), num: val("day-num"), sleep: val("day-sleep"), work: val("day-work"), sport: val("day-sport"), what: $("day-sport-what").value.trim() })
+    api("/api/day", { did: $("day-did").value.trim(), num: val("day-num"), sleep: val("day-sleep"), work: val("day-work"), sport: val("day-sport"), what: $("day-sport-what").value.trim() })
       .then(function () { setStatus(""); $("day-go").textContent = "Saved"; setTimeout(function () { $("day-go").textContent = "Save the day"; }, 1600); return load(); }, fail)
       .then(function () { $("day-go").disabled = false; });
+  });
+  $("gm-go").addEventListener("click", function () {
+    $("gm-go").disabled = true;
+    api("/api/room", { id: rank() >= 1 ? "roomone" : "start", text: "GM" }).then(load, fail).then(function () { $("gm-go").disabled = false; });
   });
   /* "Log today" on a tracker page leads to the one check-in form. */
   document.querySelector(".stage").addEventListener("click", function (ev) {
@@ -462,30 +462,27 @@
     }, fail).then(function () { $("money-go").disabled = false; });
   });
 
-  /* ---------- board ---------- */
-  function renderBoard() {
-    var body = $("board-rows");
-    body.textContent = "";
-    S.board.forEach(function (r) {
-      body.appendChild(el("tr", null,
-        el("td", { class: "n", text: no(r.id) }),
-        el("td", { text: r.name }),
-        el("td", { text: r.path || "" }),
-        el("td", { class: "n", text: Math.max(0, Math.min(30, r.day)) + "/30" }),
-        el("td", { class: "n", text: String(r.logged) }),
-        el("td", { class: "n", text: String(r.missed) }),
-        el("td", { class: "n", text: String(r.ontime) }),
-        el("td", { class: "n", text: r.today != null ? String(r.today) : "–" }),
-        el("td", { text: LEVEL[r.level] })));
-    });
-    $("board-empty").hidden = S.board.length > 0;
-  }
-
   /* ---------- chat ---------- */
   function closeChat() {
     if (chat.timer) { clearInterval(chat.timer); chat.timer = null; }
     chat.room = null; chat.msgs = []; chat.last = 0; chat.polls = 0; chat.members = null; chat.locked = false;
   }
+  /** A room or page of a later level: say when it opens, ask the server nothing. */
+  function lockedPage(name, key) {
+    closeChat();
+    showView("chat");
+    chat.locked = true;
+    current = key;
+    setBar("", name, "");
+    setSpace("home");
+    $("pin").hidden = true; $("msgs").hidden = true; $("compose").hidden = true; $("lockbox").hidden = false; $("lock-pay").hidden = true;
+    $("lock-title").textContent = "Opens after your thirty days.";
+    $("lock-sub").textContent = "Say GM, show your work and log every day. " + name + " is waiting for you.";
+    syncPeople(); renderUnread();
+  }
+  var pinOpen = true;
+  try { pinOpen = localStorage.getItem("ro_pin") !== "0"; } catch (e) { /* ignore */ }
+  $("pin").addEventListener("toggle", function () { if ($("pin").hidden) return; pinOpen = $("pin").open; try { localStorage.setItem("ro_pin", pinOpen ? "1" : "0"); } catch (e) { /* ignore */ } });
   function openRoom(room) {
     closeChat();
     showView("chat");
@@ -497,6 +494,8 @@
     if (room.space === "home") lastHome = { room: room.id };
     $("msgs").textContent = "";
     $("lockbox").hidden = true; $("msgs").hidden = false; $("compose").hidden = false;
+    $("pin").hidden = room.id !== "start";
+    if (room.id === "start") $("pin").open = pinOpen;
     $("compose-text").value = ""; grow();
     $("compose-text").placeholder = "Message " + room.name;
     $("compose-text").setAttribute("aria-label", "Message " + room.name);
@@ -508,16 +507,16 @@
   }
   function openHomeRoom(id) {
     var r = ROOMS[id];
-    if (!r) return;
-    openRoom({ id: id, kind: "room", key: "room:" + id, glyph: "#", slug: r.slug, name: "#" + r.slug, sub: r.sub, space: "home", hash: "r/" + id,
-      hello: "Welcome to #" + r.slug + "." });
+    if (!r || (r.min >= 2 && rank() < r.min)) return go("program");
+    if (rank() < r.min) return lockedPage("#" + r.slug, "room:" + id);
+    openRoom({ id: id, kind: "room", key: "room:" + id, glyph: "#", slug: r.slug, name: "#" + r.slug, sub: r.sub, space: "home", hash: "r/" + id, hello: r.hello });
   }
   function openDM(p) {
     openRoom({ id: "dm:" + p.id, kind: "dm", key: "dm:" + p.id, glyph: "@", slug: p.name, name: "@" + (p.username || p.name), sub: "Only the two of you can read this.", space: "dm", hash: "dm/" + p.id,
       hello: "This is the start of your messages with " + p.name + ".", who: p });
   }
   function openGroup(t) {
-    openRoom({ id: "team:" + t.id, kind: "group", key: "g:" + t.id, glyph: "#", slug: "chat", name: t.name, sub: t.about || (t.open ? "Open group" : "Invite only"), space: "g:" + t.id, hash: "g/" + t.id,
+    openRoom({ id: "team:" + t.id, kind: "group", key: "g:" + t.id, glyph: "#", slug: "chat", name: t.name, sub: t.about || (t.open ? "Open team" : "Invite only"), space: "g:" + t.id, hash: "g/" + t.id,
       hello: "Welcome to " + t.name + "." });
   }
   function poll(full) {
@@ -532,9 +531,9 @@
       if (j.locked) {
         clearInterval(chat.timer); chat.timer = null;
         chat.locked = true;
-        $("lockbox").hidden = false; $("msgs").hidden = true; $("compose").hidden = true;
-        $("lock-title").textContent = j.why === "pay" ? "You made it." : "Opens after day 30.";
-        $("lock-sub").textContent = j.why === "pay" ? "Start your membership to enter." : "Finish your thirty days and the training. The next room is waiting for you.";
+        $("lockbox").hidden = false; $("msgs").hidden = true; $("compose").hidden = true; $("pin").hidden = true;
+        $("lock-title").textContent = j.why === "pay" ? "You are invited." : "Opens after your thirty days.";
+        $("lock-sub").textContent = j.why === "pay" ? "Start your membership to enter." : "Say GM, show your work and log every day. The next room is waiting for you.";
         $("lock-pay").hidden = j.why !== "pay";
         syncPeople();
         return;
@@ -629,11 +628,11 @@
       var ids = chat.members || [];
       groups = [["Members", all.filter(function (p) { return ids.indexOf(p.id) > -1; })]];
     } else {
-      groups = [
-        ["Owner", all.filter(function (p) { return p.owner; })],
-        ["Restricted", all.filter(function (p) { return !p.owner && p.level >= 1; })]
-      ];
-      if (room.id !== "restricted") groups.push(["Room One", all.filter(function (p) { return !p.owner && p.level < 1; })]);
+      var need = ROOMS[room.id] ? ROOMS[room.id].min : 0;
+      groups = [["Owner", all.filter(function (p) { return p.owner; })]];
+      [2, 1, 0].forEach(function (lv) {
+        if (lv >= need) groups.push([LEVEL[lv], all.filter(function (p) { return !p.owner && Math.min(2, p.level) === lv; })]);
+      });
     }
     box.textContent = "";
     groups.forEach(function (g) {
@@ -653,13 +652,13 @@
     box.textContent = "";
     S.teams.filter(function (t) { return t.mine; }).forEach(function (t) {
       var words = t.name.trim().split(/\s+/), short = words.length > 1 ? words[0].charAt(0) + words[1].charAt(0) : t.name.slice(0, 2);
-      box.appendChild(el("button", { type: "button", class: "pill", "data-group": String(t.id), title: t.name, "aria-label": "Group " + t.name, text: short },
+      box.appendChild(el("button", { type: "button", class: "pill", "data-group": String(t.id), title: t.name, "aria-label": "Team " + t.name, text: short },
         unread("team:" + t.id) ? el("i", { class: "dot" }) : null));
     });
   }
   function renderDmList() {
     var box = $("dm-list"), q = peopleFilter.toLowerCase().replace(/^@/, ""), L = S.latest || {};
-    var list = S.people.filter(function (p) { return !q || (p.username || "").indexOf(q) > -1 || p.name.toLowerCase().indexOf(q) > -1; });
+    var list = S.people.filter(function (p) { return (p.level >= 1 || p.owner) && (!q || (p.username || "").indexOf(q) > -1 || p.name.toLowerCase().indexOf(q) > -1); });
     list.sort(function (a, b) {
       var x = L["dm:" + a.id] || 0, y = L["dm:" + b.id] || 0;
       return x !== y ? y - x : (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1);
@@ -683,7 +682,8 @@
     }
     $("dm-dot").hidden = !any;
     $("home-dot").hidden = !home || space === "home";
-    $("add-dot").hidden = !invited;
+    var tm = document.querySelector('#pane-home .ch[data-view="teams"]');
+    if (tm) tm.classList.toggle("unread", invited && rank() >= 1);
     $("nav-dot").hidden = !(any || home || group || invited);
     renderRail(); renderDmList(); markNav();
   }
@@ -699,7 +699,7 @@
   /* ---------- groups ---------- */
   var groupFilter = "", inviteFor = null;
   function groupLine(t) {
-    return (t.about ? t.about.replace(/[.\s]+$/, "") + ". " : "") + (t.open ? "Open group, " : "Invite only, ") + t.n + (t.n === 1 ? " member" : " members");
+    return (t.about ? t.about.replace(/[.\s]+$/, "") + ". " : "") + (t.open ? "Open team, " : "Invite only, ") + t.n + (t.n === 1 ? " member" : " members");
   }
   function groupSection(title, list, build) {
     if (!list.length) return null;
@@ -723,7 +723,7 @@
             el("button", { class: "btn", type: "button", text: "Accept", onclick: function () { api("/api/team/join", { id: t.id }).then(load, fail); } }),
             el("button", { class: "btn ghost", type: "button", text: "Decline", onclick: function () { api("/api/team/decline", { id: t.id }).then(load, fail); } }))));
       }),
-      groupSection("Your groups", mine, function (t, rows) {
+      groupSection("Your teams", mine, function (t, rows) {
         rows.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: t.name }), el("span", { text: groupLine(t) })),
           el("div", { class: "acts" },
             el("button", { class: "btn", type: "button", text: "Open room", onclick: function () { openGroup(t); } }),
@@ -741,7 +741,7 @@
           rows.appendChild(form);
         }
       }),
-      groupSection("Open groups", open, function (t, rows) {
+      groupSection("Open teams", open, function (t, rows) {
         rows.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: t.name }), el("span", { text: groupLine(t) })),
           el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Join", onclick: function () {
             api("/api/team/join", { id: t.id }).then(load, fail).then(function () { var g = team(t.id); if (g && g.mine) openGroup(g); });
@@ -751,7 +751,7 @@
     var any = false;
     sections.forEach(function (sec) { if (sec) { box.appendChild(sec); any = true; } });
     $("team-empty").hidden = any;
-    $("team-empty").textContent = q ? "No group by that name." : "No groups yet. Start the first one.";
+    $("team-empty").textContent = q ? "No team by that name." : "No teams yet. Start the first one.";
   }
   $("team-search").addEventListener("input", function () { groupFilter = $("team-search").value.trim(); renderTeams(); });
   $("team-form").addEventListener("submit", function (ev) {
@@ -765,7 +765,7 @@
   });
   /* the group's own side pane */
   function spaceTeam() { return space.indexOf("g:") === 0 ? team(Number(space.slice(2))) : null; }
-  function resetLeave() { var b = $("group-leave"); b.removeAttribute("data-sure"); b.textContent = "Leave group"; }
+  function resetLeave() { var b = $("group-leave"); b.removeAttribute("data-sure"); b.textContent = "Leave team"; }
   $("group-invite").addEventListener("click", function () {
     var f = $("side-invite");
     f.hidden = !f.hidden;
@@ -790,7 +790,7 @@
   /* ---------- people ---------- */
   function renderDirect() {
     var box = $("direct-rows"), q = peopleFilter.toLowerCase().replace(/^@/, "");
-    var list = S.people.filter(function (p) { return !q || (p.username || "").indexOf(q) > -1 || p.name.toLowerCase().indexOf(q) > -1; });
+    var list = S.people.filter(function (p) { return (p.level >= 1 || p.owner) && (!q || (p.username || "").indexOf(q) > -1 || p.name.toLowerCase().indexOf(q) > -1); });
     box.textContent = "";
     list.slice(0, 100).forEach(function (p) {
       box.appendChild(el("div", { class: "row" },
@@ -820,7 +820,7 @@
       box.appendChild(el("div", { class: "topic" }, el("div", { class: "topic-head" }, el("span", { class: "label", text: topic }), el("span", { class: "label", text: done + " of " + list.length + " done" })), rows));
     });
     $("lesson-empty").hidden = S.lessons.length > 0;
-    $("lesson-empty").textContent = S.me.admin ? "No lessons yet. Write the first one." : "No lessons yet. The first one is on its way.";
+    $("lesson-empty").textContent = S.me.admin ? "No tasks yet. Write the first one." : "No tasks yet. The first one is on its way.";
   }
   function showLesson() {
     $("lesson-view-topic").textContent = lesson.topic;
@@ -898,9 +898,9 @@
     body.textContent = "";
     S.members.forEach(function (m) {
       var sel = el("select", { "aria-label": "Level for " + m.name });
-      LEVELS_TO_SET.forEach(function (name, i) {
+      LEVEL.forEach(function (name, i) {
         var o = el("option", { value: String(i), text: name });
-        if (i === Math.min(1, m.level)) o.selected = true;
+        if (i === Math.min(2, m.level)) o.selected = true;
         sel.appendChild(o);
       });
       sel.addEventListener("change", function () {
@@ -912,6 +912,9 @@
         el("td", { text: m.name + (m.username ? " @" + m.username : "") }),
         el("td", { text: m.email }),
         el("td", { text: state }),
+        el("td", { class: "n", text: m.day > 30 ? "Done" : Math.max(0, m.day) + "/30" }),
+        el("td", { class: "n", text: String(m.logged) }),
+        el("td", { class: "n", text: String(m.ontime) }),
         el("td", null, sel),
         el("td", null, el("button", { type: "button", text: "Reset link", onclick: function () {
           api("/api/admin/reset", { member: m.id }).then(function (j) {
@@ -929,19 +932,28 @@
   function renderAll() {
     var me = S.me;
     if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
-    renderProgram(); renderTasks(); renderTrackers(); renderBoard(); renderTraining(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
+    renderProgram(); renderTasks(); renderTrackers(); renderTraining(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
     var av = $("me-av");
     av.textContent = initial(me.name);
     av.className = "av" + (me.admin ? " own" : "");
     $("me-name").textContent = me.name;
     $("me-level").textContent = me.username ? "@" + me.username : (me.admin ? "Owner" : LEVEL[me.level]);
     $("me-billing").hidden = !me.sub;
-    var locks = document.querySelectorAll("[data-lock]");
-    for (var i = 0; i < locks.length; i++) locks[i].hidden = rank() >= Number(locks[i].getAttribute("data-lock"));
+    var locks = document.querySelectorAll("#pane-home .ch[data-min]"), i;
+    for (i = 0; i < locks.length; i++) {
+      var shut = rank() < Number(locks[i].getAttribute("data-min"));
+      locks[i].classList.toggle("locked", shut);
+      locks[i].querySelector("small").hidden = !shut;
+    }
+    var nr = $("nav-restricted");
+    if (nr) nr.hidden = rank() < 2;
+    else if (rank() >= 2) { location.reload(); return; } // invited while the page was open: fetch the page that has the new room
+    $("rail-dm").hidden = rank() < 1;
     var adm = document.querySelectorAll("[data-admin]");
     for (i = 0; i < adm.length; i++) adm[i].hidden = !me.admin;
+    if (chat.locked && current.indexOf("room:") === 0 && ROOMS[current.slice(5)] && rank() >= ROOMS[current.slice(5)].min) openHomeRoom(current.slice(5));
     var g = spaceTeam();
-    if (space.indexOf("g:") === 0 && (!g || !g.mine)) go("teams");
+    if (space.indexOf("g:") === 0 && (!g || !g.mine)) go(rank() >= 1 ? "teams" : "program");
     else if (g) { $("side-head").textContent = g.name; $("group-about").textContent = groupLine(g); }
     renderUnread();
     if (!$("people").hidden) renderPeople();
@@ -951,6 +963,7 @@
   }
 
   function ready() { var sp = $("splash"); if (sp) sp.classList.add("gone"); }
+  var veryFirst = firstVisit;
   load().then(function () {
     setStatus("");
     ready();
@@ -960,6 +973,7 @@
     else if (h.indexOf("dm/") === 0 && (x = person(Number(h.slice(3)))) && !x.self) openDM(x);
     else if (h.indexOf("g/") === 0 && (x = team(Number(h.slice(2)))) && x.mine) openGroup(x);
     else if (PAGES[h] && h !== "lesson" && (h !== "members" || S.me.admin)) go(h);
+    else if (veryFirst && rank() < 1) openHomeRoom("start");
     else go("program");
   }, function (e) { ready(); fail(e); });
   setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 20000);

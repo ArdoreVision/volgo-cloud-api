@@ -9,8 +9,11 @@ const COMPANY = "Hanssens Cornerstone Capital";
 const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital, Vlissingen, the Netherlands, KvK 98133438";
 const CONTACT = "hanssenscornerstone@outlook.com";
 const SUB_OK = ["active", "trialing", "past_due"];
-const TOPICS = ["Start", "Ecom", "Sales", "Development", "Closing"];
-const OPEN_ROOMS = ["path", "wins", "ecom", "sales", "development", "closing"];
+const TOPICS = ["General", "Ecom"];
+/** The level a member needs for each room: 0 the thirty days, 1 Room One, 2 Restricted. */
+const ROOM_LEVEL = { start: 0, roomone: 1, wins: 1, restricted: 2 };
+const GM_ROOMS = ["start", "roomone"];
+const GM_EARLY = 180, GM_LATE = 15; // minutes before and after the wake-up time that still count as on time
 const USERNAME = /^[a-z0-9_]{3,20}$/;
 let ORIGIN = "";
 
@@ -54,6 +57,18 @@ function optNum(v, min, max) {
   if (v === null || v === undefined || v === "") return null;
   const n = Number(v);
   return Number.isFinite(n) && n >= min && n <= max ? n : NaN;
+}
+/** The member's level as the platform uses it: the owner is always at the top. */
+const rank = (m) => (m.admin ? 2 : Math.max(0, Math.min(2, m.level || 0)));
+/** The time in Room One's zone as HH:MM. */
+function clockNow() {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+}
+const minutes = (hm) => { const a = String(hm || "").split(":").map(Number); return a.length === 2 && a.every(Number.isFinite) ? a[0] * 60 + a[1] : null; };
+/** A GM counts as on time from three hours before the wake-up time until fifteen minutes after it. */
+function gmOnTime(hm, wake) {
+  const t = minutes(hm), w = minutes(wake);
+  return t !== null && w !== null && t >= Math.max(0, w - GM_EARLY) && t <= w + GM_LATE;
 }
 function cookie(req, name) {
   const m = (req.headers.get("Cookie") || "").match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
@@ -329,7 +344,7 @@ function verifyPage(m, note, devLink) {
 }
 function payPage(m, note) {
   return authPage("One step left", no(m.id), `<p class="lead">The free seats are taken. Membership is €30 a month. Cancel any month.</p>
-  ${m.level >= 1 ? '<p class="lead">You made it. Restricted opens when your membership starts.</p>' : ""}
+  ${m.level >= 2 ? '<p class="lead">You are invited. The next room opens when your membership starts.</p>' : ""}
   ${note ? `<p class="err" role="alert">${esc(note)}</p>` : ""}
   <p style="margin-top:28px"><a class="btn big" href="/pay">Start my membership</a></p>
   <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
@@ -345,11 +360,11 @@ function termsPage(m, free) {
   <h1>The terms</h1>
   <p>${esc(COMPANY_LINE)}. Questions: <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
   <h2>What Room One is</h2>
-  <p>Room One is a members' platform with training and a network. You enter Room One at once, pick one path and log thirty days. After day 30, members who finished the training and kept the code can be let into Restricted. Who is let in is decided by Room One.</p>
+  <p>Room One is a members' platform with training and a network. You start with thirty days: one path, one chat, a daily log. After those thirty days Room One looks at your run and decides whether Room One opens for you. Later rooms open by invitation only.</p>
   <h2>No promise of income</h2>
   <p>Room One gives you a structure and a group. It does not promise that you will earn money, and nothing on the platform is financial, legal or tax advice. What you do with your path is your own choice and your own risk.</p>
   <h2>Price and payment</h2>
-  <p>${free ? "Room One is free right now. Everyone who joins while it is free keeps a free account for good. People who join later may pay €30 a month." : "Membership costs €30 a month, paid through Stripe. The first thirty members enter free. Entering Restricted needs a paid membership."}</p>
+  <p>${free ? "Room One is free right now. Everyone who joins while it is free keeps a free account for good. People who join later may pay €30 a month." : "Membership costs €30 a month, paid through Stripe. The first thirty members enter free."}</p>
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Conduct</h2>
@@ -368,14 +383,14 @@ function privacyPage(m) {
   <h2>What we keep</h2>
   <ul>
     <li>Your name, email and a scrambled form of your password.</li>
-    <li>Your path, your daily logs and your numbers.</li>
+    <li>Your path, your daily logs, your numbers and the time of your first GM each day.</li>
     <li>What you track on your dashboard: sleep, sport, work hours, tasks and the money lines you add.</li>
     <li>The messages you write in rooms, teams and direct messages.</li>
     <li>Whether you have a membership. Card details stay with Stripe; we never see them.</li>
   </ul>
   <h2>Who can see what</h2>
-  <p>Other members see your name, member number, path and numbers on the board, and your messages in the rooms you write in. Direct messages are shown to you and the other person. The owner of Room One can read and remove messages to keep the platform safe.</p>
-  <p>Your dashboard is yours. Your sleep, sport, work hours, tasks and money lines are shown to you only, not on the board and not to other members. They are kept on our servers so you have them on every device.</p>
+  <p>Other members see your name, username, level and path, and your messages in the rooms you write in. Direct messages are shown to you and the other person. The owner of Room One can read and remove messages to keep the platform safe, and sees how many days you logged and how often your GM was on time.</p>
+  <p>Your dashboard is yours. Your sleep, sport, work hours, tasks and money lines are shown to you only, not to other members. They are kept on our servers so you have them on every device.</p>
   <h2>Who helps us run it</h2>
   <p>Cloudflare hosts the platform, Stripe handles payment and Resend sends our emails. One cookie keeps you logged in. We use no tracking or advertising cookies.</p>
   <h2>Your rights</h2>
@@ -392,7 +407,6 @@ function appPage(m) {
     <button type="button" class="pill" id="rail-dm" data-space="dm" title="Messages" aria-label="Messages">${icon("chat")}<i class="dot" id="dm-dot" hidden></i></button>
     <span class="rail-line"></span>
     <div class="rail-groups" id="rail-groups"></div>
-    <button type="button" class="pill add" id="rail-add" data-space="find" title="Find or start a group" aria-label="Find or start a group">${icon("plus")}<i class="dot" id="add-dot" hidden></i></button>
   </nav>
 
   <aside class="side">
@@ -402,27 +416,22 @@ function appPage(m) {
         <nav class="nav" aria-label="You">
           <span class="cat">You</span>
           <button type="button" class="ch" data-view="program" aria-current="true">${icon("dash")}<span>Dashboard</span></button>
-          <button type="button" class="ch" data-view="work">${icon("work")}<span>Work</span></button>
-          <button type="button" class="ch" data-view="sport">${icon("sport")}<span>Sport</span></button>
-          <button type="button" class="ch" data-view="sleep">${icon("sleep")}<span>Sleep</span></button>
-          <button type="button" class="ch" data-view="finance">${icon("money")}<span>Finance</span></button>
-        </nav>
-        <nav class="nav" aria-label="Program">
-          <span class="cat">Program</span>
-          <button type="button" class="ch" data-view="board">${icon("board")}<span>The board</span></button>
           <button type="button" class="ch" data-view="training">${icon("book")}<span>Training</span></button>
-          <button type="button" class="ch" data-view="code">${icon("code")}<span>The code</span></button>
         </nav>
-        <nav class="nav" aria-label="Rooms">
-          <span class="cat">Rooms</span>
-          <button type="button" class="ch" data-room="path"><i>#</i><span>the-path</span></button>
-          <button type="button" class="ch" data-room="wins"><i>#</i><span>wins</span></button>
-          <button type="button" class="ch" data-room="ecom"><i>#</i><span>ecom</span></button>
-          <button type="button" class="ch" data-room="sales"><i>#</i><span>sales</span></button>
-          <button type="button" class="ch" data-room="development"><i>#</i><span>development</span></button>
-          <button type="button" class="ch" data-room="closing"><i>#</i><span>closing</span></button>
-          <button type="button" class="ch" data-room="restricted"><i>#</i><span>restricted</span><small data-lock="1">Day 30</small></button>
+        <nav class="nav" aria-label="Thirty days">
+          <span class="cat">Thirty days</span>
+          <button type="button" class="ch" data-room="start"><i>#</i><span>start</span></button>
         </nav>
+        <nav class="nav" aria-label="Room One">
+          <span class="cat">Room One</span>
+          <button type="button" class="ch" data-room="roomone" data-min="1"><i>#</i><span>room-one</span><small>After day 30</small></button>
+          <button type="button" class="ch" data-room="wins" data-min="1"><i>#</i><span>wins</span><small>After day 30</small></button>
+          <button type="button" class="ch" data-view="teams" data-min="1">${icon("people")}<span>Teams</span><small>After day 30</small></button>
+        </nav>
+        ${rank(m) >= 2 ? `<nav class="nav" id="nav-restricted" aria-label="Restricted">
+          <span class="cat">Restricted</span>
+          <button type="button" class="ch" data-room="restricted"><i>#</i><span>restricted</span></button>
+        </nav>` : ""}
         <nav class="nav" aria-label="Owner" data-admin hidden>
           <span class="cat">Owner</span>
           <button type="button" class="ch" data-view="members">${icon("people")}<span>Members</span></button>
@@ -436,7 +445,7 @@ function appPage(m) {
       </div>
       <div class="pane" id="pane-group" hidden>
         <p class="side-about" id="group-about"></p>
-        <nav class="nav" aria-label="Group">
+        <nav class="nav" aria-label="Team">
           <span class="cat">Room</span>
           <button type="button" class="ch" id="group-chat" aria-current="true"><i>#</i><span>chat</span></button>
         </nav>
@@ -446,7 +455,7 @@ function appPage(m) {
             <input id="side-invite-name" maxlength="21" aria-label="Username to invite" placeholder="username" autocapitalize="none" spellcheck="false">
             <button class="btn small" type="submit">Send invite</button>
           </form>
-          <button type="button" class="btn ghost small" id="group-leave">Leave group</button>
+          <button type="button" class="btn ghost small" id="group-leave">Leave team</button>
         </div>
       </div>
     </div>
@@ -480,7 +489,7 @@ function appPage(m) {
         <div class="streak"><b id="t-streak">0</b><span>Day streak</span></div>
       </div>
       <div class="runbar" aria-hidden="true"><i id="runbar-fill"></i></div>
-      <p class="runbar-ends"><span>Room One</span><span id="run-goal">Restricted opens after day 30</span></p>
+      <p class="runbar-ends"><span id="run-from">Day one</span><span id="run-goal">Room One opens after day 30</span></p>
 
       <div class="tiles" id="tiles"></div>
 
@@ -496,7 +505,7 @@ function appPage(m) {
         </form>
         <form class="card" id="day-form" hidden>
           <h2 id="day-title">Today</h2>
-          <label class="check"><input id="day-up" type="checkbox"><span id="day-up-text">I was up on time</span></label>
+          <div class="gm"><div><b id="gm-state">No GM yet today.</b><span id="gm-note"></span></div><button class="btn ghost small" id="gm-go" type="button">Say GM</button></div>
           <div class="pair">
             <label class="field"><span class="label">Sleep, hours</span><input id="day-sleep" type="number" min="0" max="24" step="0.25" inputmode="decimal" placeholder="7.5"></label>
             <label class="field"><span class="label">Work, hours</span><input id="day-work" type="number" min="0" max="24" step="0.25" inputmode="decimal" placeholder="6"></label>
@@ -592,35 +601,20 @@ function appPage(m) {
       </div>
     </section>
 
-    <section class="view" id="v-board" hidden>
-      <h1>The work, in numbers.</h1>
-      <p class="lead">Every runner, every day. This is where you show what you do.</p>
-      <div class="scroll-x">
-        <table class="board">
-          <thead><tr><th class="label">No.</th><th class="label">Runner</th><th class="label">Path</th><th class="label">Day</th><th class="label">Logged</th><th class="label">Not logged</th><th class="label">On time</th><th class="label">Today</th><th class="label">Level</th></tr></thead>
-          <tbody id="board-rows"></tbody>
-        </table>
-      </div>
-      <p class="empty" id="board-empty">No runners yet. The first one sets the pace.</p>
-    </section>
-
-    <section class="view" id="v-code" hidden>
-      <h1>What Room One stands for.</h1>
-      <p class="lead">Room One is the first room. You start here, you grow here and you show your work here. One path, one day at a time. What you build should be good for people.</p>
-      <ol class="code">
-        <li><b>I</b><div><strong>Start today.</strong><span>Small is fine. Today is what counts.</span></div></li>
-        <li><b>II</b><div><strong>Show up each day.</strong><span>Log it. Every day builds the next.</span></div></li>
-        <li><b>III</b><div><strong>Stay on one path.</strong><span>Thirty days on the same road.</span></div></li>
-        <li><b>IV</b><div><strong>Show your numbers.</strong><span>They tell the story. Keep it short.</span></div></li>
-        <li><b>V</b><div><strong>Own your day.</strong><span>Good or bad, it is yours. Learn and go again.</span></div></li>
-        <li><b>VI</b><div><strong>Hold the standard.</strong><span>Be honest in how you speak, sell and deliver.</span></div></li>
-        <li><b>VII</b><div><strong>Bring real work.</strong><span>Share what helps. Help others win. Build what is good for people.</span></div></li>
-      </ol>
-    </section>
-
     <section class="view" id="v-chat" hidden>
+      <details class="pin" id="pin" hidden>
+        <summary>How the thirty days work</summary>
+        <ol>
+          <li><b>Say GM here every day</b> at the time you set. That is how we see you are up.</li>
+          <li><b>Show your work here every day.</b> What you did, and your number.</li>
+          <li><b>Do not be afraid to show it.</b> Nobody judges it. We only look, so we know you are really at work.</li>
+          <li><b>Ask for help and help others.</b> This is where you meet people.</li>
+          <li><b>Log your day on the dashboard</b> before midnight.</li>
+          <li><b>Thirty days, every day.</b> Then we look at your run, and Room One opens.</li>
+        </ol>
+      </details>
       <div class="msgs" id="msgs" aria-live="polite"></div>
-      <div class="lockbox" id="lockbox" hidden><b id="lock-title">Opens after day 30.</b><span id="lock-sub"></span><a class="btn" id="lock-pay" href="/pay" hidden>Start my membership</a></div>
+      <div class="lockbox" id="lockbox" hidden><b id="lock-title">Opens after your thirty days.</b><span id="lock-sub"></span><a class="btn" id="lock-pay" href="/pay" hidden>Start my membership</a></div>
       <form class="compose" id="compose">
         <textarea id="compose-text" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message"></textarea>
         <button class="btn" id="compose-go" type="submit">Send</button>
@@ -630,16 +624,16 @@ function appPage(m) {
 
     <section class="view" id="v-teams" hidden>
       <h1>Build it with others.</h1>
-      <p class="lead">A group is a team, a project or a community. Each one has its own room, for its members only.</p>
-      <div class="inline"><input id="team-search" maxlength="40" aria-label="Find a group" placeholder="Find a group"></div>
+      <p class="lead">A team works on one thing together. Each team has its own room, for its members only.</p>
+      <div class="inline"><input id="team-search" maxlength="40" aria-label="Find a team" placeholder="Find a team"></div>
       <div id="team-rows"></div>
-      <p class="empty" id="team-empty">No groups yet. Start the first one.</p>
+      <p class="empty" id="team-empty">No teams yet. Start the first one.</p>
       <form class="card group-form" id="team-form">
-        <h2>Start a group</h2>
+        <h2>Start a team</h2>
         <label class="field"><span class="label">Name</span><input id="team-name" maxlength="40" required></label>
         <label class="field"><span class="label">What it is for (optional)</span><input id="team-about" maxlength="140"></label>
         <label class="check"><input id="team-open" type="checkbox" checked><span>Open: anyone in Room One can find it and join</span></label>
-        <button class="btn" type="submit">Start the group</button>
+        <button class="btn" type="submit">Start the team</button>
       </form>
     </section>
 
@@ -652,10 +646,10 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-training" hidden>
-      <h1>Learn it. Then do it.</h1>
-      <p class="lead">Short lessons. Read one, do it the same day, mark it done.</p>
+      <h1>Read it. Do it. Show it.</h1>
+      <p class="lead">Short tasks. Do one the same day, post it in the chat, mark it done.</p>
       <div id="lesson-list"></div>
-      <p class="empty" id="lesson-empty">No lessons yet.</p>
+      <p class="empty" id="lesson-empty">No tasks yet.</p>
       <form class="card lesson-form" id="lesson-form" data-admin hidden>
         <h2 id="lesson-form-title">New lesson</h2>
         <label class="field"><span class="label">Topic</span><select id="lesson-topic">${TOPICS.map((t) => `<option>${t}</option>`).join("")}</select></label>
@@ -706,11 +700,11 @@ function appPage(m) {
 
     <section class="view" id="v-members" hidden>
       <h1>The members.</h1>
-      <p class="lead">Set who made it. Restricted opens for a member at that level with a paid membership.</p>
+      <p class="lead">See who shows up, and set who moves on. A member sees a room only from the level it belongs to.</p>
       <p class="linkbox" id="reset-box" hidden></p>
       <div class="scroll-x">
         <table class="board">
-          <thead><tr><th class="label">No.</th><th class="label">Name</th><th class="label">Email</th><th class="label">State</th><th class="label">Level</th><th class="label">Password</th><th class="label">Account</th></tr></thead>
+          <thead><tr><th class="label">No.</th><th class="label">Name</th><th class="label">Email</th><th class="label">State</th><th class="label">Day</th><th class="label">Logged</th><th class="label">GM on time</th><th class="label">Level</th><th class="label">Password</th><th class="label">Account</th></tr></thead>
           <tbody id="member-rows"></tbody>
         </table>
       </div>
@@ -898,76 +892,69 @@ async function readJson(req) {
 }
 async function roomFor(env, m, raw) {
   raw = String(raw || "");
-  if (OPEN_ROOMS.includes(raw)) return { id: raw, ok: true };
-  if (raw === "restricted") return { id: raw, ok: m.admin || (m.level >= 1 && (subOk(m) || freeNow(env))), why: m.level >= 1 ? "pay" : "level" };
+  const mine = rank(m);
+  if (Object.prototype.hasOwnProperty.call(ROOM_LEVEL, raw)) {
+    const need = ROOM_LEVEL[raw];
+    // A room above Room One does not exist for a member who was not invited to it.
+    if (need >= 2 && mine < need) return null;
+    if (raw === "restricted") return { id: raw, ok: m.admin || subOk(m) || freeNow(env), why: "pay" };
+    return { id: raw, ok: mine >= need, why: "level" };
+  }
   let x = /^team:(\d{1,9})$/.exec(raw);
   if (x) {
     const r = await env.DB.prepare("SELECT 1 AS y FROM team_members WHERE team = ? AND member = ?").bind(Number(x[1]), m.id).first();
-    return { id: raw, ok: !!r, why: "level" };
+    return { id: raw, ok: !!r && mine >= 1, why: "level" };
   }
   x = /^dm:(\d{1,9})$/.exec(raw);
   if (x) {
     const other = Number(x[1]);
     if (other === m.id) return null;
-    const r = await env.DB.prepare("SELECT 1 AS y FROM members WHERE id = ? AND status = 'active'").bind(other).first();
+    const r = await env.DB.prepare("SELECT email, level, verified FROM members WHERE id = ? AND status = 'active'").bind(other).first();
     if (!r) return null;
-    return { id: `dm:${Math.min(other, m.id)}:${Math.max(other, m.id)}`, ok: true };
+    const theirs = isAdmin(env, r.email) && r.verified ? 2 : r.level;
+    return { id: `dm:${Math.min(other, m.id)}:${Math.max(other, m.id)}`, ok: mine >= 1 && theirs >= 1, why: "level" };
   }
   return null;
 }
 
 async function apiState(env, m) {
-  const DB = env.DB, td = today();
-  const [runners, logs, mine, teams, people] = await Promise.all([
-    DB.prepare("SELECT id, name, level, path, start FROM members WHERE status = 'active' AND path IS NOT NULL ORDER BY id LIMIT 500").all(),
-    DB.prepare("SELECT l.member, l.day, l.num, l.up FROM logs l JOIN members mm ON mm.id = l.member WHERE mm.status = 'active'").all(),
+  const DB = env.DB, td = today(), lvl = rank(m);
+  const [mine, teams, people] = await Promise.all([
     DB.prepare("SELECT day, did, num, up FROM logs WHERE member = ?").bind(m.id).all(),
-    DB.prepare(`SELECT t.id, t.name, t.about, t.open,
+    lvl < 1 ? Promise.resolve({ results: [] }) : DB.prepare(`SELECT t.id, t.name, t.about, t.open,
         (SELECT COUNT(*) FROM team_members x WHERE x.team = t.id) AS n,
         EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?1) AS mine,
         EXISTS(SELECT 1 FROM team_invites i WHERE i.team = t.id AND i.member = ?1) AS invited
       FROM teams t
       WHERE t.open = 1 OR EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?1) OR EXISTS(SELECT 1 FROM team_invites i WHERE i.team = t.id AND i.member = ?1)
       ORDER BY t.id DESC LIMIT 300`).bind(m.id).all(),
-    DB.prepare("SELECT id, name, username, email, level, path FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
+    DB.prepare("SELECT id, name, username, email, level, verified, path FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
   ]);
   // Newest message per room this member can read, so the client can mark unread rooms.
-  const canRestricted = m.admin || (m.level >= 1 && (subOk(m) || freeNow(env)));
+  const open = Object.keys(ROOM_LEVEL).filter((r) => lvl >= ROOM_LEVEL[r] && (r !== "restricted" || m.admin || subOk(m) || freeNow(env)));
   const marks = await DB.prepare(`SELECT room, MAX(id) AS id FROM messages
-      WHERE room IN (${OPEN_ROOMS.map(() => "?").join(",")}${canRestricted ? ",'restricted'" : ""})
-        OR room IN (SELECT 'team:' || team FROM team_members WHERE member = ?)
-        OR room LIKE ? OR room LIKE ?
-      GROUP BY room`).bind(...OPEN_ROOMS, m.id, `dm:${m.id}:%`, `dm:%:${m.id}`).all();
+      WHERE room IN (${open.map(() => "?").join(",")})
+        OR (? >= 1 AND (room IN (SELECT 'team:' || team FROM team_members WHERE member = ?) OR room LIKE ? OR room LIKE ?))
+      GROUP BY room`)
+    .bind(...open, lvl, m.id, `dm:${m.id}:%`, `dm:%:${m.id}`).all();
   const latest = {};
   for (const r of marks.results) {
     const x = /^dm:(\d+):(\d+)$/.exec(r.room);
     if (!x) latest[r.room] = r.id;
     else if (Number(x[1]) === m.id || Number(x[2]) === m.id) latest[`dm:${Number(x[1]) === m.id ? x[2] : x[1]}`] = r.id;
   }
-  const byMember = new Map();
-  for (const l of logs.results) {
-    if (!byMember.has(l.member)) byMember.set(l.member, new Map());
-    byMember.get(l.member).set(l.day, { num: l.num, up: l.up });
-  }
-  const board = runners.results.map((r) => {
-    const d = dayNumber(r.start, td), days = byMember.get(r.id) || new Map();
-    let missed = 0, ontime = 0;
-    for (let i = 1; i <= Math.min(30, d - 1); i++) if (!days.has(i)) missed++;
-    for (const v of days.values()) if (v.up) ontime++;
-    return { id: r.id, name: r.name, level: r.level, path: r.path, day: d, logged: days.size, missed, ontime, today: days.has(d) ? days.get(d).num : null };
-  }).sort((a, b) => b.logged - a.logged || a.missed - b.missed || a.id - b.id);
   const days = {};
   for (const l of mine.results) days[l.day] = { did: l.did, num: l.num, up: !!l.up };
   // The member's own dashboard. Nobody else gets this.
   const monthStart = td.slice(0, 8) + "01", lastStart = addDays(monthStart, -1).slice(0, 8) + "01";
   const [dailyRows, taskRows, moneyRows, moneySums] = await Promise.all([
-    DB.prepare("SELECT date, up, did, num, sleep, sport_min, sport_what, work_h FROM daily WHERE member = ? AND date >= ? ORDER BY date").bind(m.id, addDays(td, -89)).all(),
+    DB.prepare("SELECT date, up, gm, did, num, sleep, sport_min, sport_what, work_h FROM daily WHERE member = ? AND date >= ? ORDER BY date").bind(m.id, addDays(td, -89)).all(),
     DB.prepare("SELECT id, text, made, done FROM tasks WHERE member = ? AND (done IS NULL OR done >= ?) ORDER BY id LIMIT 400").bind(m.id, addDays(td, -29)).all(),
     DB.prepare("SELECT id, date, kind, cents, note FROM money WHERE member = ? AND date >= ? ORDER BY date DESC, id DESC LIMIT 500").bind(m.id, monthStart).all(),
     DB.prepare("SELECT (date >= ?2) AS cur, kind, SUM(cents) AS cents FROM money WHERE member = ?1 AND date >= ?3 GROUP BY cur, kind").bind(m.id, monthStart, lastStart).all(),
   ]);
   const daily = {};
-  for (const r of dailyRows.results) daily[r.date] = { up: !!r.up, did: r.did || "", num: r.num, sleep: r.sleep, sport: r.sport_min, what: r.sport_what || "", work: r.work_h };
+  for (const r of dailyRows.results) daily[r.date] = { up: !!r.up, gm: r.gm || "", did: r.did || "", num: r.num, sleep: r.sleep, sport: r.sport_min, what: r.sport_what || "", work: r.work_h };
   const sums = { month: { in: 0, out: 0 }, last: { in: 0, out: 0 } };
   for (const r of moneySums.results) if (r.kind === "in" || r.kind === "out") sums[r.cur ? "month" : "last"][r.kind] = r.cents || 0;
   const track = {
@@ -977,10 +964,10 @@ async function apiState(env, m) {
   };
   const out = {
     today: td,
-    me: { id: m.id, name: m.name, level: m.level, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
-    board,
+    me: { id: m.id, name: m.name, level: lvl, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
     track,
-    people: people.results.map((p) => ({ id: p.id, name: p.name, username: p.username || "", level: p.level, path: p.path, owner: isAdmin(env, p.email) })),
+    // A level above the viewer's own reach is shown as Room One: later rooms stay out of sight until you are invited.
+    people: people.results.map((p) => ({ id: p.id, name: p.name, username: p.username || "", level: Math.min(p.level, lvl >= 2 ? 2 : 1), path: p.path, owner: isAdmin(env, p.email) && !!p.verified })),
     latest,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
     topics: TOPICS,
@@ -990,8 +977,14 @@ async function apiState(env, m) {
   out.me.email = m.email;
   out.me.username = m.username || "";
   if (m.admin) {
-    const all = await DB.prepare("SELECT id, name, username, email, level, status, free, verified, sub_status FROM members ORDER BY id LIMIT 1000").all();
-    out.members = all.results.map((x) => ({ id: x.id, name: x.name, username: x.username || "", email: x.email, level: x.level, status: x.status, free: !!x.free, verified: !!x.verified, sub: SUB_OK.includes(x.sub_status), owner: isAdmin(env, x.email) }));
+    // The owner sees who shows up: the run day, days logged and GMs on time.
+    const [all, runs] = await Promise.all([
+      DB.prepare("SELECT id, name, username, email, level, status, free, verified, sub_status, start FROM members ORDER BY id LIMIT 1000").all(),
+      DB.prepare("SELECT member, COUNT(*) AS logged, SUM(up) AS ontime FROM logs GROUP BY member").all(),
+    ]);
+    const run = new Map(runs.results.map((r) => [r.member, r]));
+    out.members = all.results.map((x) => ({ id: x.id, name: x.name, username: x.username || "", email: x.email, level: Math.min(2, x.level), status: x.status, free: !!x.free, verified: !!x.verified, sub: SUB_OK.includes(x.sub_status), owner: isAdmin(env, x.email),
+      day: dayNumber(x.start, td), logged: run.has(x.id) ? run.get(x.id).logged : 0, ontime: run.has(x.id) ? run.get(x.id).ontime || 0 : 0 }));
   }
   return json(out);
 }
@@ -1055,9 +1048,10 @@ async function handleApi(req, env, url, m) {
     if (Number.isNaN(sleep)) return json({ error: "Sleep is 0 to 24 hours." }, 400);
     if (Number.isNaN(work)) return json({ error: "Work is 0 to 24 hours." }, 400);
     if (Number.isNaN(sport) || (sport !== null && !Number.isInteger(sport))) return json({ error: "Sport is 0 to 1440 whole minutes." }, 400);
-    const up = b.up ? 1 : 0, now = Date.now(), ops = [
+    const cur = await DB.prepare("SELECT up FROM daily WHERE member = ? AND date = ?").bind(m.id, td).first();
+    const up = cur && cur.up ? 1 : 0, now = Date.now(), ops = [
       DB.prepare(`INSERT INTO daily (member, date, up, did, num, sleep, sport_min, sport_what, work_h, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(member, date) DO UPDATE SET up = excluded.up, did = excluded.did, num = excluded.num, sleep = excluded.sleep, sport_min = excluded.sport_min, sport_what = excluded.sport_what, work_h = excluded.work_h, ts = excluded.ts`)
+        ON CONFLICT(member, date) DO UPDATE SET did = excluded.did, num = excluded.num, sleep = excluded.sleep, sport_min = excluded.sport_min, sport_what = excluded.sport_what, work_h = excluded.work_h, ts = excluded.ts`)
         .bind(m.id, td, up, did || null, num, sleep, sport, what || null, work, now),
     ];
     const d = dayNumber(m.start, td);
@@ -1110,6 +1104,17 @@ async function handleApi(req, env, url, m) {
     const last = await DB.prepare("SELECT ts FROM messages WHERE member = ? ORDER BY id DESC LIMIT 1").bind(m.id).first();
     if (last && Date.now() - last.ts < 700) return json({ error: "Slow down a little." }, 429);
     await DB.prepare("INSERT INTO messages (room, member, text, ts) VALUES (?, ?, ?, ?)").bind(room.id, m.id, text, Date.now()).run();
+    // The first GM of the day in a main room marks the start of the day, on time or not.
+    if (GM_ROOMS.includes(room.id) && /^gm\b/i.test(text)) {
+      const td = today(), had = await DB.prepare("SELECT gm FROM daily WHERE member = ? AND date = ?").bind(m.id, td).first();
+      if (!had || !had.gm) {
+        const hm = clockNow(), onTime = gmOnTime(hm, m.wake) ? 1 : 0, d = dayNumber(m.start, td);
+        const ops = [DB.prepare("INSERT INTO daily (member, date, up, gm, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT(member, date) DO UPDATE SET up = excluded.up, gm = excluded.gm").bind(m.id, td, onTime, hm, Date.now())];
+        if (d >= 1 && d <= 30) ops.push(DB.prepare("UPDATE logs SET up = ? WHERE member = ? AND day = ?").bind(onTime, m.id, d));
+        await DB.batch(ops);
+        return json({ ok: true, gm: hm, onTime: !!onTime });
+      }
+    }
     return json({ ok: true });
   }
   if (path === "/api/message/delete") {
@@ -1119,12 +1124,13 @@ async function handleApi(req, env, url, m) {
     else await DB.prepare("DELETE FROM messages WHERE id = ? AND member = ?").bind(id, m.id).run();
     return json({ ok: true });
   }
+  if (path.startsWith("/api/team") && rank(m) < 1) return json({ error: "Teams open when you are in Room One." }, 403);
   if (path === "/api/team") {
     const name = String(b.name || "").trim().replace(/\s+/g, " "), about = String(b.about || "").trim().replace(/\s+/g, " ");
-    if (name.length < 2 || name.length > 40) return json({ error: "Name the group in 2 to 40 letters." }, 400);
-    if (about.length > 140) return json({ error: "Keep the line about the group under 140 letters." }, 400);
+    if (name.length < 2 || name.length > 40) return json({ error: "Name the team in 2 to 40 letters." }, 400);
+    if (about.length > 140) return json({ error: "Keep the line about the team under 140 letters." }, 400);
     const own = await DB.prepare("SELECT COUNT(*) AS c FROM teams WHERE owner = ?").bind(m.id).first();
-    if (own && own.c >= 10 && !m.admin) return json({ error: "You can start ten groups at most." }, 409);
+    if (own && own.c >= 10 && !m.admin) return json({ error: "You can start ten teams at most." }, 409);
     const r = await DB.prepare("INSERT INTO teams (name, about, open, owner, ts) VALUES (?, ?, ?, ?, ?)").bind(name, about || null, b.open === false ? 0 : 1, m.id, Date.now()).run();
     await DB.prepare("INSERT INTO team_members (team, member) VALUES (?, ?)").bind(r.meta.last_row_id, m.id).run();
     return json({ ok: true });
@@ -1132,28 +1138,29 @@ async function handleApi(req, env, url, m) {
   if (path === "/api/team/invite" || path === "/api/team/decline") {
     const id = Number(b.id);
     const t = Number.isInteger(id) ? await DB.prepare("SELECT id FROM teams WHERE id = ?").bind(id).first() : null;
-    if (!t) return json({ error: "That group does not exist." }, 404);
+    if (!t) return json({ error: "That team does not exist." }, 404);
     if (path.endsWith("decline")) {
       await DB.prepare("DELETE FROM team_invites WHERE team = ? AND member = ?").bind(id, m.id).run();
       return json({ ok: true });
     }
     const inGroup = await DB.prepare("SELECT 1 AS y FROM team_members WHERE team = ? AND member = ?").bind(id, m.id).first();
-    if (!inGroup) return json({ error: "Only members of a group can invite." }, 403);
+    if (!inGroup) return json({ error: "Only members of a team can invite." }, 403);
     const username = String(b.username || "").trim().toLowerCase().replace(/^@/, "");
-    const who = USERNAME.test(username) ? await DB.prepare("SELECT id FROM members WHERE username = ? AND status = 'active'").bind(username).first() : null;
+    const who = USERNAME.test(username) ? await DB.prepare("SELECT id, email, level, verified FROM members WHERE username = ? AND status = 'active'").bind(username).first() : null;
     if (!who) return json({ error: "Nobody has that username." }, 404);
+    if (who.level < 1 && !(isAdmin(env, who.email) && who.verified)) return json({ error: "That member is still in the thirty days. Invite them once they are in Room One." }, 409);
     const already = await DB.prepare("SELECT 1 AS y FROM team_members WHERE team = ? AND member = ?").bind(id, who.id).first();
-    if (already) return json({ error: "That member is already in the group." }, 409);
+    if (already) return json({ error: "That member is already in the team." }, 409);
     await DB.prepare("INSERT OR IGNORE INTO team_invites (team, member, by_member, ts) VALUES (?, ?, ?, ?)").bind(id, who.id, m.id, Date.now()).run();
     return json({ ok: true });
   }
   if (path === "/api/team/join" || path === "/api/team/leave") {
     const id = Number(b.id);
     const t = Number.isInteger(id) ? await DB.prepare("SELECT id, open FROM teams WHERE id = ?").bind(id).first() : null;
-    if (!t) return json({ error: "That group does not exist." }, 404);
+    if (!t) return json({ error: "That team does not exist." }, 404);
     if (path.endsWith("join")) {
       const invited = await DB.prepare("SELECT 1 AS y FROM team_invites WHERE team = ? AND member = ?").bind(id, m.id).first();
-      if (!t.open && !invited) return json({ error: "This group is invite only." }, 403);
+      if (!t.open && !invited) return json({ error: "This team is invite only." }, 403);
       await DB.batch([
         DB.prepare("INSERT OR IGNORE INTO team_members (team, member) VALUES (?, ?)").bind(id, m.id),
         DB.prepare("DELETE FROM team_invites WHERE team = ? AND member = ?").bind(id, m.id),
@@ -1236,7 +1243,7 @@ async function handleApi(req, env, url, m) {
     if (!t) return json({ error: "That member does not exist." }, 404);
     if (path === "/api/admin/level") {
       const level = Number(b.level);
-      if (![0, 1].includes(level)) return json({ error: "Pick a level." }, 400);
+      if (![0, 1, 2].includes(level)) return json({ error: "Pick a level." }, 400);
       await DB.prepare("UPDATE members SET level = ? WHERE id = ?").bind(level, t.id).run();
       return json({ ok: true });
     }
