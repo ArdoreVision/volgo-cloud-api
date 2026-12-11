@@ -31,19 +31,19 @@
   };
   /* Pages that are not chats. `space` is the part of the left rail they belong to. */
   var PAGES = {
-    program: { slug: "dashboard", sub: "Your day at a glance.", space: "home" },
-    work: { slug: "work", sub: "Tasks and hours.", space: "home" },
-    sport: { slug: "sport", sub: "Minutes per day.", space: "home" },
-    sleep: { slug: "sleep", sub: "Hours per night.", space: "home" },
-    finance: { slug: "finance", sub: "Money in, money out.", space: "home" },
-    board: { slug: "the-board", sub: "Every runner, every day.", space: "home" },
-    training: { slug: "training", sub: "Read one, do it, mark it done.", space: "home" },
-    lesson: { slug: "training", sub: "Read it, do it, mark it done.", space: "home", nav: "training" },
-    code: { slug: "the-code", sub: "What Room One stands for.", space: "home" },
-    members: { slug: "members", sub: "Owner only.", space: "home" },
-    teams: { slug: "groups", sub: "Find or start a group.", space: "find" },
-    direct: { slug: "people", glyph: "@", sub: "Find a person and write.", space: "dm" },
-    account: { slug: "account", sub: "Your name, username and password." }
+    program: { slug: "Dashboard", sub: "Your day at a glance.", space: "home" },
+    work: { slug: "Work", sub: "Tasks and hours.", space: "home" },
+    sport: { slug: "Sport", sub: "Minutes per day.", space: "home" },
+    sleep: { slug: "Sleep", sub: "Hours per night.", space: "home" },
+    finance: { slug: "Finance", sub: "Money in, money out.", space: "home" },
+    board: { slug: "The board", sub: "Every runner, every day.", space: "home" },
+    training: { slug: "Training", sub: "Read one, do it, mark it done.", space: "home" },
+    lesson: { slug: "Training", sub: "Read it, do it, mark it done.", space: "home", nav: "training" },
+    code: { slug: "The code", sub: "What Room One stands for.", space: "home" },
+    members: { slug: "Members", sub: "Owner only.", space: "home" },
+    teams: { slug: "Groups", sub: "Find or start a group.", space: "find" },
+    direct: { slug: "People", sub: "Find a person and write.", space: "dm" },
+    account: { slug: "Account", sub: "Your name, username and password." }
   };
   var S = null;
   var chat = { room: null, last: 0, timer: null, msgs: [], polls: 0, busy: false, members: null };
@@ -103,7 +103,8 @@
   var VIEWS = ["program", "work", "sport", "sleep", "finance", "board", "training", "lesson", "code", "chat", "teams", "direct", "account", "members"];
   function setHash(h) { try { history.replaceState(null, "", "#" + h); } catch (e) { /* ignore */ } }
   function setBar(glyph, title, sub) {
-    $("bar-glyph").textContent = glyph;
+    $("bar-glyph").textContent = glyph || "";
+    $("bar-glyph").hidden = !glyph;
     $("bar-title").textContent = title;
     $("bar-sub").textContent = sub || "";
     $("bar-sub").hidden = !sub;
@@ -152,7 +153,7 @@
     closeChat();
     showView(v);
     current = "view:" + (pg.nav || v);
-    setBar(pg.glyph || ">", pg.slug, pg.sub);
+    setBar("", pg.slug, pg.sub);
     if (pg.space) setSpace(pg.space); else markNav();
     if (pg.space === "home") lastHome = { view: pg.nav || v };
     setHash(pg.nav || v);
@@ -191,7 +192,7 @@
     av.textContent = initial(p.name);
     av.className = "av big" + (p.owner ? " own" : "");
     $("pop-name").textContent = p.name;
-    $("pop-handle").textContent = (p.username ? "@" + p.username + " · " : "") + no(p.id) + " · " + levelOf(p);
+    $("pop-handle").textContent = (p.username ? "@" + p.username + ", " : "") + levelOf(p) + ", member " + no(p.id).toLowerCase();
     $("pop-path").textContent = p.self ? "This is you." : (p.path ? "Path: " + p.path : "No path set yet.");
     $("pop-msg").hidden = !!p.self;
     $("pop-msg").onclick = function () { closePop(true); closeNav(); peopleDrawer = false; openDM(p); };
@@ -288,10 +289,11 @@
     var box = $(rowsId), any = false;
     box.textContent = "";
     dates.slice().reverse().forEach(function (d) {
-      var r = day(d), text = r ? line(r) : null;
-      if (!text) return;
+      var r = day(d), x = r ? line(r) : null;
+      if (!x) return;
       any = true;
-      box.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: d === S.today ? "Today" : dateLabel(d) }), el("span", { text: text }))));
+      box.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: d === S.today ? "Today" : dateLabel(d) }), x[0] ? el("span", { text: x[0] }) : null),
+        x[1] ? el("div", { class: "acts" }, el("span", { class: "amt", text: x[1] })) : null));
     });
     box.hidden = !any;
     $(emptyId).hidden = any;
@@ -326,16 +328,17 @@
       title.appendChild(el("span", { class: "n", text: String(d) }));
       title.appendChild(el("span", { class: "of", text: "of 30" }));
     } else title.textContent = !me.path ? "Room One" : (d < 1 ? "Day one is " + dateLabel(me.start) : "Thirty days done");
-    $("run-path").textContent = me.path ? me.path + (me.goal ? " · Day 30: " + me.goal : "") : "No path set yet.";
+    $("run-path").textContent = me.path || "No path set yet.";
+    $("run-aim").textContent = me.path && me.goal ? "Goal for day 30: " + me.goal : "";
     $("runbar-fill").style.width = Math.max(0, Math.min(100, (d || 0) / 30 * 100)) + "%";
     $("run-goal").textContent = rank() >= 1 ? "Restricted is open" : "Restricted opens after day 30";
 
     var sleepAvg = avg(week, "sleep"), sessions = count(week, function (r) { return r.sport > 0; }), net = M.month["in"] - M.month.out;
     var tiles = $("tiles");
     tiles.textContent = "";
-    tiles.appendChild(tile("work", "Work", fmt(sum(week, "work")) + " h", tasksDone(week) + " tasks done · 7 days", "work"));
-    tiles.appendChild(tile("sport", "Sport", String(sessions), (sessions === 1 ? "session" : "sessions") + " · " + sum(week, "sport") + " min · 7 days", "sport"));
-    tiles.appendChild(tile("sleep", "Sleep", sleepAvg == null ? "–" : fmt(sleepAvg) + " h", "average · 7 days", "sleep"));
+    tiles.appendChild(tile("work", "Work", fmt(sum(week, "work")) + " h", tasksDone(week) + (tasksDone(week) === 1 ? " task" : " tasks") + " done this week", "work"));
+    tiles.appendChild(tile("sport", "Sport", String(sessions), (sessions === 1 ? "session, " : "sessions, ") + sum(week, "sport") + " min this week", "sport"));
+    tiles.appendChild(tile("sleep", "Sleep", sleepAvg == null ? "–" : fmt(sleepAvg) + " h", "a night, this week", "sleep"));
     tiles.appendChild(tile("finance", "Finance", euro(net), "net this month", null));
 
     $("join-form").hidden = !!me.path;
@@ -398,7 +401,7 @@
           el("label", null, cb, el("span", { text: t.text })),
           el("button", { type: "button", text: "Remove", "aria-label": "Remove task: " + t.text, onclick: function () { api("/api/task/delete", { id: t.id }).then(load, fail); } })));
       });
-      box.appendChild(el("p", { class: "note", text: open.length || doneToday.length ? open.length + " open · " + doneToday.length + " done today" : "No tasks yet. Add the first one." }));
+      box.appendChild(el("p", { class: "note", text: open.length || doneToday.length ? open.length + " open, " + doneToday.length + " done today" : "No tasks yet. Add the first one." }));
     }
   }
   (function () {
@@ -416,20 +419,20 @@
   function renderTrackers() {
     var week = lastDates(7), month = lastDates(30), M = S.track.money;
     var s7 = avg(week, "sleep"), s30 = avg(month, "sleep");
-    stats("work-stats", [[fmt(sum(week, "work")) + " h", "Worked, 7 days"], [String(tasksDone(week)), "Tasks done, 7 days"], [count(month, function (r) { return !!r.did; }) + " of 30", "Days logged"]]);
+    stats("work-stats", [[fmt(sum(week, "work")) + " h", "Worked this week"], [String(tasksDone(week)), "Tasks done this week"], [count(month, function (r) { return !!r.did; }) + " of 30", "Days logged"]]);
     chart("work-chart", "Hours worked", "work", "h");
-    pastRows("work-rows", "work-empty", month, function (r) { return r.did ? r.did + (r.work != null ? " · " + fmt(r.work) + " h" : "") + (r.num != null ? " · Number: " + fmt(r.num) : "") : null; });
+    pastRows("work-rows", "work-empty", month, function (r) { return r.did ? [r.did + (r.num != null ? " Number: " + fmt(r.num) + "." : ""), r.work != null ? fmt(r.work) + " h" : ""] : null; });
 
-    stats("sport-stats", [[String(count(week, function (r) { return r.sport > 0; })), "Sessions, 7 days"], [sum(week, "sport") + " min", "Moved, 7 days"], [String(count(month, function (r) { return r.sport > 0; })), "Sessions, 30 days"]]);
+    stats("sport-stats", [[String(count(week, function (r) { return r.sport > 0; })), "Sessions this week"], [sum(week, "sport") + " min", "Moved this week"], [String(count(month, function (r) { return r.sport > 0; })), "Sessions in 30 days"]]);
     chart("sport-chart", "Minutes of sport", "sport", "min");
-    pastRows("sport-rows", "sport-empty", month, function (r) { return r.sport > 0 ? r.sport + " min" + (r.what ? " · " + r.what : "") : null; });
+    pastRows("sport-rows", "sport-empty", month, function (r) { return r.sport > 0 ? [r.what || "", r.sport + " min"] : null; });
 
-    stats("sleep-stats", [[s7 == null ? "–" : fmt(s7) + " h", "Average, 7 days"], [s30 == null ? "–" : fmt(s30) + " h", "Average, 30 days"], [count(week, function (r) { return r.up; }) + " of 7", "Up on time, 7 days"]]);
+    stats("sleep-stats", [[s7 == null ? "–" : fmt(s7) + " h", "A night, this week"], [s30 == null ? "–" : fmt(s30) + " h", "A night, last 30 days"], [count(week, function (r) { return r.up; }) + " of 7", "Up on time this week"]]);
     chart("sleep-chart", "Hours of sleep", "sleep", "h");
-    pastRows("sleep-rows", "sleep-empty", month, function (r) { return r.sleep != null || r.up ? (r.sleep != null ? fmt(r.sleep) + " h" : "No hours logged") + (r.up ? " · Up on time" : "") : null; });
+    pastRows("sleep-rows", "sleep-empty", month, function (r) { return r.sleep != null || r.up ? [r.up ? "Up on time" : "", r.sleep != null ? fmt(r.sleep) + " h" : ""] : null; });
 
     var inn = M.month["in"], out = M.month.out, split = $("money-split"), box = $("money-rows");
-    stats("money-stats", [[euro(inn), "In, this month"], [euro(out), "Out, this month"], [euro(inn - out), "Net, this month"], [euro(M.last["in"] - M.last.out), "Net, last month"]]);
+    stats("money-stats", [[euro(inn), "In this month"], [euro(out), "Out this month"], [euro(inn - out), "Net this month"], [euro(M.last["in"] - M.last.out), "Net last month"]]);
     split.hidden = !(inn + out);
     split.textContent = "";
     if (inn + out) {
@@ -635,7 +638,7 @@
     box.textContent = "";
     groups.forEach(function (g) {
       if (!g[1].length) return;
-      box.appendChild(el("span", { class: "cat", text: g[0] + " — " + g[1].length }));
+      box.appendChild(el("span", { class: "cat" }, g[0], el("span", { text: String(g[1].length) })));
       g[1].slice(0, 300).forEach(function (p) {
         box.appendChild(el("button", { type: "button", class: "who", onclick: function () { openPop(p); } },
           avatar(p, "sm"), el("span", { text: p.name + (p.self ? " (you)" : "") })));
@@ -696,7 +699,7 @@
   /* ---------- groups ---------- */
   var groupFilter = "", inviteFor = null;
   function groupLine(t) {
-    return (t.open ? "Open" : "Invite only") + " · " + t.n + (t.n === 1 ? " member" : " members") + (t.about ? " · " + t.about : "");
+    return (t.about ? t.about.replace(/[.\s]+$/, "") + ". " : "") + (t.open ? "Open group, " : "Invite only, ") + t.n + (t.n === 1 ? " member" : " members");
   }
   function groupSection(title, list, build) {
     if (!list.length) return null;
@@ -791,7 +794,7 @@
     box.textContent = "";
     list.slice(0, 100).forEach(function (p) {
       box.appendChild(el("div", { class: "row" },
-        el("div", { class: "row-who" }, avatar(p), el("div", null, el("b", { text: p.name }), el("span", { text: (p.username ? "@" + p.username + " · " : "") + no(p.id) + " · " + levelOf(p) + (p.path ? " · " + p.path : "") }))),
+        el("div", { class: "row-who" }, avatar(p), el("div", null, el("b", { text: p.name }), el("span", { text: (p.username ? "@" + p.username + ", " : "") + levelOf(p) }))),
         el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Message", onclick: function () { openDM(p); } }))));
     });
     $("direct-empty").hidden = list.length > 0;
@@ -872,8 +875,9 @@
   /* ---------- account ---------- */
   var nameFilled = false;
   function renderAccount() {
-    $("account-no").textContent = no(S.me.id);
-    $("account-email").textContent = (S.me.username ? "@" + S.me.username + " · " : "") + S.me.email + (S.me.admin ? " · Owner" : (S.me.free ? " · Free account, for good" : ""));
+    $("account-no").textContent = S.me.name;
+    $("account-email").textContent = (S.me.username ? "@" + S.me.username + ", " : "") + S.me.email;
+    $("account-state").textContent = "Member " + no(S.me.id).toLowerCase() + ". " + (S.me.admin ? "Owner." : (S.me.free ? "Free account, for good." : ""));
     if (!nameFilled) { $("account-name").value = S.me.name; $("account-username").value = S.me.username; nameFilled = true; }
   }
   $("name-form").addEventListener("submit", function (ev) {
@@ -930,7 +934,7 @@
     av.textContent = initial(me.name);
     av.className = "av" + (me.admin ? " own" : "");
     $("me-name").textContent = me.name;
-    $("me-level").textContent = (me.username ? "@" + me.username + " · " : "") + (me.admin ? "Owner" : LEVEL[me.level]);
+    $("me-level").textContent = me.username ? "@" + me.username : (me.admin ? "Owner" : LEVEL[me.level]);
     $("me-billing").hidden = !me.sub;
     var locks = document.querySelectorAll("[data-lock]");
     for (var i = 0; i < locks.length; i++) locks[i].hidden = rank() >= Number(locks[i].getAttribute("data-lock"));
@@ -946,8 +950,10 @@
     return api("/api/state").then(function (j) { S = j; renderAll(); });
   }
 
+  function ready() { var sp = $("splash"); if (sp) sp.classList.add("gone"); }
   load().then(function () {
     setStatus("");
+    ready();
     var h = "", x;
     try { h = decodeURIComponent((location.hash || "").slice(1)); } catch (e) { h = ""; }
     if (h.indexOf("r/") === 0 && ROOMS[h.slice(2)]) openHomeRoom(h.slice(2));
@@ -955,6 +961,6 @@
     else if (h.indexOf("g/") === 0 && (x = team(Number(h.slice(2)))) && x.mine) openGroup(x);
     else if (PAGES[h] && h !== "lesson" && (h !== "members" || S.me.admin)) go(h);
     else go("program");
-  }, fail);
+  }, function (e) { ready(); fail(e); });
   setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 20000);
 })();

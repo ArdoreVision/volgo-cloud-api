@@ -6,7 +6,7 @@ const SEATS = 30;
 const PRICE_CENTS = 3000;
 const SESSION_DAYS = 30;
 const COMPANY = "Hanssens Cornerstone Capital";
-const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital · Vlissingen, the Netherlands · KvK 98133438";
+const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital, Vlissingen, the Netherlands, KvK 98133438";
 const CONTACT = "hanssenscornerstone@outlook.com";
 const SUB_OK = ["active", "trialing", "past_due"];
 const TOPICS = ["Start", "Ecom", "Sales", "Development", "Closing"];
@@ -201,9 +201,26 @@ ${body}
 const topBar = () => `<div class="top"><a class="mark" href="/">Room One</a></div>`;
 const footer = () => `<footer class="wrap">
   <div class="foot">
-    <span><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="mailto:${CONTACT}">Contact</a></span>
+    <a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:${CONTACT}">Contact</a>
   </div>
 </footer>`;
+
+/** The mark: a room with one side open, and a one inside it. */
+const LOGO = '<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path class="logo-room" pathLength="100" d="M38 13H23a10 10 0 0 0-10 10v18a10 10 0 0 0 10 10h18a10 10 0 0 0 10-10V26"/><path class="logo-one" pathLength="100" d="M26 28.5l6-5V41"/></svg>';
+const ICONS = {
+  dash: '<rect x="2" y="2" width="5" height="5" rx="1.4"/><rect x="9" y="2" width="5" height="5" rx="1.4"/><rect x="2" y="9" width="5" height="5" rx="1.4"/><rect x="9" y="9" width="5" height="5" rx="1.4"/>',
+  work: '<rect x="2" y="2" width="12" height="12" rx="3.2"/><path d="M5.3 8.3l1.9 1.9 3.5-4"/>',
+  sport: '<path d="M1.5 8.2h2.8l1.9-4.7 3.1 9 2-4.3h3.2"/>',
+  sleep: '<path d="M13.4 9.7A5.7 5.7 0 0 1 6.3 2.6a5.7 5.7 0 1 0 7.1 7.1z"/>',
+  money: '<path d="M3 13.2V9.4M8 13.2V2.8M13 13.2V6.4"/>',
+  board: '<path d="M2.5 4h11M2.5 8h7.6M2.5 12h4.4"/>',
+  book: '<path d="M8 4.3C6.5 3.2 4.6 2.9 2.5 3.2v8.7c2.1-.3 4 0 5.5 1.1 1.5-1.1 3.4-1.4 5.5-1.1V3.2c-2.1-.3-4 0-5.5 1.1zm0 0v8.7"/>',
+  code: '<path d="M8 1.8l5 1.9v3.9c0 3-2 5.3-5 6.6-3-1.3-5-3.6-5-6.6V3.7z"/>',
+  people: '<circle cx="6" cy="5.4" r="2.3"/><path d="M1.8 13c.4-2.3 2-3.6 4.2-3.6s3.8 1.3 4.2 3.6M10.7 3.3a2.3 2.3 0 0 1 0 4.3M12.1 9.7c1.2.5 1.9 1.6 2.2 3.3"/>',
+  chat: '<path d="M3.2 3h9.6A1.7 1.7 0 0 1 14.5 4.7v5.1a1.7 1.7 0 0 1-1.7 1.7H8.2l-3.3 2.4v-2.4H3.2a1.7 1.7 0 0 1-1.7-1.7V4.7A1.7 1.7 0 0 1 3.2 3z"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+};
+const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 
 function landingPage(m) {
   const middle = m
@@ -215,7 +232,8 @@ function landingPage(m) {
           <button class="btn big" type="submit">Enter</button>
         </div>
       </form>`;
-  return layout("Room One", `<main class="gate">
+  return layout("Room One", `<div class="intro" aria-hidden="true">${LOGO}</div>
+<main class="gate">
   <div class="gate-in">
     <h1>Room One<span class="cur" aria-hidden="true"></span></h1>
     ${middle}
@@ -224,7 +242,7 @@ function landingPage(m) {
 }
 
 function authPage(title, label, inner, m) {
-  return layout(`${title} · Room One`, `<header class="wrap">${topBar()}</header>
+  return layout(`${title} | Room One`, `<header class="wrap">${topBar()}</header>
 <main class="auth">
   <span class="label">${esc(label)}</span>
   <h1>${esc(title)}</h1>
@@ -321,7 +339,7 @@ function messagePage(title, text, m) {
 }
 
 function termsPage(m, free) {
-  return layout("Terms · Room One", `<header class="wrap">${topBar()}</header>
+  return layout("Terms | Room One", `<header class="wrap">${topBar()}</header>
 <main class="prose">
   <span class="label">Terms</span>
   <h1>The terms</h1>
@@ -342,7 +360,7 @@ function termsPage(m, free) {
 ${footer()}`);
 }
 function privacyPage(m) {
-  return layout("Privacy · Room One", `<header class="wrap">${topBar()}</header>
+  return layout("Privacy | Room One", `<header class="wrap">${topBar()}</header>
 <main class="prose">
   <span class="label">Privacy</span>
   <h1>Your data</h1>
@@ -367,13 +385,14 @@ ${footer()}`);
 }
 
 function appPage(m) {
-  return layout("Room One", `<div class="app" id="app">
+  return layout("Room One", `<div class="splash" id="splash" role="status" aria-label="Loading Room One">${LOGO}</div>
+<div class="app" id="app">
   <nav class="rail" aria-label="Spaces">
-    <button type="button" class="pill" id="rail-home" data-space="home" title="Room One" aria-label="Room One">R1<i class="dot" id="home-dot" hidden></i></button>
-    <button type="button" class="pill" id="rail-dm" data-space="dm" title="Messages" aria-label="Messages">@<i class="dot" id="dm-dot" hidden></i></button>
+    <button type="button" class="pill" id="rail-home" data-space="home" title="Room One" aria-label="Room One">${LOGO}<i class="dot" id="home-dot" hidden></i></button>
+    <button type="button" class="pill" id="rail-dm" data-space="dm" title="Messages" aria-label="Messages">${icon("chat")}<i class="dot" id="dm-dot" hidden></i></button>
     <span class="rail-line"></span>
     <div class="rail-groups" id="rail-groups"></div>
-    <button type="button" class="pill add" id="rail-add" data-space="find" title="Find or start a group" aria-label="Find or start a group">+<i class="dot" id="add-dot" hidden></i></button>
+    <button type="button" class="pill add" id="rail-add" data-space="find" title="Find or start a group" aria-label="Find or start a group">${icon("plus")}<i class="dot" id="add-dot" hidden></i></button>
   </nav>
 
   <aside class="side">
@@ -382,17 +401,17 @@ function appPage(m) {
       <div class="pane" id="pane-home">
         <nav class="nav" aria-label="You">
           <span class="cat">You</span>
-          <button type="button" class="ch" data-view="program" aria-current="true"><i>&gt;</i><span>dashboard</span></button>
-          <button type="button" class="ch" data-view="work"><i>&gt;</i><span>work</span></button>
-          <button type="button" class="ch" data-view="sport"><i>&gt;</i><span>sport</span></button>
-          <button type="button" class="ch" data-view="sleep"><i>&gt;</i><span>sleep</span></button>
-          <button type="button" class="ch" data-view="finance"><i>&gt;</i><span>finance</span></button>
+          <button type="button" class="ch" data-view="program" aria-current="true">${icon("dash")}<span>Dashboard</span></button>
+          <button type="button" class="ch" data-view="work">${icon("work")}<span>Work</span></button>
+          <button type="button" class="ch" data-view="sport">${icon("sport")}<span>Sport</span></button>
+          <button type="button" class="ch" data-view="sleep">${icon("sleep")}<span>Sleep</span></button>
+          <button type="button" class="ch" data-view="finance">${icon("money")}<span>Finance</span></button>
         </nav>
         <nav class="nav" aria-label="Program">
           <span class="cat">Program</span>
-          <button type="button" class="ch" data-view="board"><i>&gt;</i><span>the-board</span></button>
-          <button type="button" class="ch" data-view="training"><i>&gt;</i><span>training</span></button>
-          <button type="button" class="ch" data-view="code"><i>&gt;</i><span>the-code</span></button>
+          <button type="button" class="ch" data-view="board">${icon("board")}<span>The board</span></button>
+          <button type="button" class="ch" data-view="training">${icon("book")}<span>Training</span></button>
+          <button type="button" class="ch" data-view="code">${icon("code")}<span>The code</span></button>
         </nav>
         <nav class="nav" aria-label="Rooms">
           <span class="cat">Rooms</span>
@@ -406,7 +425,7 @@ function appPage(m) {
         </nav>
         <nav class="nav" aria-label="Owner" data-admin hidden>
           <span class="cat">Owner</span>
-          <button type="button" class="ch" data-view="members"><i>&gt;</i><span>members</span></button>
+          <button type="button" class="ch" data-view="members">${icon("people")}<span>Members</span></button>
         </nav>
       </div>
       <div class="pane" id="pane-dm" hidden>
@@ -441,12 +460,12 @@ function appPage(m) {
   <div class="main">
     <header class="bar">
       <button type="button" class="bar-btn" id="open-nav" aria-label="Open the menu" aria-expanded="false">Menu<i class="dot" id="nav-dot" hidden></i></button>
-      <i class="bar-glyph" id="bar-glyph">&gt;</i>
-      <h1 class="bar-title" id="bar-title">dashboard</h1>
+      <i class="bar-glyph" id="bar-glyph" hidden></i>
+      <h1 class="bar-title" id="bar-title">Dashboard</h1>
       <span class="bar-sub" id="bar-sub"></span>
       <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>
     </header>
-    <div class="status" id="status" role="status">Opening Room One.</div>
+    <div class="status" id="status" role="status" hidden></div>
     <div class="body">
     <div class="stage">
 
@@ -456,6 +475,7 @@ function appPage(m) {
           <span class="label" id="dash-date">Today</span>
           <h1 id="dash-title">Room One</h1>
           <p class="lead" id="run-path"></p>
+          <p class="note" id="run-aim"></p>
         </div>
         <div class="streak"><b id="t-streak">0</b><span>Day streak</span></div>
       </div>
@@ -509,7 +529,6 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-work" hidden>
-      <span class="label">Work</span>
       <h1>Do the work. Count it.</h1>
       <p class="lead">Your tasks and your hours. Only you see this.</p>
       <div class="stats" id="work-stats"></div>
@@ -530,7 +549,6 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-sport" hidden>
-      <span class="label">Sport</span>
       <h1>Move every day.</h1>
       <p class="lead">Minutes per day. Only you see this.</p>
       <div class="stats" id="sport-stats"></div>
@@ -541,7 +559,6 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-sleep" hidden>
-      <span class="label">Sleep</span>
       <h1>Sleep. Then get up.</h1>
       <p class="lead">Hours per night and whether you were up on time. Only you see this.</p>
       <div class="stats" id="sleep-stats"></div>
@@ -552,7 +569,6 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-finance" hidden>
-      <span class="label">Finance</span>
       <h1>Know your numbers.</h1>
       <p class="lead">Money in and money out, this month. Only you see this.</p>
       <div class="stats" id="money-stats"></div>
@@ -577,7 +593,6 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-board" hidden>
-      <span class="label">The board</span>
       <h1>The work, in numbers.</h1>
       <p class="lead">Every runner, every day. This is where you show what you do.</p>
       <div class="scroll-x">
@@ -590,7 +605,6 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-code" hidden>
-      <span class="label">The code</span>
       <h1>What Room One stands for.</h1>
       <p class="lead">Room One is the first room. You start here, you grow here and you show your work here. One path, one day at a time. What you build should be good for people.</p>
       <ol class="code">
@@ -615,7 +629,6 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-teams" hidden>
-      <span class="label">Groups</span>
       <h1>Build it with others.</h1>
       <p class="lead">A group is a team, a project or a community. Each one has its own room, for its members only.</p>
       <div class="inline"><input id="team-search" maxlength="40" aria-label="Find a group" placeholder="Find a group"></div>
@@ -631,7 +644,6 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-direct" hidden>
-      <span class="label">People</span>
       <h1>Find your people.</h1>
       <p class="lead">Search by username or name. Press a person to write. A message is read by the two of you only.</p>
       <div class="inline"><input id="people-search" maxlength="40" aria-label="Find by username or name" placeholder="Find by username or name" autocapitalize="none" spellcheck="false"></div>
@@ -640,7 +652,6 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-training" hidden>
-      <span class="label">Training</span>
       <h1>Learn it. Then do it.</h1>
       <p class="lead">Short lessons. Read one, do it the same day, mark it done.</p>
       <div id="lesson-list"></div>
@@ -669,9 +680,9 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-account" hidden>
-      <span class="label">Account</span>
       <h1 id="account-no"></h1>
       <p class="lead" id="account-email"></p>
+      <p class="note" id="account-state" style="margin-top:6px"></p>
       <div class="cols">
         <form class="card" id="name-form">
           <h2>Your name</h2>
@@ -694,7 +705,6 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-members" hidden>
-      <span class="label">Owner</span>
       <h1>The members.</h1>
       <p class="lead">Set who made it. Restricted opens for a member at that level with a paid membership.</p>
       <p class="linkbox" id="reset-box" hidden></p>
