@@ -97,6 +97,9 @@ h1{text-wrap:balance}
 .how li::marker{color:var(--dim)}
 .how-go{max-width:360px;margin-top:40px}
 .how-go .gate-form{margin-top:0}
+.how li b{font-weight:600}
+.how p+ol,.how p+ul{margin-top:12px}
+.how ol+p,.how ul+p{margin-top:14px}
 
 /* ---------- pages on the film: the film fills the screen, and letters, lines and buttons let it through ---------- */
 .bg{position:fixed;inset:0;z-index:0;background:#000 url(/static/room.jpg) center/cover no-repeat}
