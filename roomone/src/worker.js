@@ -12,6 +12,10 @@ const SUB_OK = ["active", "trialing", "past_due"];
 const TOPICS = ["General", "Ecom"];
 /** The level a member needs for each room: 0 the thirty days, 1 Room One, 2 Restricted. */
 const ROOM_LEVEL = { start: 0, roomone: 1, wins: 1, restricted: 2 };
+/** Names of the levels. A member is only ever sent the names up to Room One, unless they were invited further. */
+const LEVEL_NAMES = ["Thirty days", "Room One", "Restricted"];
+/** Rooms above Room One: their name and text reach the browser only for members who are in them. */
+const TOP_ROOMS = { restricted: { slug: "restricted", min: 2, sub: "By invitation.", hello: "Welcome to Restricted." } };
 const GM_ROOMS = ["start", "roomone"];
 const GM_EARLY = 180, GM_LATE = 15; // minutes before and after the wake-up time that still count as on time
 const USERNAME = /^[a-z0-9_]{3,20}$/;
@@ -428,7 +432,7 @@ function appPage(m) {
           <button type="button" class="ch" data-room="wins" data-min="1"><i>#</i><span>wins</span><small>After day 30</small></button>
           <button type="button" class="ch" data-view="teams" data-min="1">${icon("people")}<span>Teams</span><small>After day 30</small></button>
         </nav>
-        ${rank(m) >= 2 ? `<nav class="nav" id="nav-restricted" aria-label="Restricted">
+        ${rank(m) >= 2 ? `<nav class="nav" id="nav-top" aria-label="Restricted">
           <span class="cat">Restricted</span>
           <button type="button" class="ch" data-room="restricted"><i>#</i><span>restricted</span></button>
         </nav>` : ""}
@@ -966,6 +970,8 @@ async function apiState(env, m) {
     today: td,
     me: { id: m.id, name: m.name, level: lvl, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
     track,
+    levels: LEVEL_NAMES.slice(0, lvl >= 2 ? 3 : 2),
+    rooms: lvl >= 2 ? TOP_ROOMS : {},
     // A level above the viewer's own reach is shown as Room One: later rooms stay out of sight until you are invited.
     people: people.results.map((p) => ({ id: p.id, name: p.name, username: p.username || "", level: Math.min(p.level, lvl >= 2 ? 2 : 1), path: p.path, owner: isAdmin(env, p.email) && !!p.verified })),
     latest,
