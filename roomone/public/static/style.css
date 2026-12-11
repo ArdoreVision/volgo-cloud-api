@@ -132,6 +132,8 @@ html.in body{font-size:15px;line-height:1.45}
 .ch:hover{background:var(--glass);color:var(--ink)}
 .ch[aria-current="true"]{background:var(--glass2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 .ch[aria-current="true"] i,.ch[aria-current="true"] .ic{color:var(--lit)}
+.ch.locked,.ch.locked:hover{color:var(--dim)}
+.ch.locked i,.ch.locked .ic{opacity:.6}
 .ch.unread{color:var(--ink);font-weight:500}
 .ch.unread::after{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--lit);box-shadow:0 0 8px var(--lit)}
 .ch.person{gap:10px;min-height:38px}
@@ -227,6 +229,20 @@ html.in body{font-size:15px;line-height:1.45}
 .note{font-size:13px;color:var(--soft)}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
 .block{margin-top:44px}
+
+/* ---------- the day's GM, and the pinned explanation in the start room ---------- */
+.gm{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:13px 15px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r)}
+.gm b{display:block}
+.gm span{display:block;font-size:13px;color:var(--soft)}
+.gm span:empty{display:none}
+.pin{flex:none;margin:14px 24px 0;background:var(--glass);border:1px solid var(--line);border-radius:var(--r-lg)}
+.pin summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;font-weight:600;cursor:pointer;list-style:none;border-radius:var(--r-lg)}
+.pin summary::-webkit-details-marker{display:none}
+.pin summary::after{content:"Show";font-size:13px;font-weight:500;color:var(--soft)}
+.pin[open] summary::after{content:"Hide"}
+.pin ol{margin:0;padding:0 18px 16px 38px;display:grid;gap:6px;color:var(--soft);max-height:38vh;overflow-y:auto}
+.pin ol b{color:var(--ink)}
+.pin li::marker{color:var(--dim)}
 
 /* ---------- chat ---------- */
 #v-chat{display:flex;flex-direction:column;padding:0;overflow:hidden}
@@ -360,6 +376,8 @@ html.in body{font-size:15px;line-height:1.45}
   .msg{padding-left:14px;padding-right:14px;column-gap:11px}
   .start,.day{padding-left:14px;padding-right:14px;margin-left:0;margin-right:0}
   .compose{margin:0 10px 10px}
+  .pin{margin:10px 10px 0}
+  .pin ol{max-height:30vh}
   .hint{display:none}
   .msg-x{right:14px}
   .streak{text-align:left}
