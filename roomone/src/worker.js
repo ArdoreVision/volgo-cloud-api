@@ -187,27 +187,21 @@ const footer = () => `<footer class="wrap">
   </div>
 </footer>`;
 
-function landingPage(m, seatsLeft, free) {
-  const price = free ? "Free. For good, if you join now." : (seatsLeft > 0 ? `€30 a month. The first thirty enter free. ${seatsLeft} left.` : "€30 a month.");
+function landingPage(m) {
   const middle = m
-    ? '<p><a class="btn big" href="/app">Enter</a></p>'
+    ? '<p class="gate-enter"><a class="btn big" href="/app">Enter</a></p>'
     : `<form class="gate-form" method="post" action="/join">
         <input type="hidden" name="step" value="1">
-        <label class="label" for="g-email">Your email</label>
         <div class="gate-row">
-          <input id="g-email" name="email" type="email" required maxlength="120" autocomplete="email" placeholder="you@example.com">
+          <input name="email" type="email" required maxlength="120" autocomplete="email" placeholder="email" aria-label="Email">
           <button class="btn big" type="submit">Enter</button>
         </div>
-      </form>
-      <p class="gate-free">${esc(price)}</p>`;
+      </form>`;
   return layout("Room One", `<main class="gate">
-  <p class="gate-top">${m ? "" : '<a href="/login">Log in</a>'}</p>
   <div class="gate-in">
     <h1>Room One<span class="cur" aria-hidden="true"></span></h1>
-    <p class="gate-line">This is not for everyone.</p>
     ${middle}
   </div>
-  <p class="gate-foot">${esc(COMPANY_LINE)} · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
 </main>`);
 }
 
@@ -554,7 +548,8 @@ async function handleJoin(req, env, url) {
   const canMail = !!env.RESEND_API_KEY || env.DEV === "1";
   if (isAdmin(env, v.email) && !canMail) return html(joinEmailPage("The owner account needs email to be switched on first.", v, seats, free), 400);
   const exists = await env.DB.prepare("SELECT id FROM members WHERE email = ?").bind(v.email).first();
-  if (exists) return html(joinEmailPage("This email already has an account. Log in instead.", v, seats, free), 400);
+  // A known email goes straight to the password: the landing page has one field for new and existing members.
+  if (exists) return html(loginPage("You already have an account. Enter your password.", v.email));
   if (step === "1") return html(joinQuestionsPage("", v, td));
 
   const run = checkRun(v, td);
@@ -845,7 +840,7 @@ async function route(req, env) {
     return handleApi(req, env, url, m);
   }
 
-  if (path === "/") return html(landingPage(m, await seatsLeft(env), freeNow(env)));
+  if (path === "/") return html(landingPage(m));
   if (path === "/terms") return html(termsPage(m, freeNow(env)));
   if (path === "/privacy") return html(privacyPage(m));
 
