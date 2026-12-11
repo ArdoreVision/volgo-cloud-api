@@ -74,7 +74,19 @@ h1{text-wrap:balance}
 .gate h1{font-size:17px;font-weight:300;line-height:1;letter-spacing:.42em;text-indent:.42em;text-transform:uppercase;text-shadow:0 0 30px rgba(169,200,255,.55)}
 .cur{display:inline-block;width:6px;height:6px;margin-left:.2em;border-radius:50%;background:var(--lit);box-shadow:0 0 12px var(--lit);vertical-align:.12em;animation:breathe 2.6s ease-in-out infinite}
 @keyframes breathe{50%{opacity:.25}}
-.gate-form,.gate-enter{margin-top:26px}
+.gate-say{margin-top:18px;font-size:15px;color:var(--soft);text-wrap:balance}
+.gate-form,.gate-enter{margin-top:22px}
+.gate-note{margin-top:16px;font-size:13px;color:var(--dim);text-wrap:balance}
+.gate-note a{display:block;width:max-content;margin:8px auto 0;color:var(--soft)}
+.gate-note a:hover{color:var(--ink)}
+.how h1{font-size:clamp(30px,6.4vw,44px)}
+.how-lead{font-size:18px;color:var(--ink)!important;max-width:36em}
+.how ol,.how ul{display:grid;gap:8px;padding-left:22px}
+.how li b{color:var(--ink)}
+.how li::marker{color:var(--dim)}
+.how-go{max-width:360px;margin-top:40px}
+.how-go .gate-form{margin-top:0}
+.how-go .btn.big{padding:8px 18px;font-size:14px}
 .gate-row{display:flex;gap:6px;padding:5px;background:var(--glass);border:1px solid var(--line2);border-radius:999px;transition:border-color .15s}
 .gate-row:focus-within{border-color:var(--lit)}
 .gate-row input{flex:1;min-width:0;padding:8px 6px 8px 14px;background:none;border:0;outline:0;font-size:15px}
@@ -302,10 +314,17 @@ html.in body{font-size:15px;line-height:1.45}
 .streak{text-align:right}
 .streak b{display:block;font-family:var(--display);font-size:34px;font-weight:300;line-height:1;font-variant-numeric:tabular-nums}
 .streak span{font-size:13px;color:var(--soft)}
-.runbar{height:4px;margin-top:26px;border-radius:999px;background:rgba(255,255,255,.09)}
+.runbar{position:relative;height:4px;margin-top:26px;border-radius:999px;background:rgba(255,255,255,.09)}
+.runbar .tick{position:absolute;top:-3px;width:1px;height:10px;background:rgba(255,255,255,.28)}
 .runbar i{position:relative;display:block;width:0;height:100%;border-radius:999px;background:linear-gradient(90deg,rgba(169,200,255,.25),var(--ink));box-shadow:0 0 16px rgba(169,200,255,.55);transition:width .7s cubic-bezier(.2,.7,.2,1)}
 .runbar i::after{content:"";position:absolute;right:-4px;top:-3px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 14px 3px rgba(169,200,255,.8)}
-.runbar-ends{display:flex;justify-content:space-between;gap:12px;margin-top:10px;font-size:12px;color:var(--dim)}
+.runbar-ends{position:relative;display:flex;justify-content:space-between;gap:12px;margin-top:10px;font-size:12px;color:var(--dim)}
+.runbar-ends .at{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+.stack{display:grid;gap:20px;min-width:0}
+.plain{list-style:none;padding:0;display:grid;gap:7px}
+.plain li{display:flex;align-items:baseline;gap:10px}
+.plain li::before{content:"";flex:none;width:5px;height:5px;border-radius:50%;background:var(--lit);transform:translateY(-2px)}
+#next-card b{display:block}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:30px}
 .tile{display:flex;flex-direction:column;gap:5px;min-width:0;padding:18px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r-lg);text-align:left;color:var(--ink);cursor:pointer;transition:border-color .18s,background .18s}
 .tile:hover{border-color:var(--line2);background:var(--glass2)}
@@ -381,6 +400,7 @@ html.in body{font-size:15px;line-height:1.45}
   .hint{display:none}
   .msg-x{right:14px}
   .streak{text-align:left}
+  .runbar-ends .at{display:none}
   .dash-top h1 .n{font-size:88px}
   .tile{padding:15px}
   .tile b{font-size:20px}

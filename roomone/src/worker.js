@@ -228,7 +228,7 @@ ${body}
 const topBar = () => `<div class="top"><a class="mark" href="/">Room One</a></div>`;
 const footer = () => `<footer class="wrap">
   <div class="foot">
-    <a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:${CONTACT}">Contact</a>
+    <a href="/how">How it works</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:${CONTACT}">Contact</a>
   </div>
 </footer>`;
 
@@ -249,23 +249,54 @@ const ICONS = {
 };
 const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 
-function landingPage(m) {
-  const middle = m
-    ? '<p class="gate-enter"><a class="btn big" href="/app">Enter</a></p>'
-    : `<form class="gate-form" method="post" action="/join">
+const emailForm = () => `<form class="gate-form" method="post" action="/join">
         <input type="hidden" name="step" value="1">
         <div class="gate-row">
           <input name="email" type="email" required maxlength="120" autocomplete="email" placeholder="email" aria-label="Email">
           <button class="btn big" type="submit">Enter</button>
         </div>
       </form>`;
+const priceShort = (free, until) => (free ? (until ? `Free until ${until}. Join before then and it stays free.` : "Free right now.") : "€30 a month, from day one.");
+function landingPage(m, free, until) {
+  const middle = m ? '<p class="gate-enter"><a class="btn big" href="/app">Enter</a></p>' : emailForm();
   return layout("Room One", `<div class="intro" aria-hidden="true">${LOGO}</div>
 <main class="gate">
   <div class="gate-in">
     <h1>Room One<span class="cur" aria-hidden="true"></span></h1>
+    <p class="gate-say">Thirty days. Show up every day. Earn your place in the room.</p>
     ${middle}
+    <p class="gate-note">${priceShort(free, until)} <a href="/how">How it works</a></p>
   </div>
 </main>`);
+}
+/** Why join, in plain words: what you do, what you get, what opens after day 30, what it costs. */
+function howPage(m, free, until) {
+  return layout("How it works | Room One", `<header class="wrap">${topBar()}</header>
+<main class="prose how">
+  <h1>Thirty days. Then the room.</h1>
+  <p class="how-lead">Room One is for people who are building something online and want to do it every day, next to others who do the same.</p>
+  <h2>Every day, for thirty days</h2>
+  <ol>
+    <li><b>Say GM</b> in the chat at the time you chose to get up.</li>
+    <li><b>Do the work</b> on your one path.</li>
+    <li><b>Show it</b> in the chat. Nobody judges it. We look, so we know you are really at work.</li>
+    <li><b>Log your day:</b> your work, your number, your sleep and your sport.</li>
+  </ol>
+  <h2>What you get while you do it</h2>
+  <ul>
+    <li>A dashboard with your thirty days, your streak and your own numbers.</li>
+    <li>Short tasks, most of them on ecom, that you can do the same day.</li>
+    <li>People on the same road, to ask and to help.</li>
+  </ul>
+  <h2>What opens after day 30</h2>
+  <p>We look at your run: the days you logged and your GMs. When you made it, Room One opens. That is one room with everyone who finished, a place for wins, teams to build with and direct messages. From there, further rooms open by invitation.</p>
+  <h2>What it costs</h2>
+  <p>${free ? (until ? `Room One is free until ${until}. Join before that day and your account stays free for good. From ${until} it costs €30 a month from day one.` : "Room One is free right now.") : "Room One costs €30 a month from day one. You can cancel any month."}</p>
+  <h2>What it is not</h2>
+  <p>Room One does not promise that you will earn money. It gives you a structure and people. The work is yours.</p>
+  ${m ? '<p class="how-go"><a class="btn big" href="/app">Enter</a></p>' : `<div class="how-go">${emailForm()}</div>`}
+</main>
+${footer()}`);
 }
 
 function authPage(title, label, inner, m) {
@@ -500,8 +531,8 @@ function appPage(m) {
         </div>
         <div class="streak"><b id="t-streak">0</b><span>Day streak</span></div>
       </div>
-      <div class="runbar" aria-hidden="true"><i id="runbar-fill"></i></div>
-      <p class="runbar-ends"><span id="run-from">Day one</span><span id="run-goal">Room One opens after day 30</span></p>
+      <div class="runbar" aria-hidden="true"><i id="runbar-fill"></i><span class="tick" style="left:23.333%"></span><span class="tick" style="left:46.667%"></span><span class="tick" style="left:70%"></span></div>
+      <p class="runbar-ends"><span id="run-from">Day one</span><span class="at" style="left:23.333%">Day 7</span><span class="at" style="left:46.667%">Day 14</span><span class="at" style="left:70%">Day 21</span><span id="run-goal">Room One opens after day 30</span></p>
 
       <div class="tiles" id="tiles"></div>
 
@@ -517,7 +548,7 @@ function appPage(m) {
         </form>
         <form class="card" id="day-form" hidden>
           <h2 id="day-title">Today</h2>
-          <div class="gm"><div><b id="gm-state">No GM yet today.</b><span id="gm-note"></span></div><button class="btn ghost small" id="gm-go" type="button">Say GM</button></div>
+          <div class="gm"><div><b id="gm-state">No GM yet today.</b><span id="gm-note"></span><span id="gm-roll"></span></div><button class="btn ghost small" id="gm-go" type="button">Say GM</button></div>
           <div class="pair">
             <label class="field"><span class="label">Sleep, hours</span><input id="day-sleep" type="number" min="0" max="24" step="0.25" inputmode="decimal" placeholder="7.5"></label>
             <label class="field"><span class="label">Work, hours</span><input id="day-work" type="number" min="0" max="24" step="0.25" inputmode="decimal" placeholder="6"></label>
@@ -531,10 +562,27 @@ function appPage(m) {
           <button class="btn" id="day-go" type="submit">Save the day</button>
           <span class="note" id="day-note"></span>
         </form>
-        <div class="card" id="task-card">
-          <h2>Work today</h2>
-          <form class="addrow" data-task-form><input maxlength="140" placeholder="Add a task" aria-label="New task"><button class="btn" type="submit">Add</button></form>
-          <div class="tasks" data-task-list></div>
+        <div class="stack">
+          <div class="card" id="next-card">
+            <h2>Your next task</h2>
+            <div><b id="next-title"></b><span class="note" id="next-note"></span></div>
+            <button class="btn ghost small" id="next-go" type="button">Open the task</button>
+          </div>
+          <div class="card" id="task-card">
+            <h2>Work today</h2>
+            <form class="addrow" data-task-form><input maxlength="140" placeholder="Add a task" aria-label="New task"><button class="btn" type="submit">Add</button></form>
+            <div class="tasks" data-task-list></div>
+          </div>
+          <div class="card" id="after-card" hidden>
+            <h2>After day 30</h2>
+            <p class="note">We look at the days you logged and your GMs. When you made it, Room One opens:</p>
+            <ul class="plain">
+              <li>One room with everyone who finished</li>
+              <li>A place for wins</li>
+              <li>Teams to build with</li>
+              <li>Direct messages</li>
+            </ul>
+          </div>
         </div>
       </div>
 
@@ -973,6 +1021,7 @@ async function apiState(env, m) {
     today: td,
     me: { id: m.id, name: m.name, level: lvl, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
     track,
+    gmToday: await DB.prepare("SELECT (SELECT COUNT(*) FROM daily d JOIN members mm ON mm.id = d.member WHERE d.date = ?1 AND d.gm IS NOT NULL AND mm.status = 'active') AS said, (SELECT COUNT(*) FROM members WHERE status = 'active' AND verified = 1) AS total").bind(td).first(),
     levels: LEVEL_NAMES.slice(0, lvl >= 2 ? 3 : 2),
     rooms: lvl >= 2 ? TOP_ROOMS : {},
     // A level above the viewer's own reach is shown as Room One: later rooms stay out of sight until you are invited.
@@ -1294,7 +1343,8 @@ async function route(req, env) {
     return handleApi(req, env, url, m);
   }
 
-  if (path === "/") return html(landingPage(m));
+  if (path === "/") return html(landingPage(m, freeNow(env), freeUntilText(env)));
+  if (path === "/how") return html(howPage(m, freeNow(env), freeUntilText(env)));
   if (path === "/terms") return html(termsPage(m, freeNow(env), freeUntilText(env)));
   if (path === "/privacy") return html(privacyPage(m));
 
