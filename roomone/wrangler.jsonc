@@ -8,6 +8,8 @@
   "assets": { "directory": "./public" },
   "workers_dev": true,
   "vars": {
+    // "1" = nobody pays for now. Set to "0" to switch the €30 membership back on.
+    "FREE_NOW": "1",
     "ADMIN_EMAILS": "d.hanssens02@gmail.com,damienhanssens@outlook.com,hanssenscornerstone@outlook.com",
     "MAIL_FROM": "Room One <hallo@thevolgo.app>",
     "MAIL_REPLY_TO": "hanssenscornerstone@outlook.com"

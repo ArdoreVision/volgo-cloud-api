@@ -45,6 +45,8 @@ function cookie(req, name) {
 }
 const isAdmin = (env, email) => (env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).includes(String(email).toLowerCase());
 const subOk = (m) => SUB_OK.includes(m.sub_status);
+/** While FREE_NOW is "1" nobody has to pay: every confirmed member is in, and Restricted needs only the level. */
+const freeNow = (env) => env.FREE_NOW === "1";
 
 /* ---------- passwords and sessions ---------- */
 async function pbkdf2(pass, salt, iter) {
@@ -81,9 +83,9 @@ async function currentMember(req, env) {
   return m;
 }
 /** What stands between this member and the platform: nothing ("ok"), their email ("verify") or a membership ("pay"). */
-function gate(m) {
+function gate(m, env) {
   if (!m.verified) return "verify";
-  if (m.admin || m.free || subOk(m)) return "ok";
+  if (m.admin || m.free || subOk(m) || freeNow(env)) return "ok";
   return "pay";
 }
 async function makeToken(env, memberId, kind, hours) {
@@ -185,7 +187,7 @@ const footer = () => `<footer class="wrap">
   </div>
 </footer>`;
 
-function landingPage(m, seatsLeft) {
+function landingPage(m, seatsLeft, free) {
   const cta = m ? '<a class="btn big" href="/app">Enter</a>' : '<a class="btn big" href="/join">Start</a>';
   return layout("Room One", `<header class="wrap">
   ${topBar(m)}
@@ -212,8 +214,8 @@ function landingPage(m, seatsLeft) {
     </details>
   </section>
   <section class="go">
-    <p class="sum">€30 a month.</p>
-    <p class="note">You enter Room One at once.${seatsLeft > 0 ? ` The first thirty enter free. ${seatsLeft} left.` : ""}</p>
+    <p class="sum">${free ? "Free for now." : "€30 a month."}</p>
+    <p class="note">You enter Room One at once.${!free && seatsLeft > 0 ? ` The first thirty enter free. ${seatsLeft} left.` : ""}</p>
     ${cta}
   </section>
 </main>
@@ -232,8 +234,8 @@ ${footer()}`, { noindex: true });
 const field = (label, name, type, extra = "") =>
   `<label class="field"><span class="label">${label}</span><input id="f-${name}" name="${name}" type="${type}" required ${extra}></label>`;
 
-function joinPage(error, v = {}, seatsLeft = 0) {
-  return authPage("Take your seat", "Join", `<p class="lead">${seatsLeft > 0 ? `The first thirty enter free. ${seatsLeft} left.` : "Membership is €30 a month. You pay after you confirm your email."}</p>
+function joinPage(error, v = {}, seatsLeft = 0, free = false) {
+  return authPage("Take your seat", "Join", `<p class="lead">${free ? "Free for now." : seatsLeft > 0 ? `The first thirty enter free. ${seatsLeft} left.` : "Membership is €30 a month. You pay after you confirm your email."}</p>
   ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
   <form method="post" action="/join">
     ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" value="${esc(v.name)}"`)}
@@ -286,7 +288,7 @@ function messagePage(title, text, m) {
   return authPage(title, "Room One", `<p class="lead">${esc(text)}</p><p style="margin-top:28px"><a class="btn" href="/">Back</a></p>`, m);
 }
 
-function termsPage(m) {
+function termsPage(m, free) {
   return layout("Terms · Room One", `<header class="wrap">${topBar(m)}</header>
 <main class="prose">
   <span class="label">Terms</span>
@@ -297,7 +299,7 @@ function termsPage(m) {
   <h2>No promise of income</h2>
   <p>Room One gives you a structure and a group. It does not promise that you will earn money, and nothing on the platform is financial, legal or tax advice. What you do with your path is your own choice and your own risk.</p>
   <h2>Price and payment</h2>
-  <p>Membership costs €30 a month, paid through Stripe. The first thirty members enter free. Entering Restricted needs a paid membership.</p>
+  <p>${free ? "Room One is free for now. A paid membership of €30 a month may follow later. Nobody is charged without choosing it themselves." : "Membership costs €30 a month, paid through Stripe. The first thirty members enter free. Entering Restricted needs a paid membership."}</p>
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Conduct</h2>
@@ -487,7 +489,7 @@ async function confirmMember(env, m) {
   if (m.verified) return;
   const admin = isAdmin(env, m.email);
   const free = !admin && (await seatsLeft(env)) > 0 ? 1 : 0;
-  const status = admin || free || subOk(m) ? "active" : "pending";
+  const status = admin || free || subOk(m) || freeNow(env) ? "active" : "pending";
   await env.DB.prepare("UPDATE members SET verified = 1, free = ?, status = ? WHERE id = ?").bind(free, status, m.id).run();
 }
 async function sendVerify(env, m, origin) {
@@ -504,7 +506,7 @@ async function handleJoin(req, env, url) {
   const email = String(f.get("email") || "").trim().toLowerCase();
   const password = String(f.get("password") || "");
   const seats = await seatsLeft(env);
-  const back = (msg) => html(joinPage(msg, { name, email }, seats), 400);
+  const back = (msg) => html(joinPage(msg, { name, email }, seats, freeNow(env)), 400);
   if (name.length < 2 || name.length > 40) return back("Give a name of 2 to 40 letters.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 120) return back("That email does not look right.");
   if (password.length < 8 || password.length > 200) return back("Use a password of at least 8 characters.");
@@ -546,8 +548,8 @@ async function handleLogin(req, env) {
 }
 
 async function handlePay(env, m, url) {
-  if (gate(m) === "verify") return redirect("/app");
-  if (subOk(m)) return redirect("/app");
+  if (gate(m, env) === "verify") return redirect("/app");
+  if (subOk(m) || freeNow(env)) return redirect("/app");
   if (!env.STRIPE_SECRET_KEY) return html(messagePage("Payment is not open yet", `Payment is not switched on yet. Write to ${CONTACT}.`, m), 503);
   const p = new URLSearchParams({
     mode: "subscription",
@@ -609,7 +611,7 @@ async function readJson(req) {
 async function roomFor(env, m, raw) {
   raw = String(raw || "");
   if (raw === "path" || raw === "wins") return { id: raw, ok: true };
-  if (raw === "restricted") return { id: raw, ok: m.admin || (m.level >= 1 && subOk(m)), why: m.level >= 1 ? "pay" : "level" };
+  if (raw === "restricted") return { id: raw, ok: m.admin || (m.level >= 1 && (subOk(m) || freeNow(env))), why: m.level >= 1 ? "pay" : "level" };
   let x = /^team:(\d{1,9})$/.exec(raw);
   if (x) {
     const r = await env.DB.prepare("SELECT 1 AS y FROM team_members WHERE team = ? AND member = ?").bind(Number(x[1]), m.id).first();
@@ -792,17 +794,17 @@ async function route(req, env) {
 
   if (path.startsWith("/api/")) {
     if (!m) return json({ error: "Log in again." }, 401);
-    if (gate(m) !== "ok") return json({ error: "Your membership is not active." }, 402);
+    if (gate(m, env) !== "ok") return json({ error: "Your membership is not active." }, 402);
     return handleApi(req, env, url, m);
   }
 
-  if (path === "/") return html(landingPage(m, await seatsLeft(env)));
-  if (path === "/terms") return html(termsPage(m));
+  if (path === "/") return html(landingPage(m, await seatsLeft(env), freeNow(env)));
+  if (path === "/terms") return html(termsPage(m, freeNow(env)));
   if (path === "/privacy") return html(privacyPage(m));
 
   if (path === "/join") {
     if (m) return redirect("/app");
-    return post ? handleJoin(req, env, url) : html(joinPage("", {}, await seatsLeft(env)));
+    return post ? handleJoin(req, env, url) : html(joinPage("", {}, await seatsLeft(env), freeNow(env)));
   }
   if (path === "/login") {
     if (m) return redirect("/app");
@@ -859,7 +861,7 @@ async function route(req, env) {
     return html(verifyPage(m, v.sent ? "Sent. Check your inbox and your spam folder." : "The email could not be sent. Try again in a minute.", env.DEV === "1" ? v.link : ""));
   }
   if (path === "/app") {
-    const g = gate(m);
+    const g = gate(m, env);
     if (g === "verify") return html(verifyPage(m, "", env.DEV === "1" ? url.searchParams.get("dev") || "" : ""));
     if (g === "pay") return html(payPage(m, ""));
     return html(appPage(m));
