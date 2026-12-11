@@ -2,7 +2,6 @@
 
 const TZ = "Europe/Amsterdam";
 const COOKIE = "ro_s";
-const SEATS = 30;
 const PRICE_CENTS = 3000;
 const SESSION_DAYS = 30;
 const COMPANY = "Hanssens Cornerstone Capital";
@@ -80,8 +79,17 @@ function cookie(req, name) {
 }
 const isAdmin = (env, email) => (env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).includes(String(email).toLowerCase());
 const subOk = (m) => SUB_OK.includes(m.sub_status);
-/** While FREE_NOW is "1" nobody has to pay: every confirmed member is in, and Restricted needs only the level. */
-const freeNow = (env) => env.FREE_NOW === "1";
+/** Room One is free until the day FREE_UNTIL (a YYYY-MM-DD date in Room One's zone); FREE_NOW "1" keeps it free without an end. */
+const freeNow = (env) => env.FREE_NOW === "1" || (isDate(env.FREE_UNTIL) && today() < env.FREE_UNTIL);
+const dateOf = (ts) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts));
+/** Whoever signed up while it was free keeps a free account, also when they confirm their email later. */
+const joinedFree = (env, m) => freeNow(env) || (isDate(env.FREE_UNTIL) && Number.isFinite(m.created) && dateOf(m.created) < env.FREE_UNTIL);
+/** The end of the free period as "1 January 2027", or "" when there is none. */
+function freeUntilText(env) {
+  if (!isDate(env.FREE_UNTIL)) return "";
+  const a = env.FREE_UNTIL.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }).format(new Date(Date.UTC(a[0], a[1] - 1, a[2])));
+}
 
 /* ---------- passwords and sessions ---------- */
 async function pbkdf2(pass, salt, iter) {
@@ -274,11 +282,11 @@ const field = (label, name, type, extra = "") =>
 
 const hidden = (v, names) => names.map((n) => `<input type="hidden" name="${n}" value="${esc(v[n])}">`).join("");
 const errLine = (error) => (error ? `<p class="err" role="alert">${esc(error)}</p>` : "");
-const priceLine = (free, seatsLeft) => (free ? "Free, for good." : seatsLeft > 0 ? `The first thirty enter free. ${seatsLeft} left.` : "Membership is €30 a month. You pay after you confirm your email.");
+const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join before then and your account stays free for good.` : "Free, for good.") : "Membership is €30 a month, from day one. You pay after you confirm your email.");
 
 /** Step 1 of 3: the email. */
-function joinEmailPage(error, v, seatsLeft, free) {
-  return authPage("Your email", "Step 1 of 3", `<p class="lead">${priceLine(free, seatsLeft)}</p>
+function joinEmailPage(error, v, until, free) {
+  return authPage("Your email", "Step 1 of 3", `<p class="lead">${priceLine(free, until)}</p>
   ${errLine(error)}
   <form method="post" action="/join">
     <input type="hidden" name="step" value="1">
@@ -302,8 +310,8 @@ function joinQuestionsPage(error, v, td) {
   </form>`);
 }
 /** Step 3 of 3: name and password. */
-function joinAccountPage(error, v, seatsLeft, free) {
-  return authPage("Make your account", "Step 3 of 3", `<p class="lead">${priceLine(free, seatsLeft)}</p>
+function joinAccountPage(error, v, until, free) {
+  return authPage("Make your account", "Step 3 of 3", `<p class="lead">${priceLine(free, until)}</p>
   ${errLine(error)}
   <form method="post" action="/join">
     <input type="hidden" name="step" value="3">
@@ -347,7 +355,7 @@ function verifyPage(m, note, devLink) {
   <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
 }
 function payPage(m, note) {
-  return authPage("One step left", no(m.id), `<p class="lead">The free seats are taken. Membership is €30 a month. Cancel any month.</p>
+  return authPage("One step left", no(m.id), `<p class="lead">Membership is €30 a month, from day one. Cancel any month.</p>
   ${m.level >= 2 ? '<p class="lead">You are invited. The next room opens when your membership starts.</p>' : ""}
   ${note ? `<p class="err" role="alert">${esc(note)}</p>` : ""}
   <p style="margin-top:28px"><a class="btn big" href="/pay">Start my membership</a></p>
@@ -357,7 +365,7 @@ function messagePage(title, text, m) {
   return authPage(title, "Room One", `<p class="lead">${esc(text)}</p><p style="margin-top:28px"><a class="btn" href="/">Back</a></p>`, m);
 }
 
-function termsPage(m, free) {
+function termsPage(m, free, until) {
   return layout("Terms | Room One", `<header class="wrap">${topBar()}</header>
 <main class="prose">
   <span class="label">Terms</span>
@@ -368,7 +376,7 @@ function termsPage(m, free) {
   <h2>No promise of income</h2>
   <p>Room One gives you a structure and a group. It does not promise that you will earn money, and nothing on the platform is financial, legal or tax advice. What you do with your path is your own choice and your own risk.</p>
   <h2>Price and payment</h2>
-  <p>${free ? "Room One is free right now. Everyone who joins while it is free keeps a free account for good. People who join later may pay €30 a month." : "Membership costs €30 a month, paid through Stripe. The first thirty members enter free."}</p>
+  <p>${free ? (until ? `Room One is free until ${until}. Everyone who joins before that day keeps a free account for good. From ${until}, membership costs €30 a month from day one, paid through Stripe.` : "Room One is free right now. Everyone who joins while it is free keeps a free account for good.") : `Membership costs €30 a month from day one, paid through Stripe.${until ? ` Members who joined before ${until} keep their free account.` : ""}`}</p>
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Conduct</h2>
@@ -735,16 +743,11 @@ function appPage(m) {
 }
 
 /* ---------- account actions ---------- */
-async function seatsLeft(env) {
-  const r = await env.DB.prepare("SELECT COUNT(*) AS c FROM members WHERE free = 1 AND status != 'closed'").first();
-  return Math.max(0, SEATS - (r ? r.c : 0));
-}
-/** Marks the email as confirmed and hands out a founding seat while there are any. */
+/** Marks the email as confirmed. A member who signed up during the free period gets a free account for good. */
 async function confirmMember(env, m) {
   if (m.verified) return;
   const admin = isAdmin(env, m.email);
-  // Everyone who joins while Room One is free keeps a free account for good.
-  const free = !admin && (freeNow(env) || (await seatsLeft(env)) > 0) ? 1 : 0;
+  const free = !admin && joinedFree(env, m) ? 1 : 0;
   const status = admin || free || subOk(m) || freeNow(env) ? "active" : "pending";
   await env.DB.prepare("UPDATE members SET verified = 1, free = ?, status = ? WHERE id = ?").bind(free, status, m.id).run();
 }
@@ -780,7 +783,7 @@ async function handleJoin(req, env, url) {
     username: get("username").trim().toLowerCase().replace(/^@/, ""),
   };
   const step = get("step") || "1", password = get("password");
-  const seats = await seatsLeft(env);
+  const seats = freeUntilText(env);
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email) || v.email.length > 120) return html(joinEmailPage("That email does not look right.", v, seats, free), 400);
   const canMail = !!env.RESEND_API_KEY || env.DEV === "1";
@@ -835,7 +838,7 @@ async function handleLogin(req, env) {
 
 async function handlePay(env, m, url) {
   if (gate(m, env) === "verify") return redirect("/app");
-  if (subOk(m) || freeNow(env)) return redirect("/app");
+  if (m.free || subOk(m) || freeNow(env)) return redirect("/app");
   if (!env.STRIPE_SECRET_KEY) return html(messagePage("Payment is not open yet", `Payment is not switched on yet. Write to ${CONTACT}.`, m), 503);
   const p = new URLSearchParams({
     mode: "subscription",
@@ -901,7 +904,7 @@ async function roomFor(env, m, raw) {
     const need = ROOM_LEVEL[raw];
     // A room above Room One does not exist for a member who was not invited to it.
     if (need >= 2 && mine < need) return null;
-    if (raw === "restricted") return { id: raw, ok: m.admin || subOk(m) || freeNow(env), why: "pay" };
+    if (raw === "restricted") return { id: raw, ok: m.admin || !!m.free || subOk(m) || freeNow(env), why: "pay" };
     return { id: raw, ok: mine >= need, why: "level" };
   }
   let x = /^team:(\d{1,9})$/.exec(raw);
@@ -935,7 +938,7 @@ async function apiState(env, m) {
     DB.prepare("SELECT id, name, username, email, level, verified, path FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
   ]);
   // Newest message per room this member can read, so the client can mark unread rooms.
-  const open = Object.keys(ROOM_LEVEL).filter((r) => lvl >= ROOM_LEVEL[r] && (r !== "restricted" || m.admin || subOk(m) || freeNow(env)));
+  const open = Object.keys(ROOM_LEVEL).filter((r) => lvl >= ROOM_LEVEL[r] && (r !== "restricted" || m.admin || !!m.free || subOk(m) || freeNow(env)));
   const marks = await DB.prepare(`SELECT room, MAX(id) AS id FROM messages
       WHERE room IN (${open.map(() => "?").join(",")})
         OR (? >= 1 AND (room IN (SELECT 'team:' || team FROM team_members WHERE member = ?) OR room LIKE ? OR room LIKE ?))
@@ -1292,12 +1295,12 @@ async function route(req, env) {
   }
 
   if (path === "/") return html(landingPage(m));
-  if (path === "/terms") return html(termsPage(m, freeNow(env)));
+  if (path === "/terms") return html(termsPage(m, freeNow(env), freeUntilText(env)));
   if (path === "/privacy") return html(privacyPage(m));
 
   if (path === "/join") {
     if (m) return redirect("/app");
-    return post ? handleJoin(req, env, url) : html(joinEmailPage("", {}, await seatsLeft(env), freeNow(env)));
+    return post ? handleJoin(req, env, url) : html(joinEmailPage("", {}, freeUntilText(env), freeNow(env)));
   }
   if (path === "/login") {
     if (m) return redirect("/app");
