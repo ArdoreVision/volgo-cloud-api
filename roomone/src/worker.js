@@ -18,6 +18,8 @@ const TOP_ROOMS = { restricted: { slug: "restricted", min: 2, sub: "By invitatio
 const GM_ROOMS = ["start", "roomone"];
 const GM_EARLY = 180, GM_LATE = 15; // minutes before and after the wake-up time that still count as on time
 const USERNAME = /^[a-z0-9_]{3,20}$/;
+/** Labels a message in a room can carry, so members can filter for what they need. */
+const TAGS = ["Question", "Deal", "Job", "Win"];
 let ORIGIN = "";
 
 /* ---------- small helpers ---------- */
@@ -527,6 +529,7 @@ function appPage(m) {
         <nav class="nav" aria-label="Owner" data-admin hidden>
           <span class="cat">Owner</span>
           <button type="button" class="ch" data-view="members">${icon("people")}<span>Members</span></button>
+          <button type="button" class="ch" id="preview-go">${icon("dash")}<span>See it as a new member</span></button>
         </nav>
       </div>
       <div class="pane" id="pane-dm" hidden>
@@ -566,6 +569,7 @@ function appPage(m) {
       <span class="bar-sub" id="bar-sub"></span>
       <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>
     </header>
+    <div class="preview" id="preview-bar" hidden><span>You see Room One as a new member in The Big 30. Locked rooms are locked for you now too.</span><button class="btn small" id="preview-stop" type="button">Stop</button></div>
     <div class="status" id="status" role="status" hidden></div>
     <div class="body">
     <div class="stage">
@@ -720,6 +724,7 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-chat" hidden>
+      <div class="filterbar" id="filterbar" hidden><span class="note">Show:</span><div class="tagset" id="tag-filter"></div></div>
       <details class="pin" id="pin" hidden>
         <summary>How The Big 30 works</summary>
         <ol>
@@ -733,6 +738,10 @@ function appPage(m) {
       </details>
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <div class="lockbox" id="lockbox" hidden><b id="lock-title">Opens after your thirty days.</b><span id="lock-sub"></span><a class="btn" id="lock-pay" href="/pay" hidden>Start my membership</a></div>
+      <div class="tagbar" id="tagbar" hidden>
+        <span class="note">Label:</span>
+        <div class="tagset" id="tag-pick"></div>
+      </div>
       <form class="compose" id="compose">
         <textarea id="compose-text" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message"></textarea>
         <button class="btn" id="compose-go" type="submit">Send</button>
@@ -757,8 +766,8 @@ function appPage(m) {
 
     <section class="view" id="v-direct" hidden>
       <h1>Find your people.</h1>
-      <p class="lead">Search by username or name. Press a person to write. A message is read by the two of you only.</p>
-      <div class="inline"><input id="people-search" maxlength="40" aria-label="Find by username or name" placeholder="Find by username or name" autocapitalize="none" spellcheck="false"></div>
+      <p class="lead">Search by name, or by what people build, look for or can help with. A message is read by the two of you only.</p>
+      <div class="inline"><input id="people-search" maxlength="40" aria-label="Find people" placeholder="Example: TikTok ads" autocapitalize="none" spellcheck="false"></div>
       <div class="rows" id="direct-rows"></div>
       <p class="empty" id="direct-empty">No other members yet.</p>
     </section>
@@ -846,6 +855,14 @@ function appPage(m) {
       <p class="lead" id="account-email"></p>
       <p class="note" id="account-state" style="margin-top:6px"></p>
       <div class="cols">
+        <form class="card" id="card-form">
+          <h2>Your card</h2>
+          <p class="note" style="margin-top:-8px">Other members see this next to your name. It helps the right people find you.</p>
+          <label class="field"><span class="label">What you build</span><input id="card-builds" maxlength="60" placeholder="Example: my own webshop in pet products"></label>
+          <label class="field"><span class="label">What you look for now</span><input id="card-seeking" maxlength="80" placeholder="Example: someone who runs TikTok ads"></label>
+          <label class="field"><span class="label">What you can help others with</span><input id="card-offering" maxlength="80" placeholder="Example: websites and product pages"></label>
+          <button class="btn" type="submit">Save my card</button>
+        </form>
         <form class="card" id="name-form">
           <h2>Your name</h2>
           <label class="field"><span class="label">Name</span><input id="account-name" maxlength="40" autocomplete="name" required></label>
@@ -889,8 +906,9 @@ function appPage(m) {
     <b id="pop-name"></b>
     <span class="pop-line" id="pop-handle"></span>
     <span class="pop-line" id="pop-path"></span>
+    <div class="pop-card" id="pop-card"></div>
     <div class="acts">
-      <button class="btn" id="pop-msg" type="button">Message</button>
+      <button class="btn" id="pop-msg" type="button">Send a warm intro</button>
       <button class="btn ghost" id="pop-close" type="button">Close</button>
     </div>
   </div>
@@ -1100,7 +1118,7 @@ async function apiState(env, m) {
       FROM teams t
       WHERE t.open = 1 OR EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?1) OR EXISTS(SELECT 1 FROM team_invites i WHERE i.team = t.id AND i.member = ?1)
       ORDER BY t.id DESC LIMIT 300`).bind(m.id).all(),
-    DB.prepare("SELECT id, name, username, email, level, verified, path FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
+    DB.prepare("SELECT id, name, username, email, level, verified, path, builds, seeking, offering FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
   ]);
   // Newest message per room this member can read, so the client can mark unread rooms.
   const open = Object.keys(ROOM_LEVEL).filter((r) => lvl >= ROOM_LEVEL[r] && (r !== "restricted" || m.admin || !!m.free || subOk(m) || freeNow(env)));
@@ -1149,7 +1167,7 @@ async function apiState(env, m) {
     levels: LEVEL_NAMES.slice(0, lvl >= 2 ? 3 : 2),
     rooms: lvl >= 2 ? TOP_ROOMS : {},
     // A level above the viewer's own reach is shown as Room One: later rooms stay out of sight until you are invited.
-    people: people.results.map((p) => ({ id: p.id, name: p.name, username: p.username || "", level: Math.min(p.level, lvl >= 2 ? 2 : 1), path: p.path, owner: isAdmin(env, p.email) && !!p.verified })),
+    people: people.results.map((p) => ({ id: p.id, name: p.name, username: p.username || "", level: Math.min(p.level, lvl >= 2 ? 2 : 1), path: p.path, builds: p.builds || "", seeking: p.seeking || "", offering: p.offering || "", owner: isAdmin(env, p.email) && !!p.verified })),
     latest,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
     topics: TOPICS,
@@ -1158,6 +1176,8 @@ async function apiState(env, m) {
   };
   out.me.email = m.email;
   out.me.username = m.username || "";
+  out.me.builds = m.builds || ""; out.me.seeking = m.seeking || ""; out.me.offering = m.offering || "";
+  out.tags = TAGS;
   if (m.admin) {
     // The owner sees who shows up: the run day, days logged and GMs on time.
     const [all, runs] = await Promise.all([
@@ -1181,8 +1201,8 @@ async function handleApi(req, env, url, m) {
     if (!room.ok) return json({ locked: true, why: room.why, messages: [] });
     const after = Number(url.searchParams.get("after") || 0);
     const q = after > 0
-      ? DB.prepare("SELECT g.id, g.member, g.text, g.ts, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
-      : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.ts, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
+      ? DB.prepare("SELECT g.id, g.member, g.text, g.tag, g.ts, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
+      : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.tag, g.ts, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
     const out = { messages: (await q.all()).results };
     const team = /^team:(\d+)$/.exec(room.id);
     if (team && !(after > 0)) {
@@ -1306,7 +1326,8 @@ async function handleApi(req, env, url, m) {
     if (text.length < 1 || text.length > 2000) return json({ error: "Write 1 to 2000 letters." }, 400);
     const last = await DB.prepare("SELECT ts FROM messages WHERE member = ? ORDER BY id DESC LIMIT 1").bind(m.id).first();
     if (last && Date.now() - last.ts < 700) return json({ error: "Slow down a little." }, 429);
-    await DB.prepare("INSERT INTO messages (room, member, text, ts) VALUES (?, ?, ?, ?)").bind(room.id, m.id, text, Date.now()).run();
+    const tag = TAGS.includes(b.tag) && !room.id.startsWith("dm:") ? b.tag : null;
+    await DB.prepare("INSERT INTO messages (room, member, text, tag, ts) VALUES (?, ?, ?, ?, ?)").bind(room.id, m.id, text, tag, Date.now()).run();
     // The first GM of the day in a main room marks the start of the day, on time or not.
     if (GM_ROOMS.includes(room.id) && /^gm\b/i.test(text)) {
       const td = today(), had = await DB.prepare("SELECT gm FROM daily WHERE member = ? AND date = ?").bind(m.id, td).first();
@@ -1398,6 +1419,12 @@ async function handleApi(req, env, url, m) {
     const taken = await DB.prepare("SELECT id FROM members WHERE username = ? AND id != ?").bind(username, m.id).first();
     if (taken) return json({ error: "That username is taken. Pick another." }, 409);
     await DB.prepare("UPDATE members SET name = ?, username = ? WHERE id = ?").bind(name, username, m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/account/card") {
+    const clean = (v, n) => String(v || "").trim().replace(/\s+/g, " ").slice(0, n);
+    const builds = clean(b.builds, 60), seeking = clean(b.seeking, 80), offering = clean(b.offering, 80);
+    await DB.prepare("UPDATE members SET builds = ?, seeking = ?, offering = ? WHERE id = ?").bind(builds || null, seeking || null, offering || null, m.id).run();
     return json({ ok: true });
   }
   if (path === "/api/account/password") {

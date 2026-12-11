@@ -67,10 +67,16 @@
   }
   function fail(e) { setStatus(e && e.message ? e.message : "Something went wrong. Try again."); }
   function no(id) { return "No. " + ("00" + id).slice(-3); }
-  function rank() { return S && S.me.admin ? 2 : (S ? Math.max(0, Math.min(2, S.me.level)) : 0); }
+  /* The owner can look at the platform the way a new member sees it. Only the view changes. */
+  var preview = false;
+  try { preview = sessionStorage.getItem("ro_preview") === "1"; } catch (e) { /* ignore */ }
+  function owner() { return !!(S && S.me.admin && !preview); }
+  function rank() { return S && S.me.admin ? (preview ? 0 : 2) : (S ? Math.max(0, Math.min(2, S.me.level)) : 0); }
   function initial(name) { return (String(name || "?").trim().charAt(0) || "?").toUpperCase(); }
   function avatar(p, size) { return el("span", { class: "av" + (size ? " " + size : "") + (p && p.owner ? " own" : ""), text: initial(p && p.name), "aria-hidden": "true" }); }
-  function meAsPerson() { var me = S.me; return { id: me.id, name: me.name, username: me.username, level: me.level, path: me.path, owner: me.admin, self: true }; }
+  function meAsPerson() { var me = S.me; return { id: me.id, name: me.name, username: me.username, level: me.level, path: me.path, owner: me.admin, self: true, builds: me.builds, seeking: me.seeking, offering: me.offering }; }
+  /** The words a search matches: name, username and the member's card. */
+  function haystack(p) { return [p.name, p.username, p.builds, p.seeking, p.offering].join(" ").toLowerCase(); }
   function person(id) {
     if (!S) return null;
     if (id === S.me.id) return meAsPerson();
@@ -192,9 +198,20 @@
     av.className = "av big" + (p.owner ? " own" : "");
     $("pop-name").textContent = p.name;
     $("pop-handle").textContent = (p.username ? "@" + p.username + ", " : "") + levelOf(p) + ", member " + no(p.id).toLowerCase();
-    $("pop-path").textContent = p.self ? "This is you." : (p.path ? "Path: " + p.path : "No path set yet.");
+    $("pop-path").textContent = p.self ? "This is you." : (p.path ? "Path: " + p.path : "");
+    var card = $("pop-card");
+    card.textContent = "";
+    [["Builds", p.builds], ["Looks for", p.seeking], ["Can help with", p.offering]].forEach(function (x) {
+      if (x[1]) card.appendChild(el("div", null, el("span", { class: "k", text: x[0] }), el("span", { text: x[1] })));
+    });
+    if (!card.childNodes.length) card.appendChild(el("p", { class: "note", text: p.self ? "Your card is empty. Fill it in under Account." : "This member has not filled in their card yet." }));
     $("pop-msg").hidden = !!p.self || rank() < 1 || !(p.level >= 1 || p.owner);
-    $("pop-msg").onclick = function () { closePop(true); closeNav(); peopleDrawer = false; openDM(p); };
+    $("pop-msg").onclick = function () {
+      closePop(true); closeNav(); peopleDrawer = false; openDM(p);
+      var first = p.name.split(" ")[0];
+      $("compose-text").value = p.seeking ? "Hi " + first + ", I saw you look for " + p.seeking.replace(/[.\s]+$/, "") + ". " + (S.me.offering ? "I can help with " + S.me.offering.replace(/[.\s]+$/, "") + ". " : "") + "Shall we talk?" : "Hi " + first + ", ";
+      grow(); $("compose-text").focus();
+    };
     $("pop").hidden = false;
     syncShade();
     (p.self ? $("pop-close") : $("pop-msg")).focus();
@@ -398,6 +415,13 @@
       .then(function () { setStatus(""); $("day-go").textContent = "Saved"; setTimeout(function () { $("day-go").textContent = "Save my day"; }, 1600); return load(); }, fail)
       .then(function () { $("day-go").disabled = false; });
   });
+  function setPreview(on) {
+    preview = on;
+    try { sessionStorage.setItem("ro_preview", on ? "1" : "0"); } catch (e) { /* ignore */ }
+    location.hash = "program"; location.reload();
+  }
+  $("preview-go").addEventListener("click", function () { setPreview(true); });
+  $("preview-stop").addEventListener("click", function () { setPreview(false); });
   $("show-go").addEventListener("click", function () { openHomeRoom(rank() >= 1 ? "roomone" : "start"); });
   $("log-jump").addEventListener("click", function () { var f = $("day-did"); f.scrollIntoView({ block: "center", behavior: "smooth" }); f.focus({ preventScroll: true }); });
   $("gm-go").addEventListener("click", function () {
@@ -522,6 +546,9 @@
     $("msgs").textContent = "";
     $("lockbox").hidden = true; $("msgs").hidden = false; $("compose").hidden = false;
     $("pin").hidden = room.id !== "start";
+    var tagged = room.kind !== "dm";
+    $("tagbar").hidden = !tagged; $("filterbar").hidden = !tagged;
+    pickTag = ""; showTag = ""; renderTagRows();
     if (room.id === "start") $("pin").open = pinOpen;
     $("compose-text").value = ""; grow();
     $("compose-text").placeholder = "Message " + room.name;
@@ -588,7 +615,9 @@
         el("b", { text: room.hello }),
         el("span", { text: chat.msgs.length ? room.sub : "No word yet. Say the first one." })));
     }
-    chat.msgs.forEach(function (m) {
+    var shown = chat.msgs.filter(function (m) { return !showTag || m.tag === showTag; });
+    if (showTag && !shown.length) box.appendChild(el("p", { class: "empty", style: "padding:20px 24px", text: "No messages with #" + showTag + " yet." }));
+    shown.forEach(function (m) {
       var who = person(m.member) || { id: m.member, name: m.name, username: m.username, level: 0, gone: true };
       if (!prev || !sameDay(prev.ts, m.ts)) box.appendChild(el("div", { class: "day", text: dayLabel(m.ts) }));
       var first = !prev || prev.member !== m.member || m.ts - prev.ts > 7 * 60000 || !sameDay(prev.ts, m.ts);
@@ -601,10 +630,11 @@
           el("button", { type: "button", class: "name", text: m.name, onclick: open, disabled: who.gone ? "" : null }),
           who.owner ? el("span", { class: "tag", text: "Owner" }) : null,
           el("time", { text: (sameDay(m.ts, Date.now()) ? "Today at " : "") + clock(m.ts) })));
+        if (who.seeking && room.kind !== "dm") body.appendChild(el("span", { class: "looks", text: "Looks for: " + who.seeking }));
       } else {
         row.appendChild(el("time", { class: "msg-t", text: clock(m.ts) }));
       }
-      body.appendChild(el("p", { text: m.text }));
+      body.appendChild(el("p", null, m.tag ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null, m.text));
       row.appendChild(body);
       if (m.member === S.me.id || S.me.admin) {
         var x = el("button", { type: "button", class: "msg-x", text: "Remove" });
@@ -630,12 +660,25 @@
     t.style.height = "auto";
     t.style.height = Math.min(160, t.scrollHeight) + "px";
   }
+  var pickTag = "", showTag = "";
+  function renderTagRows() {
+    if (!S || !S.tags) return;
+    var pick = $("tag-pick"), filt = $("tag-filter");
+    pick.textContent = ""; filt.textContent = "";
+    S.tags.forEach(function (t) {
+      pick.appendChild(el("button", { type: "button", class: "tg" + (pickTag === t ? " on" : ""), "aria-pressed": pickTag === t ? "true" : "false", text: "#" + t, onclick: function () { pickTag = pickTag === t ? "" : t; renderTagRows(); } }));
+    });
+    ["All"].concat(S.tags).forEach(function (t) {
+      var on = (t === "All" && !showTag) || showTag === t;
+      filt.appendChild(el("button", { type: "button", class: "tg" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", text: t === "All" ? "All" : "#" + t, onclick: function () { showTag = t === "All" ? "" : t; renderTagRows(); renderMsgs(false); } }));
+    });
+  }
   function send() {
     var t = $("compose-text"), text = t.value.trim();
     if (!text || !chat.room) return;
     $("compose-go").disabled = true;
-    api("/api/room", { id: chat.room.id, text: text }).then(function () {
-      t.value = ""; grow(); setStatus(""); $("msgs").scrollTop = $("msgs").scrollHeight; poll(false);
+    api("/api/room", { id: chat.room.id, text: text, tag: chat.room.kind !== "dm" ? pickTag : "" }).then(function () {
+      t.value = ""; grow(); pickTag = ""; renderTagRows(); setStatus(""); $("msgs").scrollTop = $("msgs").scrollHeight; poll(false);
     }, fail).then(function () { $("compose-go").disabled = false; });
   }
   $("compose").addEventListener("submit", function (ev) { ev.preventDefault(); send(); });
@@ -667,7 +710,7 @@
       box.appendChild(el("span", { class: "cat" }, g[0], el("span", { text: String(g[1].length) })));
       g[1].slice(0, 300).forEach(function (p) {
         box.appendChild(el("button", { type: "button", class: "who", onclick: function () { openPop(p); } },
-          avatar(p, "sm"), el("span", { text: p.name + (p.self ? " (you)" : "") })));
+          avatar(p, "sm"), el("span", { class: "who-t" }, el("span", { text: p.name + (p.self ? " (you)" : "") }), p.seeking ? el("small", { text: "Looks for: " + p.seeking }) : null)));
       });
     });
   }
@@ -685,7 +728,7 @@
   }
   function renderDmList() {
     var box = $("dm-list"), q = peopleFilter.toLowerCase().replace(/^@/, ""), L = S.latest || {};
-    var list = S.people.filter(function (p) { return (p.level >= 1 || p.owner) && (!q || (p.username || "").indexOf(q) > -1 || p.name.toLowerCase().indexOf(q) > -1); });
+    var list = S.people.filter(function (p) { return (p.level >= 1 || p.owner) && (!q || haystack(p).indexOf(q) > -1); });
     list.sort(function (a, b) {
       var x = L["dm:" + a.id] || 0, y = L["dm:" + b.id] || 0;
       return x !== y ? y - x : (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1);
@@ -817,11 +860,11 @@
   /* ---------- people ---------- */
   function renderDirect() {
     var box = $("direct-rows"), q = peopleFilter.toLowerCase().replace(/^@/, "");
-    var list = S.people.filter(function (p) { return (p.level >= 1 || p.owner) && (!q || (p.username || "").indexOf(q) > -1 || p.name.toLowerCase().indexOf(q) > -1); });
+    var list = S.people.filter(function (p) { return (p.level >= 1 || p.owner) && (!q || haystack(p).indexOf(q) > -1); });
     box.textContent = "";
     list.slice(0, 100).forEach(function (p) {
       box.appendChild(el("div", { class: "row" },
-        el("div", { class: "row-who" }, avatar(p), el("div", null, el("b", { text: p.name }), el("span", { text: (p.username ? "@" + p.username + ", " : "") + levelOf(p) }))),
+        el("div", { class: "row-who" }, avatar(p), el("div", null, el("b", { text: p.name }), el("span", { text: (p.username ? "@" + p.username + ", " : "") + levelOf(p) + (p.builds ? ". Builds: " + p.builds : "") }), p.seeking ? el("span", { text: "Looks for: " + p.seeking }) : null, p.offering ? el("span", { text: "Can help with: " + p.offering }) : null)),
         el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Message", onclick: function () { openDM(p); } }))));
     });
     $("direct-empty").hidden = list.length > 0;
@@ -949,8 +992,12 @@
     $("account-no").textContent = S.me.name;
     $("account-email").textContent = (S.me.username ? "@" + S.me.username + ", " : "") + S.me.email;
     $("account-state").textContent = "Member " + no(S.me.id).toLowerCase() + ". " + (S.me.admin ? "Owner." : (S.me.free ? "Free account, for good." : ""));
-    if (!nameFilled) { $("account-name").value = S.me.name; $("account-username").value = S.me.username; nameFilled = true; }
+    if (!nameFilled) { $("account-name").value = S.me.name; $("account-username").value = S.me.username; $("card-builds").value = S.me.builds; $("card-seeking").value = S.me.seeking; $("card-offering").value = S.me.offering; nameFilled = true; }
   }
+  $("card-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    api("/api/account/card", { builds: $("card-builds").value, seeking: $("card-seeking").value, offering: $("card-offering").value }).then(function () { setStatus("Your card is saved."); return load(); }, fail);
+  });
   $("name-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     api("/api/account/name", { name: $("account-name").value.trim(), username: $("account-username").value.trim() }).then(function () { setStatus("Saved."); return load(); }, fail);
@@ -1021,7 +1068,8 @@
     else if (rank() >= 2) { location.reload(); return; } // invited while the page was open: fetch the page that has the new room
     $("rail-dm").hidden = rank() < 1;
     var adm = document.querySelectorAll("[data-admin]");
-    for (i = 0; i < adm.length; i++) adm[i].hidden = !me.admin;
+    for (i = 0; i < adm.length; i++) adm[i].hidden = !owner();
+    $("preview-bar").hidden = !(me.admin && preview);
     if (chat.locked && current.indexOf("room:") === 0 && ROOMS[current.slice(5)] && rank() >= ROOMS[current.slice(5)].min) openHomeRoom(current.slice(5));
     var g = spaceTeam();
     if (space.indexOf("g:") === 0 && (!g || !g.mine)) go(rank() >= 1 ? "teams" : "program");
