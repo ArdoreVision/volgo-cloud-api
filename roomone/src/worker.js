@@ -208,7 +208,7 @@ function landingPage(m, seatsLeft) {
     </details>
     <details>
       <summary>Restricted</summary>
-      <p>Opens on day 31. For those who kept the code for thirty days and made a sale. Inside sit the ones who made it too.</p>
+      <p>Opens after day 30. For those who finished the training. What comes next waits for you there.</p>
     </details>
   </section>
   <section class="go">
@@ -293,7 +293,7 @@ function termsPage(m) {
   <h1>The terms</h1>
   <p>${esc(COMPANY_LINE)}. Questions: <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
   <h2>What Room One is</h2>
-  <p>Room One is a members' platform with training and a network. You enter Room One at once, pick one path and log thirty days. From day 31, members who kept the code and made a sale can be let into Restricted. Who is let in is decided by Room One.</p>
+  <p>Room One is a members' platform with training and a network. You enter Room One at once, pick one path and log thirty days. After day 30, members who finished the training and kept the code can be let into Restricted. Who is let in is decided by Room One.</p>
   <h2>No promise of income</h2>
   <p>Room One gives you a structure and a group. It does not promise that you will earn money, and nothing on the platform is financial, legal or tax advice. What you do with your path is your own choice and your own risk.</p>
   <h2>Price and payment</h2>
@@ -370,7 +370,7 @@ function appPage(m) {
       <p class="lead">Log each day. Keep the code. On day thirty we look at what you did.</p>
       <div class="ladder" id="ladder">
         <div data-step="0" class="here"><span class="label">I</span><b>Room One</b><span>Thirty days. Everyone starts here.</span></div>
-        <div data-step="1"><span class="label">II</span><b>Restricted</b><span>From day 31. For those who made it.</span></div>
+        <div data-step="1"><span class="label">II</span><b>Restricted</b><span>After day 30. For those who finished the training.</span></div>
       </div>
       <div class="cols">
         <div>

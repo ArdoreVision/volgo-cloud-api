@@ -172,7 +172,7 @@
       if (j.locked) {
         clearInterval(chat.timer); chat.timer = null;
         $("lockbox").hidden = false; $("msgs").hidden = true; $("compose").hidden = true;
-        $("lock-sub").textContent = j.why === "pay" ? "You made it. Start your membership to enter." : "Opens from day 31, for those who kept the code and made a sale.";
+        $("lock-sub").textContent = j.why === "pay" ? "You made it. Start your membership to enter." : "Opens after day 30, for those who finished the training.";
         $("lock-pay").hidden = j.why !== "pay";
         return;
       }
