@@ -9,7 +9,9 @@ const COMPANY = "Hanssens Cornerstone Capital";
 const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital · Vlissingen, the Netherlands · KvK 98133438";
 const CONTACT = "hanssenscornerstone@outlook.com";
 const SUB_OK = ["active", "trialing", "past_due"];
-const TOPICS = ["Start", "Dropshipping", "Branding", "Ads", "Websites", "Apps"];
+const TOPICS = ["Start", "Ecom", "Sales", "Development", "Closing"];
+const OPEN_ROOMS = ["path", "wins", "ecom", "sales", "development", "closing"];
+const USERNAME = /^[a-z0-9_]{3,20}$/;
 let ORIGIN = "";
 
 /* ---------- small helpers ---------- */
@@ -259,6 +261,7 @@ function joinAccountPage(error, v, seatsLeft, free) {
     <input type="hidden" name="step" value="3">
     ${hidden(v, ["email", "path", "goal", "wake", "start"])}
     ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" value="${esc(v.name)}"`)}
+    ${field("Username", "username", "text", `maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="letters, numbers, _" value="${esc(v.username)}"`)}
     ${field("Password", "password", "password", 'minlength="8" maxlength="200" autocomplete="new-password"')}
     <button class="btn big" type="submit">Make my account</button>
   </form>
@@ -365,12 +368,16 @@ function appPage(m) {
       <span class="label">Rooms</span>
       <button type="button" data-room="path">The path</button>
       <button type="button" data-room="wins">Wins</button>
+      <button type="button" data-room="ecom">Ecom</button>
+      <button type="button" data-room="sales">Sales</button>
+      <button type="button" data-room="development">Development</button>
+      <button type="button" data-room="closing">Closing</button>
       <button type="button" data-room="restricted">Restricted <small data-lock="1">Locked</small></button>
     </nav>
     <nav class="nav" aria-label="People">
       <span class="label">People</span>
-      <button type="button" data-view="teams">Teams</button>
-      <button type="button" data-view="direct">Direct</button>
+      <button type="button" data-view="teams">Groups</button>
+      <button type="button" data-view="direct">People</button>
       <button type="button" data-view="members" data-admin hidden>Members</button>
     </nav>
     <div class="me">
@@ -468,21 +475,26 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-teams" hidden>
-      <span class="label">Teams</span>
+      <span class="label">Groups</span>
       <h1>Build it with others.</h1>
-      <p class="lead">A team is a small group on one job. Each team has its own room, open to its members only.</p>
-      <form class="inline" id="team-form">
-        <input id="team-name" maxlength="40" aria-label="Team name" placeholder="Name the team" required>
-        <button class="btn" type="submit">Start a team</button>
+      <p class="lead">A group is a team, a project or a community. Each one has its own room, for its members only.</p>
+      <div class="inline"><input id="team-search" maxlength="40" aria-label="Find a group" placeholder="Find a group"></div>
+      <div id="team-rows"></div>
+      <p class="empty" id="team-empty">No groups yet. Start the first one.</p>
+      <form class="card group-form" id="team-form">
+        <h2>Start a group</h2>
+        <label class="field"><span class="label">Name</span><input id="team-name" maxlength="40" required></label>
+        <label class="field"><span class="label">What it is for (optional)</span><input id="team-about" maxlength="140"></label>
+        <label class="check"><input id="team-open" type="checkbox" checked><span>Open: anyone in Room One can find it and join</span></label>
+        <button class="btn" type="submit">Start the group</button>
       </form>
-      <div class="rows" id="team-rows"></div>
-      <p class="empty" id="team-empty">No teams yet.</p>
     </section>
 
     <section class="view" id="v-direct" hidden>
-      <span class="label">Direct</span>
-      <h1>One to one.</h1>
-      <p class="lead">Pick a member and talk. Only the two of you can read it.</p>
+      <span class="label">People</span>
+      <h1>Find your people.</h1>
+      <p class="lead">Search by username or name. A message is read by the two of you only.</p>
+      <div class="inline"><input id="people-search" maxlength="40" aria-label="Find by username or name" placeholder="Find by username or name" autocapitalize="none" spellcheck="false"></div>
       <div class="rows" id="direct-rows"></div>
       <p class="empty" id="direct-empty">No other members yet.</p>
     </section>
@@ -524,6 +536,7 @@ function appPage(m) {
         <form class="card" id="name-form">
           <h2>Your name</h2>
           <label class="field"><span class="label">Name</span><input id="account-name" maxlength="40" autocomplete="name" required></label>
+          <label class="field"><span class="label">Username</span><input id="account-username" maxlength="20" autocapitalize="none" spellcheck="false" placeholder="letters, numbers, _" required></label>
           <button class="btn" type="submit">Save</button>
         </form>
         <form class="card" id="pass-form">
@@ -596,6 +609,7 @@ async function handleJoin(req, env, url) {
   const v = {
     email: get("email").trim().toLowerCase(), path: get("path"), goal: get("goal"), wake: get("wake"), start: get("start"),
     name: get("name").trim().replace(/\s+/g, " "),
+    username: get("username").trim().toLowerCase().replace(/^@/, ""),
   };
   const step = get("step") || "1", password = get("password");
   const seats = await seatsLeft(env);
@@ -614,9 +628,12 @@ async function handleJoin(req, env, url) {
   if (step === "2") return html(joinAccountPage("", v, seats, free));
 
   if (v.name.length < 2 || v.name.length > 40) return html(joinAccountPage("Give a name of 2 to 40 letters.", v, seats, free), 400);
+  if (!USERNAME.test(v.username)) return html(joinAccountPage("Pick a username of 3 to 20 letters, numbers or _.", v, seats, free), 400);
+  const taken = await env.DB.prepare("SELECT id FROM members WHERE username = ?").bind(v.username).first();
+  if (taken) return html(joinAccountPage("That username is taken. Pick another.", v, seats, free), 400);
   if (password.length < 8 || password.length > 200) return html(joinAccountPage("Use a password of at least 8 characters.", v, seats, free), 400);
-  const r = await env.DB.prepare("INSERT INTO members (email, name, pass, path, goal, wake, start, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(v.email, v.name, await hashPassword(password), v.path, v.goal, v.wake, v.start, Date.now()).run();
+  const r = await env.DB.prepare("INSERT INTO members (email, name, username, pass, path, goal, wake, start, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(v.email, v.name, v.username, await hashPassword(password), v.path, v.goal, v.wake, v.start, Date.now()).run();
   const m = { id: r.meta.last_row_id, email: v.email, name: v.name, verified: 0 };
   const setCookie = await startSession(env, m.id);
   if (!canMail) {
@@ -711,7 +728,7 @@ async function readJson(req) {
 }
 async function roomFor(env, m, raw) {
   raw = String(raw || "");
-  if (raw === "path" || raw === "wins") return { id: raw, ok: true };
+  if (OPEN_ROOMS.includes(raw)) return { id: raw, ok: true };
   if (raw === "restricted") return { id: raw, ok: m.admin || (m.level >= 1 && (subOk(m) || freeNow(env))), why: m.level >= 1 ? "pay" : "level" };
   let x = /^team:(\d{1,9})$/.exec(raw);
   if (x) {
@@ -735,8 +752,14 @@ async function apiState(env, m) {
     DB.prepare("SELECT id, name, level, path, start FROM members WHERE status = 'active' AND path IS NOT NULL ORDER BY id LIMIT 500").all(),
     DB.prepare("SELECT l.member, l.day, l.num, l.up FROM logs l JOIN members mm ON mm.id = l.member WHERE mm.status = 'active'").all(),
     DB.prepare("SELECT day, did, num, up FROM logs WHERE member = ?").bind(m.id).all(),
-    DB.prepare("SELECT t.id, t.name, (SELECT COUNT(*) FROM team_members x WHERE x.team = t.id) AS n, EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?) AS mine FROM teams t ORDER BY t.id DESC LIMIT 200").bind(m.id).all(),
-    DB.prepare("SELECT id, name, level, path FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
+    DB.prepare(`SELECT t.id, t.name, t.about, t.open,
+        (SELECT COUNT(*) FROM team_members x WHERE x.team = t.id) AS n,
+        EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?1) AS mine,
+        EXISTS(SELECT 1 FROM team_invites i WHERE i.team = t.id AND i.member = ?1) AS invited
+      FROM teams t
+      WHERE t.open = 1 OR EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?1) OR EXISTS(SELECT 1 FROM team_invites i WHERE i.team = t.id AND i.member = ?1)
+      ORDER BY t.id DESC LIMIT 300`).bind(m.id).all(),
+    DB.prepare("SELECT id, name, username, level, path FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
   ]);
   const byMember = new Map();
   for (const l of logs.results) {
@@ -757,15 +780,16 @@ async function apiState(env, m) {
     me: { id: m.id, name: m.name, level: m.level, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
     board,
     people: people.results,
-    teams: teams.results.map((t) => ({ id: t.id, name: t.name, n: t.n, mine: !!t.mine })),
+    teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
     topics: TOPICS,
     lessons: (await DB.prepare("SELECT l.id, l.topic, l.title, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l ORDER BY l.id LIMIT 500").bind(m.id).all())
       .results.map((l) => ({ id: l.id, topic: l.topic, title: l.title, done: !!l.done })),
   };
   out.me.email = m.email;
+  out.me.username = m.username || "";
   if (m.admin) {
-    const all = await DB.prepare("SELECT id, name, email, level, status, free, verified, sub_status FROM members ORDER BY id LIMIT 1000").all();
-    out.members = all.results.map((x) => ({ id: x.id, name: x.name, email: x.email, level: x.level, status: x.status, free: !!x.free, verified: !!x.verified, sub: SUB_OK.includes(x.sub_status), owner: isAdmin(env, x.email) }));
+    const all = await DB.prepare("SELECT id, name, username, email, level, status, free, verified, sub_status FROM members ORDER BY id LIMIT 1000").all();
+    out.members = all.results.map((x) => ({ id: x.id, name: x.name, username: x.username || "", email: x.email, level: x.level, status: x.status, free: !!x.free, verified: !!x.verified, sub: SUB_OK.includes(x.sub_status), owner: isAdmin(env, x.email) }));
   }
   return json(out);
 }
@@ -780,8 +804,8 @@ async function handleApi(req, env, url, m) {
     if (!room.ok) return json({ locked: true, why: room.why, messages: [] });
     const after = Number(url.searchParams.get("after") || 0);
     const q = after > 0
-      ? DB.prepare("SELECT g.id, g.member, g.text, g.ts, mm.name FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
-      : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.ts, mm.name FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
+      ? DB.prepare("SELECT g.id, g.member, g.text, g.ts, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
+      : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.ts, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
     return json({ messages: (await q.all()).results });
   }
   if (path === "/api/lesson" && !post) {
@@ -832,20 +856,44 @@ async function handleApi(req, env, url, m) {
     return json({ ok: true });
   }
   if (path === "/api/team") {
-    const name = String(b.name || "").trim().replace(/\s+/g, " ");
-    if (name.length < 2 || name.length > 40) return json({ error: "Name the team in 2 to 40 letters." }, 400);
+    const name = String(b.name || "").trim().replace(/\s+/g, " "), about = String(b.about || "").trim().replace(/\s+/g, " ");
+    if (name.length < 2 || name.length > 40) return json({ error: "Name the group in 2 to 40 letters." }, 400);
+    if (about.length > 140) return json({ error: "Keep the line about the group under 140 letters." }, 400);
     const own = await DB.prepare("SELECT COUNT(*) AS c FROM teams WHERE owner = ?").bind(m.id).first();
-    if (own && own.c >= 5 && !m.admin) return json({ error: "You can start five teams at most." }, 409);
-    const r = await DB.prepare("INSERT INTO teams (name, owner, ts) VALUES (?, ?, ?)").bind(name, m.id, Date.now()).run();
+    if (own && own.c >= 10 && !m.admin) return json({ error: "You can start ten groups at most." }, 409);
+    const r = await DB.prepare("INSERT INTO teams (name, about, open, owner, ts) VALUES (?, ?, ?, ?, ?)").bind(name, about || null, b.open === false ? 0 : 1, m.id, Date.now()).run();
     await DB.prepare("INSERT INTO team_members (team, member) VALUES (?, ?)").bind(r.meta.last_row_id, m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/team/invite" || path === "/api/team/decline") {
+    const id = Number(b.id);
+    const t = Number.isInteger(id) ? await DB.prepare("SELECT id FROM teams WHERE id = ?").bind(id).first() : null;
+    if (!t) return json({ error: "That group does not exist." }, 404);
+    if (path.endsWith("decline")) {
+      await DB.prepare("DELETE FROM team_invites WHERE team = ? AND member = ?").bind(id, m.id).run();
+      return json({ ok: true });
+    }
+    const inGroup = await DB.prepare("SELECT 1 AS y FROM team_members WHERE team = ? AND member = ?").bind(id, m.id).first();
+    if (!inGroup) return json({ error: "Only members of a group can invite." }, 403);
+    const username = String(b.username || "").trim().toLowerCase().replace(/^@/, "");
+    const who = USERNAME.test(username) ? await DB.prepare("SELECT id FROM members WHERE username = ? AND status = 'active'").bind(username).first() : null;
+    if (!who) return json({ error: "Nobody has that username." }, 404);
+    const already = await DB.prepare("SELECT 1 AS y FROM team_members WHERE team = ? AND member = ?").bind(id, who.id).first();
+    if (already) return json({ error: "That member is already in the group." }, 409);
+    await DB.prepare("INSERT OR IGNORE INTO team_invites (team, member, by_member, ts) VALUES (?, ?, ?, ?)").bind(id, who.id, m.id, Date.now()).run();
     return json({ ok: true });
   }
   if (path === "/api/team/join" || path === "/api/team/leave") {
     const id = Number(b.id);
-    const t = Number.isInteger(id) ? await DB.prepare("SELECT id FROM teams WHERE id = ?").bind(id).first() : null;
-    if (!t) return json({ error: "That team does not exist." }, 404);
+    const t = Number.isInteger(id) ? await DB.prepare("SELECT id, open FROM teams WHERE id = ?").bind(id).first() : null;
+    if (!t) return json({ error: "That group does not exist." }, 404);
     if (path.endsWith("join")) {
-      await DB.prepare("INSERT OR IGNORE INTO team_members (team, member) VALUES (?, ?)").bind(id, m.id).run();
+      const invited = await DB.prepare("SELECT 1 AS y FROM team_invites WHERE team = ? AND member = ?").bind(id, m.id).first();
+      if (!t.open && !invited) return json({ error: "This group is invite only." }, 403);
+      await DB.batch([
+        DB.prepare("INSERT OR IGNORE INTO team_members (team, member) VALUES (?, ?)").bind(id, m.id),
+        DB.prepare("DELETE FROM team_invites WHERE team = ? AND member = ?").bind(id, m.id),
+      ]);
     } else {
       await DB.prepare("DELETE FROM team_members WHERE team = ? AND member = ?").bind(id, m.id).run();
       const left = await DB.prepare("SELECT COUNT(*) AS c FROM team_members WHERE team = ?").bind(id).first();
@@ -853,6 +901,7 @@ async function handleApi(req, env, url, m) {
         await DB.batch([
           DB.prepare("DELETE FROM teams WHERE id = ?").bind(id),
           DB.prepare("DELETE FROM messages WHERE room = ?").bind(`team:${id}`),
+          DB.prepare("DELETE FROM team_invites WHERE team = ?").bind(id),
         ]);
       }
     }
@@ -869,8 +918,12 @@ async function handleApi(req, env, url, m) {
   }
   if (path === "/api/account/name") {
     const name = String(b.name || "").trim().replace(/\s+/g, " ");
+    const username = String(b.username || "").trim().toLowerCase().replace(/^@/, "");
     if (name.length < 2 || name.length > 40) return json({ error: "Give a name of 2 to 40 letters." }, 400);
-    await DB.prepare("UPDATE members SET name = ? WHERE id = ?").bind(name, m.id).run();
+    if (!USERNAME.test(username)) return json({ error: "Pick a username of 3 to 20 letters, numbers or _." }, 400);
+    const taken = await DB.prepare("SELECT id FROM members WHERE username = ? AND id != ?").bind(username, m.id).first();
+    if (taken) return json({ error: "That username is taken. Pick another." }, 409);
+    await DB.prepare("UPDATE members SET name = ?, username = ? WHERE id = ?").bind(name, username, m.id).run();
     return json({ ok: true });
   }
   if (path === "/api/account/password") {

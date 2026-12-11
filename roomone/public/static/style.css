@@ -164,3 +164,9 @@ html.in body{font-size:21px;line-height:1.25}
 .lesson-body{max-width:68ch;margin-top:22px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:23px;line-height:1.35}
 #v-account .cols{margin-top:28px}
 .me button[data-view]{text-decoration:underline}
+
+/* ---------- groups and people ---------- */
+.group-form{margin-top:44px;max-width:720px}
+.inline.invite{margin:0;padding:14px 0;border-bottom:1px solid var(--line);max-width:none}
+.inline.invite input{max-width:320px}
+.msg header .handle{color:var(--soft)}

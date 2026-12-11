@@ -22,6 +22,10 @@
   var ROOMS = {
     path: { id: "path", kind: "Room", title: "The path", sub: "Say what you did. Meet the others." },
     wins: { id: "wins", kind: "Room", title: "Wins", sub: "Numbers only." },
+    ecom: { id: "ecom", kind: "Room", title: "Ecom", sub: "Products, shops, ads." },
+    sales: { id: "sales", kind: "Room", title: "Sales", sub: "Leads, offers, follow-up." },
+    development: { id: "development", kind: "Room", title: "Development", sub: "Websites, apps, tools." },
+    closing: { id: "closing", kind: "Room", title: "Closing", sub: "Calls, deals, getting paid." },
     restricted: { id: "restricted", kind: "Room", title: "Restricted", sub: "For those who made it.", min: 1 }
   };
   var S = null;
@@ -194,6 +198,7 @@
     chat.msgs.forEach(function (m) {
       var head = el("header", null,
         el("b", { text: m.name }),
+        m.username ? el("span", { class: "handle", text: "@" + m.username }) : null,
         el("time", { text: new Date(m.ts).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) }));
       if (m.member === S.me.id || S.me.admin) head.appendChild(el("button", { type: "button", text: "Remove", onclick: function () {
         api("/api/message/delete", { id: m.id }).then(function () { poll(true); }, fail);
@@ -215,42 +220,89 @@
     if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); send(); }
   });
 
-  /* ---------- teams ---------- */
+  /* ---------- groups ---------- */
+  var groupFilter = "", inviteFor = null;
+  function groupLine(t) {
+    return (t.open ? "Open" : "Invite only") + " · " + t.n + (t.n === 1 ? " member" : " members") + (t.about ? " · " + t.about : "");
+  }
+  function groupSection(title, list, build) {
+    if (!list.length) return null;
+    var rows = el("div", { class: "rows" });
+    list.forEach(function (t) { build(t, rows); });
+    return el("div", { class: "topic" }, el("div", { class: "topic-head" }, el("span", { class: "label", text: title }), el("span", { class: "label", text: String(list.length) })), rows);
+  }
   function renderTeams() {
     var box = $("team-rows");
+    if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+    var q = groupFilter.toLowerCase();
+    var match = function (t) { return !q || t.name.toLowerCase().indexOf(q) > -1 || t.about.toLowerCase().indexOf(q) > -1; };
+    var invited = S.teams.filter(function (t) { return t.invited && !t.mine; });
+    var mine = S.teams.filter(function (t) { return t.mine && match(t); });
+    var open = S.teams.filter(function (t) { return !t.mine && !t.invited && t.open && match(t); });
     box.textContent = "";
-    S.teams.forEach(function (t) {
-      var acts = el("div", { class: "acts" }), count = t.n + (t.n === 1 ? " member" : " members");
-      if (t.mine) acts.appendChild(el("button", { class: "btn", type: "button", text: "Open room", onclick: function () {
-        openRoom({ id: "team:" + t.id, kind: "Team", title: t.name, sub: count }, "teams");
-      } }));
-      acts.appendChild(el("button", { class: "btn ghost", type: "button", text: t.mine ? "Leave" : "Join", onclick: function () {
-        api(t.mine ? "/api/team/leave" : "/api/team/join", { id: t.id }).then(load, fail);
-      } }));
-      box.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: t.name }), el("span", { text: count })), acts));
-    });
-    $("team-empty").hidden = S.teams.length > 0;
+    var sections = [
+      groupSection("Invitations", invited, function (t, rows) {
+        rows.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: t.name }), el("span", { text: groupLine(t) })),
+          el("div", { class: "acts" },
+            el("button", { class: "btn", type: "button", text: "Accept", onclick: function () { api("/api/team/join", { id: t.id }).then(load, fail); } }),
+            el("button", { class: "btn ghost", type: "button", text: "Decline", onclick: function () { api("/api/team/decline", { id: t.id }).then(load, fail); } }))));
+      }),
+      groupSection("Your groups", mine, function (t, rows) {
+        rows.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: t.name }), el("span", { text: groupLine(t) })),
+          el("div", { class: "acts" },
+            el("button", { class: "btn", type: "button", text: "Open room", onclick: function () { openRoom({ id: "team:" + t.id, kind: "Group", title: t.name, sub: groupLine(t) }, "teams"); } }),
+            el("button", { class: "btn ghost", type: "button", text: "Invite", onclick: function () { inviteFor = inviteFor === t.id ? null : t.id; renderTeams(); var f = $("invite-name"); if (f) f.focus(); } }),
+            el("button", { class: "btn ghost", type: "button", text: "Leave", onclick: function () { api("/api/team/leave", { id: t.id }).then(load, fail); } }))));
+        if (inviteFor === t.id) {
+          var input = el("input", { id: "invite-name", maxlength: "21", "aria-label": "Username to invite", placeholder: "username", autocapitalize: "none", spellcheck: "false" });
+          var form = el("form", { class: "inline invite" }, input, el("button", { class: "btn", type: "submit", text: "Send invite" }));
+          form.addEventListener("submit", function (ev) {
+            ev.preventDefault();
+            var name = input.value.trim();
+            if (!name) return;
+            api("/api/team/invite", { id: t.id, username: name }).then(function () { inviteFor = null; input.blur(); setStatus("Invite sent to @" + name.replace(/^@/, "") + "."); return load(); }, fail);
+          });
+          rows.appendChild(form);
+        }
+      }),
+      groupSection("Open groups", open, function (t, rows) {
+        rows.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: t.name }), el("span", { text: groupLine(t) })),
+          el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Join", onclick: function () { api("/api/team/join", { id: t.id }).then(load, fail); } }))));
+      })
+    ];
+    var any = false;
+    sections.forEach(function (sec) { if (sec) { box.appendChild(sec); any = true; } });
+    $("team-empty").hidden = any;
+    $("team-empty").textContent = q ? "No group by that name." : "No groups yet. Start the first one.";
   }
+  $("team-search").addEventListener("input", function () { groupFilter = $("team-search").value.trim(); renderTeams(); });
   $("team-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var name = $("team-name").value.trim();
     if (!name) return;
-    api("/api/team", { name: name }).then(function () { $("team-name").value = ""; return load(); }, fail);
+    api("/api/team", { name: name, about: $("team-about").value.trim(), open: $("team-open").checked }).then(function () {
+      $("team-name").value = ""; $("team-about").value = ""; $("team-open").checked = true; setStatus("");
+      return load();
+    }, fail);
   });
 
-  /* ---------- direct ---------- */
+  /* ---------- people ---------- */
+  var peopleFilter = "";
   function renderDirect() {
-    var box = $("direct-rows");
+    var box = $("direct-rows"), q = peopleFilter.toLowerCase().replace(/^@/, "");
+    var list = S.people.filter(function (p) { return !q || (p.username || "").indexOf(q) > -1 || p.name.toLowerCase().indexOf(q) > -1; });
     box.textContent = "";
-    S.people.forEach(function (p) {
+    list.slice(0, 100).forEach(function (p) {
       box.appendChild(el("div", { class: "row" },
-        el("div", null, el("b", { text: p.name }), el("span", { text: no(p.id) + " · " + LEVEL[p.level] + (p.path ? " · " + p.path : "") })),
+        el("div", null, el("b", { text: p.name }), el("span", { text: (p.username ? "@" + p.username + " · " : "") + no(p.id) + " · " + LEVEL[p.level] + (p.path ? " · " + p.path : "") })),
         el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Message", onclick: function () {
-          openRoom({ id: "dm:" + p.id, kind: "Direct", title: p.name, sub: "Only the two of you can read this." }, "direct");
+          openRoom({ id: "dm:" + p.id, kind: "Direct", title: p.name, sub: (p.username ? "@" + p.username + " · " : "") + "Only the two of you can read this." }, "direct");
         } }))));
     });
-    $("direct-empty").hidden = S.people.length > 0;
+    $("direct-empty").hidden = list.length > 0;
+    $("direct-empty").textContent = q ? "Nobody by that name." : "No other members yet.";
   }
+  $("people-search").addEventListener("input", function () { peopleFilter = $("people-search").value.trim(); renderDirect(); });
 
   /* ---------- training ---------- */
   var lesson = null, editing = null;
@@ -327,12 +379,12 @@
   var nameFilled = false;
   function renderAccount() {
     $("account-no").textContent = no(S.me.id);
-    $("account-email").textContent = S.me.email + (S.me.admin ? " \u00b7 Owner" : (S.me.free ? " \u00b7 Free account, for good" : ""));
-    if (!nameFilled) { $("account-name").value = S.me.name; nameFilled = true; }
+    $("account-email").textContent = (S.me.username ? "@" + S.me.username + " \u00b7 " : "") + S.me.email + (S.me.admin ? " \u00b7 Owner" : (S.me.free ? " \u00b7 Free account, for good" : ""));
+    if (!nameFilled) { $("account-name").value = S.me.name; $("account-username").value = S.me.username; nameFilled = true; }
   }
   $("name-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    api("/api/account/name", { name: $("account-name").value.trim() }).then(function () { setStatus("Name saved."); return load(); }, fail);
+    api("/api/account/name", { name: $("account-name").value.trim(), username: $("account-username").value.trim() }).then(function () { setStatus("Saved."); return load(); }, fail);
   });
   $("pass-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -359,7 +411,7 @@
       var state = m.status === "closed" ? "Closed" : (!m.verified ? "Email not confirmed" : (m.owner ? "Owner" : (m.free ? "Free seat" : (m.sub ? "Paying" : "Not paid"))));
       body.appendChild(el("tr", null,
         el("td", { class: "n", text: no(m.id) }),
-        el("td", { text: m.name }),
+        el("td", { text: m.name + (m.username ? " @" + m.username : "") }),
         el("td", { text: m.email }),
         el("td", { text: state }),
         el("td", null, sel),
