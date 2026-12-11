@@ -18,13 +18,12 @@
     return e;
   }
 
-  /* Three levels: 0 the thirty days, 1 Room One, 2 Restricted. A room opens from its own level up. */
-  var LEVEL = ["Thirty days", "Room One", "Restricted"];
+  /* A room opens from its own level up. The server sends the names of the levels and of any further room this member is in. */
+  var LEVEL = ["Thirty days", "Room One"];
   var ROOMS = {
     start: { slug: "start", min: 0, sub: "Say GM. Show your work. Ask for help.", hello: "This is where you start." },
     roomone: { slug: "room-one", min: 1, sub: "For everyone who finished the thirty days.", hello: "Welcome to Room One." },
-    wins: { slug: "wins", min: 1, sub: "Share a win. Show the number.", hello: "Welcome to #wins." },
-    restricted: { slug: "restricted", min: 2, sub: "By invitation.", hello: "Welcome to Restricted." }
+    wins: { slug: "wins", min: 1, sub: "Share a win. Show the number.", hello: "Welcome to #wins." }
   };
   /* Pages that are not chats. `space` is the part of the left rail they belong to. */
   var PAGES = {
@@ -630,9 +629,9 @@
     } else {
       var need = ROOMS[room.id] ? ROOMS[room.id].min : 0;
       groups = [["Owner", all.filter(function (p) { return p.owner; })]];
-      [2, 1, 0].forEach(function (lv) {
-        if (lv >= need) groups.push([LEVEL[lv], all.filter(function (p) { return !p.owner && Math.min(2, p.level) === lv; })]);
-      });
+      for (var lv = LEVEL.length - 1; lv >= need; lv--) (function (n) {
+        groups.push([LEVEL[n], all.filter(function (p) { return !p.owner && Math.min(LEVEL.length - 1, p.level) === n; })]);
+      })(lv);
     }
     box.textContent = "";
     groups.forEach(function (g) {
@@ -900,7 +899,7 @@
       var sel = el("select", { "aria-label": "Level for " + m.name });
       LEVEL.forEach(function (name, i) {
         var o = el("option", { value: String(i), text: name });
-        if (i === Math.min(2, m.level)) o.selected = true;
+        if (i === Math.min(LEVEL.length - 1, m.level)) o.selected = true;
         sel.appendChild(o);
       });
       sel.addEventListener("change", function () {
@@ -945,7 +944,7 @@
       locks[i].classList.toggle("locked", shut);
       locks[i].querySelector("small").hidden = !shut;
     }
-    var nr = $("nav-restricted");
+    var nr = $("nav-top");
     if (nr) nr.hidden = rank() < 2;
     else if (rank() >= 2) { location.reload(); return; } // invited while the page was open: fetch the page that has the new room
     $("rail-dm").hidden = rank() < 1;
@@ -959,7 +958,12 @@
     if (!$("people").hidden) renderPeople();
   }
   function load() {
-    return api("/api/state").then(function (j) { S = j; renderAll(); });
+    return api("/api/state").then(function (j) {
+      S = j;
+      if (j.levels && j.levels.length) LEVEL = j.levels;
+      for (var k in j.rooms || {}) ROOMS[k] = j.rooms[k];
+      renderAll();
+    });
   }
 
   function ready() { var sp = $("splash"); if (sp) sp.classList.add("gone"); }
