@@ -27,7 +27,7 @@ const HEADERS = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-Frame-Options": "DENY",
   "Content-Security-Policy":
-    "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; frame-ancestors 'none'; base-uri 'none'",
 };
 const html = (body, status = 200, extra = {}) =>
   new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...HEADERS, ...extra } });
@@ -188,9 +188,8 @@ function layout(title, body, opts = {}) {
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -253,7 +252,7 @@ function joinEmailPage(error, v, seatsLeft, free) {
 }
 /** Step 2 of 3: the four questions. */
 function joinQuestionsPage(error, v, td) {
-  return authPage("Four questions", "Step 2 of 3", `<p class="lead">One path. No switching. Once set, it stays.</p>
+  return authPage("Four questions", "Step 2 of 3", `<p class="lead">Pick one path and stay on it for thirty days.</p>
   ${errLine(error)}
   <form method="post" action="/join">
     <input type="hidden" name="step" value="2">
@@ -360,7 +359,7 @@ function privacyPage(m) {
   <p>Other members see your name, member number, path and numbers on the board, and your messages in the rooms you write in. Direct messages are shown to you and the other person. The owner of Room One can read and remove messages to keep the platform safe.</p>
   <p>Your dashboard is yours. Your sleep, sport, work hours, tasks and money lines are shown to you only, not on the board and not to other members. They are kept on our servers so you have them on every device.</p>
   <h2>Who helps us run it</h2>
-  <p>Cloudflare hosts the platform, Stripe handles payment, Resend sends our emails and Google serves the fonts. One cookie keeps you logged in. We use no tracking or advertising cookies.</p>
+  <p>Cloudflare hosts the platform, Stripe handles payment and Resend sends our emails. One cookie keeps you logged in. We use no tracking or advertising cookies.</p>
   <h2>Your rights</h2>
   <p>You can ask to see, correct or delete your data at any time by writing to us. When you close your account we delete it on request.</p>
 </main>
@@ -403,7 +402,7 @@ function appPage(m) {
           <button type="button" class="ch" data-room="sales"><i>#</i><span>sales</span></button>
           <button type="button" class="ch" data-room="development"><i>#</i><span>development</span></button>
           <button type="button" class="ch" data-room="closing"><i>#</i><span>closing</span></button>
-          <button type="button" class="ch" data-room="restricted"><i>#</i><span>restricted</span><small data-lock="1">Locked</small></button>
+          <button type="button" class="ch" data-room="restricted"><i>#</i><span>restricted</span><small data-lock="1">Day 30</small></button>
         </nav>
         <nav class="nav" aria-label="Owner" data-admin hidden>
           <span class="cat">Owner</span>
@@ -468,7 +467,7 @@ function appPage(m) {
       <div class="cols">
         <form class="card" id="join-form" hidden>
           <h2>First, four questions</h2>
-          <p class="lead" style="margin:0">One path. No switching. Once set, it stays.</p>
+          <p class="lead" style="margin:0">Pick one path and stay on it for thirty days.</p>
           <label class="field"><span class="label">1. What is your path?</span><input id="join-path" maxlength="80" placeholder="What you will do for thirty days" required></label>
           <label class="field"><span class="label">2. What is success for you on day 30?</span><input id="join-goal" maxlength="200" placeholder="One clear line" required></label>
           <label class="field"><span class="label">3. What time do you get up?</span><input id="join-wake" type="time" value="06:00" required></label>
@@ -502,7 +501,7 @@ function appPage(m) {
         <span class="label">Thirty days</span>
         <div class="tally">
           <div><b id="t-logged">0</b><span>Days logged</span></div>
-          <div><b id="t-missed">0</b><span>Days missed</span></div>
+          <div><b id="t-left">0</b><span>Days to go</span></div>
           <div><b id="t-up">0</b><span>Up on time</span></div>
         </div>
         <div class="days" id="days" aria-label="Thirty days"></div>
@@ -579,11 +578,11 @@ function appPage(m) {
 
     <section class="view" id="v-board" hidden>
       <span class="label">The board</span>
-      <h1>Numbers, not words.</h1>
-      <p class="lead">Every runner, every day. Missed days show too.</p>
+      <h1>The work, in numbers.</h1>
+      <p class="lead">Every runner, every day. This is where you show what you do.</p>
       <div class="scroll-x">
         <table class="board">
-          <thead><tr><th class="label">No.</th><th class="label">Runner</th><th class="label">Path</th><th class="label">Day</th><th class="label">Logged</th><th class="label">Missed</th><th class="label">On time</th><th class="label">Today</th><th class="label">Level</th></tr></thead>
+          <thead><tr><th class="label">No.</th><th class="label">Runner</th><th class="label">Path</th><th class="label">Day</th><th class="label">Logged</th><th class="label">Not logged</th><th class="label">On time</th><th class="label">Today</th><th class="label">Level</th></tr></thead>
           <tbody id="board-rows"></tbody>
         </table>
       </div>
@@ -592,21 +591,22 @@ function appPage(m) {
 
     <section class="view" id="v-code" hidden>
       <span class="label">The code</span>
-      <h1>Seven rules. No more.</h1>
+      <h1>What Room One stands for.</h1>
+      <p class="lead">Room One is the first room. You start here, you grow here and you show your work here. One path, one day at a time. What you build should be good for people.</p>
       <ol class="code">
-        <li><b>I</b><div><strong>Move today.</strong><span>Not on Monday. Not when the plan is done.</span></div></li>
-        <li><b>II</b><div><strong>Show up each day.</strong><span>Log it, good day or bad.</span></div></li>
-        <li><b>III</b><div><strong>One path. No switching.</strong><span>Thirty days on the same road.</span></div></li>
-        <li><b>IV</b><div><strong>Numbers, not words.</strong><span>Show the count. Keep the story short.</span></div></li>
-        <li><b>V</b><div><strong>No blame. No excuse.</strong><span>A bad day is yours.</span></div></li>
-        <li><b>VI</b><div><strong>Hold the standard.</strong><span>In how you speak, post and deliver.</span></div></li>
-        <li><b>VII</b><div><strong>Serious work only.</strong><span>No noise. No spam. No talk for the sake of talk.</span></div></li>
+        <li><b>I</b><div><strong>Start today.</strong><span>Small is fine. Today is what counts.</span></div></li>
+        <li><b>II</b><div><strong>Show up each day.</strong><span>Log it. Every day builds the next.</span></div></li>
+        <li><b>III</b><div><strong>Stay on one path.</strong><span>Thirty days on the same road.</span></div></li>
+        <li><b>IV</b><div><strong>Show your numbers.</strong><span>They tell the story. Keep it short.</span></div></li>
+        <li><b>V</b><div><strong>Own your day.</strong><span>Good or bad, it is yours. Learn and go again.</span></div></li>
+        <li><b>VI</b><div><strong>Hold the standard.</strong><span>Be honest in how you speak, sell and deliver.</span></div></li>
+        <li><b>VII</b><div><strong>Bring real work.</strong><span>Share what helps. Help others win. Build what is good for people.</span></div></li>
       </ol>
     </section>
 
     <section class="view" id="v-chat" hidden>
       <div class="msgs" id="msgs" aria-live="polite"></div>
-      <div class="lockbox" id="lockbox" hidden><b>Locked.</b><span id="lock-sub"></span><a class="btn" id="lock-pay" href="/pay" hidden>Start my membership</a></div>
+      <div class="lockbox" id="lockbox" hidden><b id="lock-title">Opens after day 30.</b><span id="lock-sub"></span><a class="btn" id="lock-pay" href="/pay" hidden>Start my membership</a></div>
       <form class="compose" id="compose">
         <textarea id="compose-text" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message"></textarea>
         <button class="btn" id="compose-go" type="submit">Send</button>
