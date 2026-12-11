@@ -17,12 +17,12 @@
     return e;
   }
 
-  var LEVEL = ["Big30", "Room One", "Restricted"];
+  var LEVEL = ["Room One", "Restricted", "Restricted"];
+  var LEVELS_TO_SET = ["Room One", "Restricted"];
   var ROOMS = {
-    path: { id: "path", kind: "Room", title: "The path", sub: "Big30. Say what you did. Meet the others." },
+    path: { id: "path", kind: "Room", title: "The path", sub: "Say what you did. Meet the others." },
     wins: { id: "wins", kind: "Room", title: "Wins", sub: "Numbers only." },
-    roomone: { id: "roomone", kind: "Room", title: "Room One", sub: "For those who passed.", min: 1 },
-    restricted: { id: "restricted", kind: "Room", title: "Restricted", sub: "By invite only.", min: 2 }
+    restricted: { id: "restricted", kind: "Room", title: "Restricted", sub: "For those who made it.", min: 1 }
   };
   var S = null;
   var chat = { room: null, last: 0, timer: null, msgs: [], polls: 0, busy: false };
@@ -50,7 +50,7 @@
   }
   function fail(e) { setStatus(e && e.message ? e.message : "Something went wrong. Try again."); }
   function no(id) { return "No. " + ("00" + id).slice(-3); }
-  function rank() { return S && S.me.admin ? 2 : (S ? S.me.level : 0); }
+  function rank() { return S && S.me.admin ? 1 : (S ? Math.min(1, S.me.level) : 0); }
 
   /* ---------- views ---------- */
   var VIEWS = ["program", "board", "code", "chat", "teams", "direct", "members"];
@@ -172,7 +172,7 @@
       if (j.locked) {
         clearInterval(chat.timer); chat.timer = null;
         $("lockbox").hidden = false; $("msgs").hidden = true; $("compose").hidden = true;
-        $("lock-sub").textContent = j.why === "pay" ? "You passed. Start your membership to enter." : (room.id === "restricted" ? "By invite only." : "Pass Big30 to enter.");
+        $("lock-sub").textContent = j.why === "pay" ? "You made it. Start your membership to enter." : "Opens from day 31, for those who kept the code and made a sale.";
         $("lock-pay").hidden = j.why !== "pay";
         return;
       }
@@ -253,9 +253,9 @@
     body.textContent = "";
     S.members.forEach(function (m) {
       var sel = el("select", { "aria-label": "Level for " + m.name });
-      LEVEL.forEach(function (name, i) {
+      LEVELS_TO_SET.forEach(function (name, i) {
         var o = el("option", { value: String(i), text: name });
-        if (i === m.level) o.selected = true;
+        if (i === Math.min(1, m.level)) o.selected = true;
         sel.appendChild(o);
       });
       sel.addEventListener("change", function () {
