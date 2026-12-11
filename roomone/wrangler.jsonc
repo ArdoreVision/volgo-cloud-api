@@ -8,8 +8,10 @@
   "assets": { "directory": "./public" },
   "workers_dev": true,
   "vars": {
-    // "1" = nobody pays for now. Set to "0" to switch the €30 membership back on.
-    "FREE_NOW": "1",
+    // Free until this day (not including it). From this day a new member pays €30 a month from day one;
+    // members who signed up before it keep a free account. FREE_NOW "1" would keep it free without an end.
+    "FREE_UNTIL": "2027-01-01",
+    "FREE_NOW": "0",
     "ADMIN_EMAILS": "d.hanssens02@gmail.com,damienhanssens@outlook.com,hanssenscornerstone@outlook.com",
     "MAIL_FROM": "Room One <hallo@thevolgo.app>",
     "MAIL_REPLY_TO": "hanssenscornerstone@outlook.com"

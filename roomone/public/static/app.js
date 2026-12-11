@@ -905,7 +905,7 @@
       sel.addEventListener("change", function () {
         api("/api/admin/level", { member: m.id, level: Number(sel.value) }).then(load, fail);
       });
-      var state = m.status === "closed" ? "Closed" : (!m.verified ? "Email not confirmed" : (m.owner ? "Owner" : (m.free ? "Free seat" : (m.sub ? "Paying" : "Not paid"))));
+      var state = m.status === "closed" ? "Closed" : (!m.verified ? "Email not confirmed" : (m.owner ? "Owner" : (m.free ? "Free account" : (m.sub ? "Paying" : "Not paid"))));
       body.appendChild(el("tr", null,
         el("td", { class: "n", text: no(m.id) }),
         el("td", { text: m.name + (m.username ? " @" + m.username : "") }),
