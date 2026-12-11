@@ -43,6 +43,18 @@ function dayNumber(start, td) {
   const a = start.split("-").map(Number), b = td.split("-").map(Number);
   return Math.round((Date.UTC(b[0], b[1] - 1, b[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / 86400000) + 1;
 }
+/** Adds days to a YYYY-MM-DD date. */
+function addDays(date, n) {
+  const a = date.split("-").map(Number);
+  return new Date(Date.UTC(a[0], a[1] - 1, a[2] + n)).toISOString().slice(0, 10);
+}
+const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v;
+/** A number field that may be left empty: null, or a number inside the range, or NaN when it is wrong. */
+function optNum(v, min, max) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= min && n <= max ? n : NaN;
+}
 function cookie(req, name) {
   const m = (req.headers.get("Cookie") || "").match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
   return m ? m[1] : null;
@@ -340,11 +352,13 @@ function privacyPage(m) {
   <ul>
     <li>Your name, email and a scrambled form of your password.</li>
     <li>Your path, your daily logs and your numbers.</li>
+    <li>What you track on your dashboard: sleep, sport, work hours, tasks and the money lines you add.</li>
     <li>The messages you write in rooms, teams and direct messages.</li>
     <li>Whether you have a membership. Card details stay with Stripe; we never see them.</li>
   </ul>
   <h2>Who can see what</h2>
   <p>Other members see your name, member number, path and numbers on the board, and your messages in the rooms you write in. Direct messages are shown to you and the other person. The owner of Room One can read and remove messages to keep the platform safe.</p>
+  <p>Your dashboard is yours. Your sleep, sport, work hours, tasks and money lines are shown to you only, not on the board and not to other members. They are kept on our servers so you have them on every device.</p>
   <h2>Who helps us run it</h2>
   <p>Cloudflare hosts the platform, Stripe handles payment, Resend sends our emails and Google serves the fonts. One cookie keeps you logged in. We use no tracking or advertising cookies.</p>
   <h2>Your rights</h2>
@@ -367,9 +381,16 @@ function appPage(m) {
     <header class="side-head" id="side-head">Room One</header>
     <div class="side-scroll">
       <div class="pane" id="pane-home">
+        <nav class="nav" aria-label="You">
+          <span class="cat">You</span>
+          <button type="button" class="ch" data-view="program" aria-current="true"><i>&gt;</i><span>dashboard</span></button>
+          <button type="button" class="ch" data-view="work"><i>&gt;</i><span>work</span></button>
+          <button type="button" class="ch" data-view="sport"><i>&gt;</i><span>sport</span></button>
+          <button type="button" class="ch" data-view="sleep"><i>&gt;</i><span>sleep</span></button>
+          <button type="button" class="ch" data-view="finance"><i>&gt;</i><span>finance</span></button>
+        </nav>
         <nav class="nav" aria-label="Program">
           <span class="cat">Program</span>
-          <button type="button" class="ch" data-view="program" aria-current="true"><i>&gt;</i><span>my-thirty-days</span></button>
           <button type="button" class="ch" data-view="board"><i>&gt;</i><span>the-board</span></button>
           <button type="button" class="ch" data-view="training"><i>&gt;</i><span>training</span></button>
           <button type="button" class="ch" data-view="code"><i>&gt;</i><span>the-code</span></button>
@@ -422,7 +443,7 @@ function appPage(m) {
     <header class="bar">
       <button type="button" class="bar-btn" id="open-nav" aria-label="Open the menu" aria-expanded="false">Menu<i class="dot" id="nav-dot" hidden></i></button>
       <i class="bar-glyph" id="bar-glyph">&gt;</i>
-      <h1 class="bar-title" id="bar-title">my-thirty-days</h1>
+      <h1 class="bar-title" id="bar-title">dashboard</h1>
       <span class="bar-sub" id="bar-sub"></span>
       <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>
     </header>
@@ -431,26 +452,20 @@ function appPage(m) {
     <div class="stage">
 
     <section class="view" id="v-program">
-      <span class="label">Room One</span>
-      <h1>One path. Thirty days.</h1>
-      <p class="lead">Get up on time. Walk your path. Log each day.</p>
-      <div class="ladder" id="ladder">
-        <div data-step="0" class="here"><span class="label">I</span><b>Room One</b><span>Thirty days. Everyone starts here.</span></div>
-        <div data-step="1"><span class="label">II</span><b>Restricted</b><span>After day 30. For those who finished the training.</span></div>
-      </div>
-      <div class="cols">
+      <div class="dash-top">
         <div>
-          <span class="label">Your run</span>
-          <p class="locked-path" id="run-path">No path set yet.</p>
-          <p class="lead" id="run-goal" style="margin-top:4px"></p>
-          <div class="tally">
-            <div><b id="t-day">0</b><span>Day of 30</span></div>
-            <div><b id="t-logged">0</b><span>Days logged</span></div>
-            <div><b id="t-missed">0</b><span>Days missed</span></div>
-            <div><b id="t-up">0</b><span>Up on time</span></div>
-          </div>
-          <div class="days" id="days" aria-label="Thirty days"></div>
+          <span class="label" id="dash-date">Today</span>
+          <h1 id="dash-title">Room One</h1>
+          <p class="lead" id="run-path"></p>
         </div>
+        <div class="streak"><b id="t-streak">0</b><span>Day streak</span></div>
+      </div>
+      <div class="runbar" aria-hidden="true"><i id="runbar-fill"></i></div>
+      <p class="runbar-ends"><span>Room One</span><span id="run-goal">Restricted opens after day 30</span></p>
+
+      <div class="tiles" id="tiles"></div>
+
+      <div class="cols">
         <form class="card" id="join-form" hidden>
           <h2>First, four questions</h2>
           <p class="lead" style="margin:0">One path. No switching. Once set, it stays.</p>
@@ -460,14 +475,105 @@ function appPage(m) {
           <label class="field"><span class="label">4. When is day one?</span><input id="join-start" type="date" required></label>
           <button class="btn" id="join-go" type="submit">Begin</button>
         </form>
-        <form class="card" id="log-form" hidden>
-          <h2 id="log-title">Log today</h2>
-          <label class="check"><input id="log-up" type="checkbox"><span id="log-up-text">I was up on time</span></label>
-          <label class="field"><span class="label">What you did</span><textarea id="log-did" maxlength="600" required></textarea></label>
-          <label class="field"><span class="label">Your number today</span><input id="log-num" type="number" step="any" inputmode="decimal" placeholder="Orders, sales, euros. One number."></label>
-          <button class="btn" id="log-go" type="submit">Save the day</button>
-          <span class="lead" id="log-note" style="margin:0;font-size:14px"></span>
+        <form class="card" id="day-form" hidden>
+          <h2 id="day-title">Today</h2>
+          <label class="check"><input id="day-up" type="checkbox"><span id="day-up-text">I was up on time</span></label>
+          <div class="pair">
+            <label class="field"><span class="label">Sleep, hours</span><input id="day-sleep" type="number" min="0" max="24" step="0.25" inputmode="decimal" placeholder="7.5"></label>
+            <label class="field"><span class="label">Work, hours</span><input id="day-work" type="number" min="0" max="24" step="0.25" inputmode="decimal" placeholder="6"></label>
+          </div>
+          <label class="field"><span class="label">What you did</span><textarea id="day-did" maxlength="600" placeholder="Short. What got done."></textarea></label>
+          <label class="field"><span class="label">Your number today</span><input id="day-num" type="number" step="any" inputmode="decimal" placeholder="Orders, sales, euros. One number."></label>
+          <div class="pair">
+            <label class="field"><span class="label">Sport, minutes</span><input id="day-sport" type="number" min="0" max="1440" step="1" inputmode="numeric" placeholder="45"></label>
+            <label class="field"><span class="label">What sport</span><input id="day-sport-what" maxlength="60" placeholder="Gym, run, walk"></label>
+          </div>
+          <button class="btn" id="day-go" type="submit">Save the day</button>
+          <span class="note" id="day-note"></span>
         </form>
+        <div class="card" id="task-card">
+          <h2>Work today</h2>
+          <form class="addrow" data-task-form><input maxlength="140" placeholder="Add a task" aria-label="New task"><button class="btn" type="submit">Add</button></form>
+          <div class="tasks" data-task-list></div>
+        </div>
+      </div>
+
+      <div class="block">
+        <span class="label">Thirty days</span>
+        <div class="tally">
+          <div><b id="t-logged">0</b><span>Days logged</span></div>
+          <div><b id="t-missed">0</b><span>Days missed</span></div>
+          <div><b id="t-up">0</b><span>Up on time</span></div>
+        </div>
+        <div class="days" id="days" aria-label="Thirty days"></div>
+      </div>
+    </section>
+
+    <section class="view" id="v-work" hidden>
+      <span class="label">Work</span>
+      <h1>Do the work. Count it.</h1>
+      <p class="lead">Your tasks and your hours. Only you see this.</p>
+      <div class="stats" id="work-stats"></div>
+      <div class="chart" id="work-chart"></div>
+      <div class="cols">
+        <div class="card">
+          <h2>Tasks</h2>
+          <form class="addrow" data-task-form><input maxlength="140" placeholder="Add a task" aria-label="New task"><button class="btn" type="submit">Add</button></form>
+          <div class="tasks" data-task-list></div>
+        </div>
+        <div>
+          <span class="label">What you did</span>
+          <div class="rows hist" id="work-rows"></div>
+          <p class="empty" id="work-empty">Nothing logged yet.</p>
+        </div>
+      </div>
+      <p class="acts" style="margin-top:28px"><button class="btn ghost" type="button" data-log="day-work">Log today</button></p>
+    </section>
+
+    <section class="view" id="v-sport" hidden>
+      <span class="label">Sport</span>
+      <h1>Move every day.</h1>
+      <p class="lead">Minutes per day. Only you see this.</p>
+      <div class="stats" id="sport-stats"></div>
+      <div class="chart" id="sport-chart"></div>
+      <div class="rows hist" id="sport-rows"></div>
+      <p class="empty" id="sport-empty">No sport logged yet.</p>
+      <p class="acts" style="margin-top:28px"><button class="btn ghost" type="button" data-log="day-sport">Log today</button></p>
+    </section>
+
+    <section class="view" id="v-sleep" hidden>
+      <span class="label">Sleep</span>
+      <h1>Sleep. Then get up.</h1>
+      <p class="lead">Hours per night and whether you were up on time. Only you see this.</p>
+      <div class="stats" id="sleep-stats"></div>
+      <div class="chart" id="sleep-chart"></div>
+      <div class="rows hist" id="sleep-rows"></div>
+      <p class="empty" id="sleep-empty">No nights logged yet.</p>
+      <p class="acts" style="margin-top:28px"><button class="btn ghost" type="button" data-log="day-sleep">Log today</button></p>
+    </section>
+
+    <section class="view" id="v-finance" hidden>
+      <span class="label">Finance</span>
+      <h1>Know your numbers.</h1>
+      <p class="lead">Money in and money out, this month. Only you see this.</p>
+      <div class="stats" id="money-stats"></div>
+      <div class="split" id="money-split" hidden></div>
+      <div class="cols">
+        <form class="card" id="money-form">
+          <h2>Add a line</h2>
+          <div class="pair">
+            <label class="field"><span class="label">In or out</span><select id="money-kind"><option value="in">Money in</option><option value="out">Money out</option></select></label>
+            <label class="field"><span class="label">Amount, euro</span><input id="money-amount" inputmode="decimal" maxlength="14" placeholder="49.95" required></label>
+          </div>
+          <label class="field"><span class="label">What for</span><input id="money-note" maxlength="80" placeholder="Sale, ads, rent"></label>
+          <label class="field"><span class="label">Date</span><input id="money-date" type="date" required></label>
+          <button class="btn" id="money-go" type="submit">Add</button>
+        </form>
+        <div>
+          <span class="label">This month</span>
+          <div class="rows hist" id="money-rows"></div>
+          <p class="empty" id="money-empty">No lines this month.</p>
+        </div>
       </div>
     </section>
 
@@ -486,7 +592,7 @@ function appPage(m) {
 
     <section class="view" id="v-code" hidden>
       <span class="label">The code</span>
-      <h1>Six rules. No more.</h1>
+      <h1>Seven rules. No more.</h1>
       <ol class="code">
         <li><b>I</b><div><strong>Move today.</strong><span>Not on Monday. Not when the plan is done.</span></div></li>
         <li><b>II</b><div><strong>Show up each day.</strong><span>Log it, good day or bad.</span></div></li>
@@ -494,6 +600,7 @@ function appPage(m) {
         <li><b>IV</b><div><strong>Numbers, not words.</strong><span>Show the count. Keep the story short.</span></div></li>
         <li><b>V</b><div><strong>No blame. No excuse.</strong><span>A bad day is yours.</span></div></li>
         <li><b>VI</b><div><strong>Hold the standard.</strong><span>In how you speak, post and deliver.</span></div></li>
+        <li><b>VII</b><div><strong>Serious work only.</strong><span>No noise. No spam. No talk for the sake of talk.</span></div></li>
       </ol>
     </section>
 
@@ -841,10 +948,28 @@ async function apiState(env, m) {
   }).sort((a, b) => b.logged - a.logged || a.missed - b.missed || a.id - b.id);
   const days = {};
   for (const l of mine.results) days[l.day] = { did: l.did, num: l.num, up: !!l.up };
+  // The member's own dashboard. Nobody else gets this.
+  const monthStart = td.slice(0, 8) + "01", lastStart = addDays(monthStart, -1).slice(0, 8) + "01";
+  const [dailyRows, taskRows, moneyRows, moneySums] = await Promise.all([
+    DB.prepare("SELECT date, up, did, num, sleep, sport_min, sport_what, work_h FROM daily WHERE member = ? AND date >= ? ORDER BY date").bind(m.id, addDays(td, -89)).all(),
+    DB.prepare("SELECT id, text, made, done FROM tasks WHERE member = ? AND (done IS NULL OR done >= ?) ORDER BY id LIMIT 400").bind(m.id, addDays(td, -29)).all(),
+    DB.prepare("SELECT id, date, kind, cents, note FROM money WHERE member = ? AND date >= ? ORDER BY date DESC, id DESC LIMIT 500").bind(m.id, monthStart).all(),
+    DB.prepare("SELECT (date >= ?2) AS cur, kind, SUM(cents) AS cents FROM money WHERE member = ?1 AND date >= ?3 GROUP BY cur, kind").bind(m.id, monthStart, lastStart).all(),
+  ]);
+  const daily = {};
+  for (const r of dailyRows.results) daily[r.date] = { up: !!r.up, did: r.did || "", num: r.num, sleep: r.sleep, sport: r.sport_min, what: r.sport_what || "", work: r.work_h };
+  const sums = { month: { in: 0, out: 0 }, last: { in: 0, out: 0 } };
+  for (const r of moneySums.results) if (r.kind === "in" || r.kind === "out") sums[r.cur ? "month" : "last"][r.kind] = r.cents || 0;
+  const track = {
+    daily,
+    tasks: taskRows.results.map((t) => ({ id: t.id, text: t.text, made: t.made, done: t.done })),
+    money: { entries: moneyRows.results.map((e) => ({ id: e.id, date: e.date, kind: e.kind, cents: e.cents, note: e.note || "" })), month: sums.month, last: sums.last },
+  };
   const out = {
     today: td,
     me: { id: m.id, name: m.name, level: m.level, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
     board,
+    track,
     people: people.results.map((p) => ({ id: p.id, name: p.name, username: p.username || "", level: p.level, path: p.path, owner: isAdmin(env, p.email) })),
     latest,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
@@ -908,6 +1033,63 @@ async function handleApi(req, env, url, m) {
     if (num !== null && !Number.isFinite(num)) return json({ error: "Your number must be a number." }, 400);
     await DB.prepare("INSERT INTO logs (member, day, did, num, up, ts) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(member, day) DO UPDATE SET did = excluded.did, num = excluded.num, up = excluded.up, ts = excluded.ts")
       .bind(m.id, d, did, num, b.up ? 1 : 0, Date.now()).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/day") {
+    // One check-in per day: the run log (when a run day is open) and the private dashboard numbers.
+    const td = today(), did = String(b.did || "").trim(), what = String(b.what || "").trim().replace(/\s+/g, " ");
+    const num = optNum(b.num, -1e12, 1e12), sleep = optNum(b.sleep, 0, 24), work = optNum(b.work, 0, 24), sport = optNum(b.sport, 0, 1440);
+    if (did.length > 600) return json({ error: "Say what you did in up to 600 letters." }, 400);
+    if (what.length > 60) return json({ error: "Name the sport in up to 60 letters." }, 400);
+    if (Number.isNaN(num)) return json({ error: "Your number must be a number." }, 400);
+    if (Number.isNaN(sleep)) return json({ error: "Sleep is 0 to 24 hours." }, 400);
+    if (Number.isNaN(work)) return json({ error: "Work is 0 to 24 hours." }, 400);
+    if (Number.isNaN(sport) || (sport !== null && !Number.isInteger(sport))) return json({ error: "Sport is 0 to 1440 whole minutes." }, 400);
+    const up = b.up ? 1 : 0, now = Date.now(), ops = [
+      DB.prepare(`INSERT INTO daily (member, date, up, did, num, sleep, sport_min, sport_what, work_h, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(member, date) DO UPDATE SET up = excluded.up, did = excluded.did, num = excluded.num, sleep = excluded.sleep, sport_min = excluded.sport_min, sport_what = excluded.sport_what, work_h = excluded.work_h, ts = excluded.ts`)
+        .bind(m.id, td, up, did || null, num, sleep, sport, what || null, work, now),
+    ];
+    const d = dayNumber(m.start, td);
+    if (m.path && d >= 1 && d <= 30 && did) {
+      ops.push(DB.prepare("INSERT INTO logs (member, day, did, num, up, ts) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(member, day) DO UPDATE SET did = excluded.did, num = excluded.num, up = excluded.up, ts = excluded.ts").bind(m.id, d, did, num, up, now));
+    }
+    await DB.batch(ops);
+    return json({ ok: true });
+  }
+  if (path === "/api/task") {
+    const text = String(b.text || "").trim().replace(/\s+/g, " ");
+    if (text.length < 1 || text.length > 140) return json({ error: "Write the task in 1 to 140 letters." }, 400);
+    const open = await DB.prepare("SELECT COUNT(*) AS c FROM tasks WHERE member = ? AND done IS NULL").bind(m.id).first();
+    if (open && open.c >= 100) return json({ error: "A hundred open tasks is the limit. Finish some first." }, 409);
+    await DB.prepare("INSERT INTO tasks (member, text, made, ts) VALUES (?, ?, ?, ?)").bind(m.id, text, today(), Date.now()).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/task/done" || path === "/api/task/delete") {
+    const id = Number(b.id);
+    if (!Number.isInteger(id)) return json({ error: "Not found." }, 404);
+    if (path.endsWith("delete")) await DB.prepare("DELETE FROM tasks WHERE id = ? AND member = ?").bind(id, m.id).run();
+    else await DB.prepare("UPDATE tasks SET done = ? WHERE id = ? AND member = ?").bind(b.done ? today() : null, id, m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/money") {
+    const td = today(), kind = b.kind === "in" ? "in" : (b.kind === "out" ? "out" : null);
+    const note = String(b.note || "").trim().replace(/\s+/g, " "), date = b.date === undefined || b.date === "" ? td : b.date;
+    const raw = String(b.amount === undefined || b.amount === null ? "" : b.amount).trim().replace(/\s/g, "").replace(",", ".");
+    const cents = /^\d{1,9}(\.\d{1,2})?$/.test(raw) ? Math.round(Number(raw) * 100) : 0;
+    if (!kind) return json({ error: "Choose money in or money out." }, 400);
+    if (cents < 1) return json({ error: "Give an amount above zero, like 49.95." }, 400);
+    if (note.length > 80) return json({ error: "Keep the note under 80 letters." }, 400);
+    if (!isDate(date) || date > td || date < addDays(td, -366)) return json({ error: "Pick a date in the last year, not in the future." }, 400);
+    const n = await DB.prepare("SELECT COUNT(*) AS c FROM money WHERE member = ?").bind(m.id).first();
+    if (n && n.c >= 5000) return json({ error: "You reached the limit of money lines. Remove old ones first." }, 409);
+    await DB.prepare("INSERT INTO money (member, date, kind, cents, note, ts) VALUES (?, ?, ?, ?, ?, ?)").bind(m.id, date, kind, cents, note || null, Date.now()).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/money/delete") {
+    const id = Number(b.id);
+    if (!Number.isInteger(id)) return json({ error: "Not found." }, 404);
+    await DB.prepare("DELETE FROM money WHERE id = ? AND member = ?").bind(id, m.id).run();
     return json({ ok: true });
   }
   if (path === "/api/room") {
