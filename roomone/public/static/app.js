@@ -353,6 +353,15 @@
     $("gm-state").textContent = t && t.gm ? "GM at " + t.gm + (t.up ? ". On time." : ". Later than your time.") : "No GM yet today.";
     $("gm-note").textContent = t && t.gm ? "" : (me.wake ? "Your time is " + me.wake + ". Say it in the chat." : "Say it in the chat when you are up.");
     $("gm-go").hidden = !!(t && t.gm);
+    var roll = S.gmToday || { said: 0, total: 0 };
+    $("gm-roll").textContent = roll.total > 1 ? roll.said + " of " + roll.total + " said GM today." : "";
+    var next = S.lessons.filter(function (l) { return !l.done; })[0], doneCount = S.lessons.filter(function (l) { return l.done; }).length;
+    $("next-card").hidden = !S.lessons.length;
+    $("next-title").textContent = next ? next.title : "All tasks done.";
+    $("next-note").textContent = next ? next.topic + ", task " + (doneCount + 1) + " of " + S.lessons.length : "Post what came out of it in the chat.";
+    $("next-go").hidden = !next;
+    $("next-go").onclick = next ? function () { openLesson(next.id); } : null;
+    $("after-card").hidden = rank() >= 1;
     if (!$("money-date").value) $("money-date").value = S.today;
     $("money-date").max = S.today;
   }
