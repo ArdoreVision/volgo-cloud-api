@@ -354,44 +354,81 @@ ${footer()}`);
 }
 
 function appPage(m) {
-  return layout("Room One", `<div class="app">
+  return layout("Room One", `<div class="app" id="app">
+  <nav class="rail" aria-label="Spaces">
+    <button type="button" class="pill" id="rail-home" data-space="home" title="Room One" aria-label="Room One">R1<i class="dot" id="home-dot" hidden></i></button>
+    <button type="button" class="pill" id="rail-dm" data-space="dm" title="Messages" aria-label="Messages">@<i class="dot" id="dm-dot" hidden></i></button>
+    <span class="rail-line"></span>
+    <div class="rail-groups" id="rail-groups"></div>
+    <button type="button" class="pill add" id="rail-add" data-space="find" title="Find or start a group" aria-label="Find or start a group">+<i class="dot" id="add-dot" hidden></i></button>
+  </nav>
+
   <aside class="side">
-    <a class="mark" href="/app">Room <i>One</i></a>
-    <nav class="nav" aria-label="Program">
-      <span class="label">Program</span>
-      <button type="button" data-view="program" aria-current="true">My thirty days</button>
-      <button type="button" data-view="board">The board</button>
-      <button type="button" data-view="training">Training</button>
-      <button type="button" data-view="code">The code</button>
-    </nav>
-    <nav class="nav" aria-label="Rooms">
-      <span class="label">Rooms</span>
-      <button type="button" data-room="path">The path</button>
-      <button type="button" data-room="wins">Wins</button>
-      <button type="button" data-room="ecom">Ecom</button>
-      <button type="button" data-room="sales">Sales</button>
-      <button type="button" data-room="development">Development</button>
-      <button type="button" data-room="closing">Closing</button>
-      <button type="button" data-room="restricted">Restricted <small data-lock="1">Locked</small></button>
-    </nav>
-    <nav class="nav" aria-label="People">
-      <span class="label">People</span>
-      <button type="button" data-view="teams">Groups</button>
-      <button type="button" data-view="direct">People</button>
-      <button type="button" data-view="members" data-admin hidden>Members</button>
-    </nav>
-    <div class="me">
-      <span class="no" id="me-no">${esc(no(m.id))}</span>
-      <b id="me-name">${esc(m.name)}</b>
-      <span class="label" id="me-level"></span>
-      <button type="button" data-view="account">Account</button>
-      <a id="me-billing" href="/billing" hidden>Billing</a>
-      <form method="post" action="/logout"><button type="submit">Log out</button></form>
+    <header class="side-head" id="side-head">Room One</header>
+    <div class="side-scroll">
+      <div class="pane" id="pane-home">
+        <nav class="nav" aria-label="Program">
+          <span class="cat">Program</span>
+          <button type="button" class="ch" data-view="program" aria-current="true"><i>&gt;</i><span>my-thirty-days</span></button>
+          <button type="button" class="ch" data-view="board"><i>&gt;</i><span>the-board</span></button>
+          <button type="button" class="ch" data-view="training"><i>&gt;</i><span>training</span></button>
+          <button type="button" class="ch" data-view="code"><i>&gt;</i><span>the-code</span></button>
+        </nav>
+        <nav class="nav" aria-label="Rooms">
+          <span class="cat">Rooms</span>
+          <button type="button" class="ch" data-room="path"><i>#</i><span>the-path</span></button>
+          <button type="button" class="ch" data-room="wins"><i>#</i><span>wins</span></button>
+          <button type="button" class="ch" data-room="ecom"><i>#</i><span>ecom</span></button>
+          <button type="button" class="ch" data-room="sales"><i>#</i><span>sales</span></button>
+          <button type="button" class="ch" data-room="development"><i>#</i><span>development</span></button>
+          <button type="button" class="ch" data-room="closing"><i>#</i><span>closing</span></button>
+          <button type="button" class="ch" data-room="restricted"><i>#</i><span>restricted</span><small data-lock="1">Locked</small></button>
+        </nav>
+        <nav class="nav" aria-label="Owner" data-admin hidden>
+          <span class="cat">Owner</span>
+          <button type="button" class="ch" data-view="members"><i>&gt;</i><span>members</span></button>
+        </nav>
+      </div>
+      <div class="pane" id="pane-dm" hidden>
+        <input class="side-search" id="dm-search" maxlength="40" aria-label="Find by username or name" placeholder="Find a person" autocapitalize="none" spellcheck="false">
+        <span class="cat">Messages</span>
+        <div id="dm-list"></div>
+        <p class="side-empty" id="dm-empty" hidden>Nobody by that name.</p>
+      </div>
+      <div class="pane" id="pane-group" hidden>
+        <p class="side-about" id="group-about"></p>
+        <nav class="nav" aria-label="Group">
+          <span class="cat">Room</span>
+          <button type="button" class="ch" id="group-chat" aria-current="true"><i>#</i><span>chat</span></button>
+        </nav>
+        <div class="side-acts">
+          <button type="button" class="btn ghost small" id="group-invite">Invite a person</button>
+          <form class="invite" id="side-invite" hidden>
+            <input id="side-invite-name" maxlength="21" aria-label="Username to invite" placeholder="username" autocapitalize="none" spellcheck="false">
+            <button class="btn small" type="submit">Send invite</button>
+          </form>
+          <button type="button" class="btn ghost small" id="group-leave">Leave group</button>
+        </div>
+      </div>
     </div>
+    <button type="button" class="me" id="me" data-view="account" title="Your account">
+      <span class="av" id="me-av"></span>
+      <span class="me-text"><b id="me-name">${esc(m.name)}</b><span id="me-level"></span></span>
+      <span class="me-go">Account</span>
+    </button>
   </aside>
 
   <div class="main">
+    <header class="bar">
+      <button type="button" class="bar-btn" id="open-nav" aria-label="Open the menu" aria-expanded="false">Menu<i class="dot" id="nav-dot" hidden></i></button>
+      <i class="bar-glyph" id="bar-glyph">&gt;</i>
+      <h1 class="bar-title" id="bar-title">my-thirty-days</h1>
+      <span class="bar-sub" id="bar-sub"></span>
+      <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>
+    </header>
     <div class="status" id="status" role="status">Opening Room One.</div>
+    <div class="body">
+    <div class="stage">
 
     <section class="view" id="v-program">
       <span class="label">Room One</span>
@@ -461,17 +498,13 @@ function appPage(m) {
     </section>
 
     <section class="view" id="v-chat" hidden>
-      <div class="chat-head">
-        <span class="label" id="chat-kind">Room</span>
-        <h1 id="chat-title">The path</h1>
-        <p class="lead" id="chat-sub" style="margin-top:6px"></p>
-      </div>
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <div class="lockbox" id="lockbox" hidden><b>Locked.</b><span id="lock-sub"></span><a class="btn" id="lock-pay" href="/pay" hidden>Start my membership</a></div>
       <form class="compose" id="compose">
-        <textarea id="compose-text" maxlength="2000" aria-label="Message" placeholder="Write. Enter sends."></textarea>
+        <textarea id="compose-text" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message"></textarea>
         <button class="btn" id="compose-go" type="submit">Send</button>
       </form>
+      <p class="hint">Enter sends. Shift and Enter makes a new line.</p>
     </section>
 
     <section class="view" id="v-teams" hidden>
@@ -493,7 +526,7 @@ function appPage(m) {
     <section class="view" id="v-direct" hidden>
       <span class="label">People</span>
       <h1>Find your people.</h1>
-      <p class="lead">Search by username or name. A message is read by the two of you only.</p>
+      <p class="lead">Search by username or name. Press a person to write. A message is read by the two of you only.</p>
       <div class="inline"><input id="people-search" maxlength="40" aria-label="Find by username or name" placeholder="Find by username or name" autocapitalize="none" spellcheck="false"></div>
       <div class="rows" id="direct-rows"></div>
       <p class="empty" id="direct-empty">No other members yet.</p>
@@ -546,6 +579,10 @@ function appPage(m) {
           <button class="btn" type="submit">Change</button>
         </form>
       </div>
+      <div class="acts" style="margin-top:28px">
+        <a class="btn ghost" id="me-billing" href="/billing" hidden>Billing</a>
+        <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>
+      </div>
       <p class="lead" style="margin-top:28px">To close your account, write to <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
     </section>
 
@@ -561,6 +598,22 @@ function appPage(m) {
         </table>
       </div>
     </section>
+    </div>
+    <aside class="people" id="people" aria-label="Members" hidden>
+      <div id="people-list"></div>
+    </aside>
+    </div>
+  </div>
+  <div class="shade" id="shade" hidden></div>
+  <div class="pop" id="pop" role="dialog" aria-modal="true" aria-labelledby="pop-name" hidden>
+    <span class="av big" id="pop-av"></span>
+    <b id="pop-name"></b>
+    <span class="pop-line" id="pop-handle"></span>
+    <span class="pop-line" id="pop-path"></span>
+    <div class="acts">
+      <button class="btn" id="pop-msg" type="button">Message</button>
+      <button class="btn ghost" id="pop-close" type="button">Close</button>
+    </div>
   </div>
 </div>
 <script src="/static/app.js" defer></script>`, { app: true, noindex: true });
@@ -759,8 +812,21 @@ async function apiState(env, m) {
       FROM teams t
       WHERE t.open = 1 OR EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?1) OR EXISTS(SELECT 1 FROM team_invites i WHERE i.team = t.id AND i.member = ?1)
       ORDER BY t.id DESC LIMIT 300`).bind(m.id).all(),
-    DB.prepare("SELECT id, name, username, level, path FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
+    DB.prepare("SELECT id, name, username, email, level, path FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
   ]);
+  // Newest message per room this member can read, so the client can mark unread rooms.
+  const canRestricted = m.admin || (m.level >= 1 && (subOk(m) || freeNow(env)));
+  const marks = await DB.prepare(`SELECT room, MAX(id) AS id FROM messages
+      WHERE room IN (${OPEN_ROOMS.map(() => "?").join(",")}${canRestricted ? ",'restricted'" : ""})
+        OR room IN (SELECT 'team:' || team FROM team_members WHERE member = ?)
+        OR room LIKE ? OR room LIKE ?
+      GROUP BY room`).bind(...OPEN_ROOMS, m.id, `dm:${m.id}:%`, `dm:%:${m.id}`).all();
+  const latest = {};
+  for (const r of marks.results) {
+    const x = /^dm:(\d+):(\d+)$/.exec(r.room);
+    if (!x) latest[r.room] = r.id;
+    else if (Number(x[1]) === m.id || Number(x[2]) === m.id) latest[`dm:${Number(x[1]) === m.id ? x[2] : x[1]}`] = r.id;
+  }
   const byMember = new Map();
   for (const l of logs.results) {
     if (!byMember.has(l.member)) byMember.set(l.member, new Map());
@@ -779,7 +845,8 @@ async function apiState(env, m) {
     today: td,
     me: { id: m.id, name: m.name, level: m.level, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
     board,
-    people: people.results,
+    people: people.results.map((p) => ({ id: p.id, name: p.name, username: p.username || "", level: p.level, path: p.path, owner: isAdmin(env, p.email) })),
+    latest,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
     topics: TOPICS,
     lessons: (await DB.prepare("SELECT l.id, l.topic, l.title, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l ORDER BY l.id LIMIT 500").bind(m.id).all())
@@ -806,7 +873,12 @@ async function handleApi(req, env, url, m) {
     const q = after > 0
       ? DB.prepare("SELECT g.id, g.member, g.text, g.ts, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
       : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.ts, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
-    return json({ messages: (await q.all()).results });
+    const out = { messages: (await q.all()).results };
+    const team = /^team:(\d+)$/.exec(room.id);
+    if (team && !(after > 0)) {
+      out.members = (await DB.prepare("SELECT mm.id FROM team_members tm JOIN members mm ON mm.id = tm.member WHERE tm.team = ? AND mm.status = 'active' ORDER BY mm.id LIMIT 500").bind(Number(team[1])).all()).results.map((r) => r.id);
+    }
+    return json(out);
   }
   if (path === "/api/lesson" && !post) {
     const id = Number(url.searchParams.get("id"));

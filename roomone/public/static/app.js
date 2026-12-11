@@ -4,6 +4,7 @@
   function el(tag, props) {
     var e = document.createElement(tag), k, i, c;
     if (props) for (k in props) {
+      if (props[k] == null) continue;
       if (k === "text") e.textContent = props[k];
       else if (k === "class") e.className = props[k];
       else if (k.slice(0, 2) === "on") e.addEventListener(k.slice(2), props[k]);
@@ -20,17 +21,30 @@
   var LEVEL = ["Room One", "Restricted", "Restricted"];
   var LEVELS_TO_SET = ["Room One", "Restricted"];
   var ROOMS = {
-    path: { id: "path", kind: "Room", title: "The path", sub: "Say what you did. Meet the others." },
-    wins: { id: "wins", kind: "Room", title: "Wins", sub: "Numbers only." },
-    ecom: { id: "ecom", kind: "Room", title: "Ecom", sub: "Products, shops, ads." },
-    sales: { id: "sales", kind: "Room", title: "Sales", sub: "Leads, offers, follow-up." },
-    development: { id: "development", kind: "Room", title: "Development", sub: "Websites, apps, tools." },
-    closing: { id: "closing", kind: "Room", title: "Closing", sub: "Calls, deals, getting paid." },
-    restricted: { id: "restricted", kind: "Room", title: "Restricted", sub: "For those who made it.", min: 1 }
+    path: { slug: "the-path", sub: "Say what you did. Meet the others." },
+    wins: { slug: "wins", sub: "Numbers only." },
+    ecom: { slug: "ecom", sub: "Products, shops, ads." },
+    sales: { slug: "sales", sub: "Leads, offers, follow-up." },
+    development: { slug: "development", sub: "Websites, apps, tools." },
+    closing: { slug: "closing", sub: "Calls, deals, getting paid." },
+    restricted: { slug: "restricted", sub: "For those who made it." }
+  };
+  /* Pages that are not chats. `space` is the part of the left rail they belong to. */
+  var PAGES = {
+    program: { slug: "my-thirty-days", sub: "One path. Thirty days.", space: "home" },
+    board: { slug: "the-board", sub: "Every runner, every day.", space: "home" },
+    training: { slug: "training", sub: "Read one, do it, mark it done.", space: "home" },
+    lesson: { slug: "training", sub: "Read it, do it, mark it done.", space: "home", nav: "training" },
+    code: { slug: "the-code", sub: "Six rules. No more.", space: "home" },
+    members: { slug: "members", sub: "Owner only.", space: "home" },
+    teams: { slug: "groups", sub: "Find or start a group.", space: "find" },
+    direct: { slug: "people", glyph: "@", sub: "Find a person and write.", space: "dm" },
+    account: { slug: "account", sub: "Your name, username and password." }
   };
   var S = null;
-  var chat = { room: null, last: 0, timer: null, msgs: [], polls: 0, busy: false };
+  var chat = { room: null, last: 0, timer: null, msgs: [], polls: 0, busy: false, members: null };
   var formDay = null;
+  var view = "program", space = "home", current = "view:program", lastHome = { view: "program" };
 
   function setStatus(text) {
     var s = $("status");
@@ -55,24 +69,166 @@
   function fail(e) { setStatus(e && e.message ? e.message : "Something went wrong. Try again."); }
   function no(id) { return "No. " + ("00" + id).slice(-3); }
   function rank() { return S && S.me.admin ? 1 : (S ? Math.min(1, S.me.level) : 0); }
+  function initial(name) { return (String(name || "?").trim().charAt(0) || "?").toUpperCase(); }
+  function avatar(p, size) { return el("span", { class: "av" + (size ? " " + size : "") + (p && p.owner ? " own" : ""), text: initial(p && p.name), "aria-hidden": "true" }); }
+  function meAsPerson() { var me = S.me; return { id: me.id, name: me.name, username: me.username, level: me.level, path: me.path, owner: me.admin, self: true }; }
+  function person(id) {
+    if (!S) return null;
+    if (id === S.me.id) return meAsPerson();
+    for (var i = 0; i < S.people.length; i++) if (S.people[i].id === id) return S.people[i];
+    return null;
+  }
+  function levelOf(p) { return p.owner ? "Owner" : LEVEL[p.level] || LEVEL[0]; }
 
-  /* ---------- views ---------- */
+  /* ---------- unread marks (kept in this browser) ---------- */
+  var seen = null;
+  try { seen = JSON.parse(localStorage.getItem("ro_seen") || "null"); } catch (e) { seen = null; }
+  var firstVisit = !seen || typeof seen !== "object";
+  if (firstVisit) seen = {};
+  function saveSeen() { try { localStorage.setItem("ro_seen", JSON.stringify(seen)); } catch (e) { /* private mode */ } }
+  function markSeen(key, id) {
+    if (!id || (seen[key] || 0) >= id) return;
+    seen[key] = id; saveSeen(); renderUnread();
+  }
+  function unread(key) {
+    var l = S && S.latest ? S.latest[key] : 0;
+    return !!l && l > (seen[key] || 0) && !(chat.room && chat.room.id === key);
+  }
+
+  /* ---------- frame: rail, side, bar ---------- */
   var VIEWS = ["program", "board", "training", "lesson", "code", "chat", "teams", "direct", "account", "members"];
-  function show(view, navKey) {
-    VIEWS.forEach(function (v) { var s = $("v-" + v); if (s) s.hidden = v !== view; });
-    var btns = document.querySelectorAll(".nav button");
-    for (var i = 0; i < btns.length; i++) {
-      var b = btns[i], key = b.getAttribute("data-view") || "room:" + b.getAttribute("data-room");
-      if (key === navKey) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  function setHash(h) { try { history.replaceState(null, "", "#" + h); } catch (e) { /* ignore */ } }
+  function setBar(glyph, title, sub) {
+    $("bar-glyph").textContent = glyph;
+    $("bar-title").textContent = title;
+    $("bar-sub").textContent = sub || "";
+    $("bar-sub").hidden = !sub;
+  }
+  function team(id) {
+    if (!S) return null;
+    for (var i = 0; i < S.teams.length; i++) if (S.teams[i].id === id) return S.teams[i];
+    return null;
+  }
+  function setSpace(sp) {
+    space = sp;
+    var g = sp.indexOf("g:") === 0 ? team(Number(sp.slice(2))) : null;
+    $("pane-home").hidden = !(sp === "home" || sp === "find");
+    $("pane-dm").hidden = sp !== "dm";
+    $("pane-group").hidden = !g;
+    $("side-head").textContent = g ? g.name : (sp === "dm" ? "Messages" : "Room One");
+    if (g) {
+      $("group-about").textContent = groupLine(g);
+      $("side-invite").hidden = true;
+      resetLeave();
     }
-    if (view !== "chat") { closeChat(); location.hash = view === "lesson" ? "training" : view; }
+    markNav();
+  }
+  function markNav() {
+    var i, b, key, list = document.querySelectorAll("#pane-home .ch");
+    for (i = 0; i < list.length; i++) {
+      b = list[i];
+      key = b.hasAttribute("data-view") ? "view:" + b.getAttribute("data-view") : "room:" + b.getAttribute("data-room");
+      if (key === current) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    }
+    var pills = { "rail-home": "home", "rail-dm": "dm", "rail-add": "find" };
+    for (key in pills) { if (space === pills[key]) $(key).setAttribute("aria-current", "true"); else $(key).removeAttribute("aria-current"); }
+    list = document.querySelectorAll("#rail-groups .pill");
+    for (i = 0; i < list.length; i++) { if ("g:" + list[i].getAttribute("data-group") === space) list[i].setAttribute("aria-current", "true"); else list[i].removeAttribute("aria-current"); }
+    list = document.querySelectorAll("#dm-list .ch");
+    for (i = 0; i < list.length; i++) { if ("dm:" + list[i].getAttribute("data-person") === current) list[i].setAttribute("aria-current", "true"); else list[i].removeAttribute("aria-current"); }
+  }
+  function showView(v) {
+    view = v;
+    VIEWS.forEach(function (x) { var s = $("v-" + x); if (s) s.hidden = x !== v; });
     setStatus("");
   }
+  /** Opens a page that is not a chat. */
+  function go(v) {
+    var pg = PAGES[v];
+    closeChat();
+    showView(v);
+    current = "view:" + (pg.nav || v);
+    setBar(pg.glyph || ">", pg.slug, pg.sub);
+    if (pg.space) setSpace(pg.space); else markNav();
+    if (pg.space === "home") lastHome = { view: pg.nav || v };
+    setHash(pg.nav || v);
+    syncPeople(); renderUnread();
+  }
+
+  /* drawers on small screens, the members list, the profile card */
+  var peopleWide = true, peopleDrawer = false, popBack = null;
+  try { peopleWide = localStorage.getItem("ro_people") !== "0"; } catch (e) { /* ignore */ }
+  function narrow() { return window.matchMedia("(max-width:1100px)").matches; }
+  function navOpen() { return $("app").classList.contains("nav-open"); }
+  function syncShade() {
+    $("shade").hidden = !(navOpen() || !$("pop").hidden || (narrow() && !$("people").hidden));
+  }
+  function openNav() { $("app").classList.add("nav-open"); $("open-nav").setAttribute("aria-expanded", "true"); syncShade(); }
+  function closeNav() { $("app").classList.remove("nav-open"); $("open-nav").setAttribute("aria-expanded", "false"); syncShade(); }
+  function syncPeople() {
+    var can = view === "chat" && chat.room && chat.room.kind !== "dm" && !chat.locked;
+    var on = !!can && (narrow() ? peopleDrawer : peopleWide);
+    $("toggle-people").hidden = !can;
+    $("toggle-people").setAttribute("aria-pressed", on ? "true" : "false");
+    $("people").hidden = !on;
+    if (on) renderPeople();
+    syncShade();
+  }
+  $("open-nav").addEventListener("click", function () { if (navOpen()) closeNav(); else openNav(); });
+  $("toggle-people").addEventListener("click", function () {
+    if (narrow()) peopleDrawer = !peopleDrawer;
+    else { peopleWide = !peopleWide; try { localStorage.setItem("ro_people", peopleWide ? "1" : "0"); } catch (e) { /* ignore */ } }
+    syncPeople();
+  });
+  function openPop(p) {
+    if (!p) return;
+    popBack = document.activeElement;
+    var av = $("pop-av");
+    av.textContent = initial(p.name);
+    av.className = "av big" + (p.owner ? " own" : "");
+    $("pop-name").textContent = p.name;
+    $("pop-handle").textContent = (p.username ? "@" + p.username + " · " : "") + no(p.id) + " · " + levelOf(p);
+    $("pop-path").textContent = p.self ? "This is you." : (p.path ? "Path: " + p.path : "No path set yet.");
+    $("pop-msg").hidden = !!p.self;
+    $("pop-msg").onclick = function () { closePop(true); closeNav(); peopleDrawer = false; openDM(p); };
+    $("pop").hidden = false;
+    syncShade();
+    (p.self ? $("pop-close") : $("pop-msg")).focus();
+  }
+  function closePop(skipFocus) {
+    if ($("pop").hidden) return;
+    $("pop").hidden = true;
+    syncShade();
+    if (!skipFocus && popBack && popBack.focus && document.contains(popBack)) popBack.focus();
+    popBack = null;
+  }
+  $("pop-close").addEventListener("click", function () { closePop(); });
+  $("shade").addEventListener("click", function () { closePop(); closeNav(); if (narrow()) { peopleDrawer = false; syncPeople(); } });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape") return;
+    if (!$("pop").hidden) closePop();
+    else if (navOpen()) closeNav();
+    else if (narrow() && !$("people").hidden) { peopleDrawer = false; syncPeople(); }
+  });
+  window.addEventListener("resize", syncPeople);
+
+  /* clicks in the rail and the side */
+  document.querySelector(".rail").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button");
+    if (!b) return;
+    var sp = b.getAttribute("data-space");
+    if (sp === "home") { if (lastHome.room) openHomeRoom(lastHome.room); else go(lastHome.view); }
+    else if (sp === "dm") go("direct");
+    else if (sp === "find") { go("teams"); closeNav(); }
+    else if (b.hasAttribute("data-group")) { var t = team(Number(b.getAttribute("data-group"))); if (t) { openGroup(t); closeNav(); } }
+  });
   document.querySelector(".side").addEventListener("click", function (ev) {
     var b = ev.target.closest("button");
     if (!b) return;
-    if (b.hasAttribute("data-view")) show(b.getAttribute("data-view"), b.getAttribute("data-view"));
-    else if (b.hasAttribute("data-room")) openRoom(ROOMS[b.getAttribute("data-room")], "room:" + b.getAttribute("data-room"));
+    if (b.hasAttribute("data-view")) { go(b.getAttribute("data-view")); closeNav(); }
+    else if (b.hasAttribute("data-room")) { openHomeRoom(b.getAttribute("data-room")); closeNav(); }
+    else if (b.hasAttribute("data-person")) { var p = person(Number(b.getAttribute("data-person"))); if (p) { openDM(p); closeNav(); } }
+    else if (b.id === "group-chat") closeNav();
   });
 
   /* ---------- program ---------- */
@@ -91,7 +247,7 @@
     $("t-missed").textContent = String(missed);
     $("t-up").textContent = String(up);
     $("run-path").textContent = me.path || "No path set yet.";
-    $("run-goal").textContent = me.path ? "Day 30: " + (me.goal || "") + (me.wake ? " \u00b7 Up at " + me.wake : "") : "";
+    $("run-goal").textContent = me.path ? "Day 30: " + (me.goal || "") + (me.wake ? " · Up at " + me.wake : "") : "";
     $("log-up-text").textContent = me.wake ? "I was up at " + me.wake : "I was up on time";
     var steps = document.querySelectorAll("#ladder div"), lv = rank();
     for (i = 0; i < steps.length; i++) steps[i].className = Number(steps[i].getAttribute("data-step")) === lv ? "here" : "";
@@ -156,19 +312,41 @@
   /* ---------- chat ---------- */
   function closeChat() {
     if (chat.timer) { clearInterval(chat.timer); chat.timer = null; }
-    chat.room = null; chat.msgs = []; chat.last = 0; chat.polls = 0;
+    chat.room = null; chat.msgs = []; chat.last = 0; chat.polls = 0; chat.members = null; chat.locked = false;
   }
-  function openRoom(room, navKey) {
-    show("chat", navKey || "");
+  function openRoom(room) {
     closeChat();
+    showView("chat");
     chat.room = room;
-    $("chat-kind").textContent = room.kind;
-    $("chat-title").textContent = room.title;
-    $("chat-sub").textContent = room.sub || "";
+    current = room.key;
+    setBar(room.glyph, room.slug, room.sub);
+    setSpace(room.space);
+    setHash(room.hash);
+    if (room.space === "home") lastHome = { room: room.id };
     $("msgs").textContent = "";
     $("lockbox").hidden = true; $("msgs").hidden = false; $("compose").hidden = false;
+    $("compose-text").value = ""; grow();
+    $("compose-text").placeholder = "Message " + room.name;
+    $("compose-text").setAttribute("aria-label", "Message " + room.name);
+    peopleDrawer = false;
+    syncPeople(); renderUnread();
     poll(true);
     chat.timer = setInterval(function () { poll(false); }, 3000);
+    if (!narrow()) $("compose-text").focus();
+  }
+  function openHomeRoom(id) {
+    var r = ROOMS[id];
+    if (!r) return;
+    openRoom({ id: id, kind: "room", key: "room:" + id, glyph: "#", slug: r.slug, name: "#" + r.slug, sub: r.sub, space: "home", hash: "r/" + id,
+      hello: "Welcome to #" + r.slug + "." });
+  }
+  function openDM(p) {
+    openRoom({ id: "dm:" + p.id, kind: "dm", key: "dm:" + p.id, glyph: "@", slug: p.name, name: "@" + (p.username || p.name), sub: "Only the two of you can read this.", space: "dm", hash: "dm/" + p.id,
+      hello: "This is the start of your messages with " + p.name + ".", who: p });
+  }
+  function openGroup(t) {
+    openRoom({ id: "team:" + t.id, kind: "group", key: "g:" + t.id, glyph: "#", slug: "chat", name: t.name, sub: t.about || (t.open ? "Open group" : "Invite only"), space: "g:" + t.id, hash: "g/" + t.id,
+      hello: "Welcome to " + t.name + "." });
   }
   function poll(full) {
     var room = chat.room;
@@ -181,44 +359,169 @@
       if (chat.room !== room) return;
       if (j.locked) {
         clearInterval(chat.timer); chat.timer = null;
+        chat.locked = true;
         $("lockbox").hidden = false; $("msgs").hidden = true; $("compose").hidden = true;
         $("lock-sub").textContent = j.why === "pay" ? "You made it. Start your membership to enter." : "Opens after day 30, for those who finished the training.";
         $("lock-pay").hidden = j.why !== "pay";
+        syncPeople();
         return;
       }
+      if (j.members) { chat.members = j.members; if (!$("people").hidden) renderPeople(); }
       if (full) chat.msgs = j.messages; else chat.msgs = chat.msgs.concat(j.messages);
-      if (chat.msgs.length) chat.last = chat.msgs[chat.msgs.length - 1].id;
-      if (full || j.messages.length) renderMsgs();
+      if (chat.msgs.length) { chat.last = chat.msgs[chat.msgs.length - 1].id; markSeen(room.id, chat.last); }
+      if (full || j.messages.length) renderMsgs(full && chat.polls === 1);
     }, function () { chat.busy = false; });
   }
-  function renderMsgs() {
-    var box = $("msgs"), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  function sameDay(a, b) { var x = new Date(a), y = new Date(b); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); }
+  function clock(ts) { return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+  function dayLabel(ts) {
+    var now = Date.now();
+    if (sameDay(ts, now)) return "Today";
+    if (sameDay(ts, now - 86400000)) return "Yesterday";
+    return new Date(ts).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+  }
+  function renderMsgs(jump) {
+    var box = $("msgs"), stick = jump || box.scrollHeight - box.scrollTop - box.clientHeight < 80, room = chat.room, prev = null;
     box.textContent = "";
-    if (!chat.msgs.length) box.appendChild(el("p", { class: "empty", text: "No word yet. Say the first one." }));
+    if (chat.msgs.length < 100) {
+      box.appendChild(el("div", { class: "start" },
+        room.who ? avatar(room.who, "big") : el("span", { class: "av big", text: room.glyph, "aria-hidden": "true" }),
+        el("b", { text: room.hello }),
+        el("span", { text: chat.msgs.length ? room.sub : "No word yet. Say the first one." })));
+    }
     chat.msgs.forEach(function (m) {
-      var head = el("header", null,
-        el("b", { text: m.name }),
-        m.username ? el("span", { class: "handle", text: "@" + m.username }) : null,
-        el("time", { text: new Date(m.ts).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) }));
-      if (m.member === S.me.id || S.me.admin) head.appendChild(el("button", { type: "button", text: "Remove", onclick: function () {
-        api("/api/message/delete", { id: m.id }).then(function () { poll(true); }, fail);
-      } }));
-      box.appendChild(el("div", { class: "msg" }, head, el("p", { text: m.text })));
+      var who = person(m.member) || { id: m.member, name: m.name, username: m.username, level: 0, gone: true };
+      if (!prev || !sameDay(prev.ts, m.ts)) box.appendChild(el("div", { class: "day", text: dayLabel(m.ts) }));
+      var first = !prev || prev.member !== m.member || m.ts - prev.ts > 7 * 60000 || !sameDay(prev.ts, m.ts);
+      var open = who.gone ? null : function () { openPop(who); };
+      var row = el("div", { class: "msg" + (first ? " first" : "") });
+      var body = el("div", { class: "msg-body" });
+      if (first) {
+        row.appendChild(el("button", { type: "button", class: "av-btn", "aria-label": "Profile of " + m.name, onclick: open, disabled: who.gone ? "" : null }, avatar({ name: m.name, owner: who.owner })));
+        body.appendChild(el("header", null,
+          el("button", { type: "button", class: "name", text: m.name, onclick: open, disabled: who.gone ? "" : null }),
+          who.owner ? el("span", { class: "tag", text: "Owner" }) : null,
+          el("time", { text: (sameDay(m.ts, Date.now()) ? "Today at " : "") + clock(m.ts) })));
+      } else {
+        row.appendChild(el("time", { class: "msg-t", text: clock(m.ts) }));
+      }
+      body.appendChild(el("p", { text: m.text }));
+      row.appendChild(body);
+      if (m.member === S.me.id || S.me.admin) {
+        var x = el("button", { type: "button", class: "msg-x", text: "Remove" });
+        x.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          if (x.getAttribute("data-sure") !== "1") { x.setAttribute("data-sure", "1"); x.textContent = "Press again to remove"; row.classList.add("sel"); return; }
+          api("/api/message/delete", { id: m.id }).then(function () { poll(true); }, fail);
+        });
+        row.appendChild(x);
+        row.addEventListener("click", function () {
+          var was = row.classList.contains("sel"), all = box.querySelectorAll(".msg.sel");
+          for (var i = 0; i < all.length; i++) all[i].classList.remove("sel");
+          if (!was) row.classList.add("sel");
+        });
+      }
+      box.appendChild(row);
+      prev = m;
     });
     if (stick) box.scrollTop = box.scrollHeight;
+  }
+  function grow() {
+    var t = $("compose-text");
+    t.style.height = "auto";
+    t.style.height = Math.min(160, t.scrollHeight) + "px";
   }
   function send() {
     var t = $("compose-text"), text = t.value.trim();
     if (!text || !chat.room) return;
     $("compose-go").disabled = true;
     api("/api/room", { id: chat.room.id, text: text }).then(function () {
-      t.value = ""; setStatus(""); poll(false);
+      t.value = ""; grow(); setStatus(""); $("msgs").scrollTop = $("msgs").scrollHeight; poll(false);
     }, fail).then(function () { $("compose-go").disabled = false; });
   }
   $("compose").addEventListener("submit", function (ev) { ev.preventDefault(); send(); });
+  $("compose-text").addEventListener("input", grow);
   $("compose-text").addEventListener("keydown", function (ev) {
-    if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); send(); }
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
   });
+
+  /* ---------- members list (right) ---------- */
+  function renderPeople() {
+    var box = $("people-list"), room = chat.room;
+    if (!room || !S) return;
+    var all = S.people.concat([meAsPerson()]);
+    all.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+    var groups;
+    if (room.kind === "group") {
+      var ids = chat.members || [];
+      groups = [["Members", all.filter(function (p) { return ids.indexOf(p.id) > -1; })]];
+    } else {
+      groups = [
+        ["Owner", all.filter(function (p) { return p.owner; })],
+        ["Restricted", all.filter(function (p) { return !p.owner && p.level >= 1; })]
+      ];
+      if (room.id !== "restricted") groups.push(["Room One", all.filter(function (p) { return !p.owner && p.level < 1; })]);
+    }
+    box.textContent = "";
+    groups.forEach(function (g) {
+      if (!g[1].length) return;
+      box.appendChild(el("span", { class: "cat", text: g[0] + " — " + g[1].length }));
+      g[1].slice(0, 300).forEach(function (p) {
+        box.appendChild(el("button", { type: "button", class: "who", onclick: function () { openPop(p); } },
+          avatar(p, "sm"), el("span", { text: p.name + (p.self ? " (you)" : "") })));
+      });
+    });
+  }
+
+  /* ---------- rail and message list ---------- */
+  var peopleFilter = "";
+  function renderRail() {
+    var box = $("rail-groups");
+    box.textContent = "";
+    S.teams.filter(function (t) { return t.mine; }).forEach(function (t) {
+      var words = t.name.trim().split(/\s+/), short = words.length > 1 ? words[0].charAt(0) + words[1].charAt(0) : t.name.slice(0, 2);
+      box.appendChild(el("button", { type: "button", class: "pill", "data-group": String(t.id), title: t.name, "aria-label": "Group " + t.name, text: short },
+        unread("team:" + t.id) ? el("i", { class: "dot" }) : null));
+    });
+  }
+  function renderDmList() {
+    var box = $("dm-list"), q = peopleFilter.toLowerCase().replace(/^@/, ""), L = S.latest || {};
+    var list = S.people.filter(function (p) { return !q || (p.username || "").indexOf(q) > -1 || p.name.toLowerCase().indexOf(q) > -1; });
+    list.sort(function (a, b) {
+      var x = L["dm:" + a.id] || 0, y = L["dm:" + b.id] || 0;
+      return x !== y ? y - x : (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1);
+    });
+    box.textContent = "";
+    list.slice(0, 200).forEach(function (p) {
+      box.appendChild(el("button", { type: "button", class: "ch person" + (unread("dm:" + p.id) ? " unread" : ""), "data-person": String(p.id), title: p.username ? "@" + p.username : p.name },
+        avatar(p, "sm"), el("span", { text: p.name })));
+    });
+    $("dm-empty").hidden = list.length > 0;
+    $("dm-empty").textContent = q ? "Nobody by that name." : "No other members yet.";
+  }
+  function renderUnread() {
+    if (!S) return;
+    var i, list = document.querySelectorAll("#pane-home .ch[data-room]"), any = false;
+    for (i = 0; i < list.length; i++) list[i].classList.toggle("unread", unread(list[i].getAttribute("data-room")));
+    var home = false, group = false, invited = S.teams.some(function (t) { return t.invited && !t.mine; });
+    for (var k in S.latest) {
+      if (!unread(k)) continue;
+      if (k.indexOf("dm:") === 0) any = true; else if (k.indexOf("team:") === 0) group = true; else home = true;
+    }
+    $("dm-dot").hidden = !any;
+    $("home-dot").hidden = !home || space === "home";
+    $("add-dot").hidden = !invited;
+    $("nav-dot").hidden = !(any || home || group || invited);
+    renderRail(); renderDmList(); markNav();
+  }
+  function filterPeople(v) {
+    peopleFilter = v.trim();
+    if ($("dm-search").value !== v) $("dm-search").value = v;
+    if ($("people-search").value !== v) $("people-search").value = v;
+    renderDmList(); renderDirect();
+  }
+  $("dm-search").addEventListener("input", function () { filterPeople($("dm-search").value); });
+  $("people-search").addEventListener("input", function () { filterPeople($("people-search").value); });
 
   /* ---------- groups ---------- */
   var groupFilter = "", inviteFor = null;
@@ -250,7 +553,7 @@
       groupSection("Your groups", mine, function (t, rows) {
         rows.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: t.name }), el("span", { text: groupLine(t) })),
           el("div", { class: "acts" },
-            el("button", { class: "btn", type: "button", text: "Open room", onclick: function () { openRoom({ id: "team:" + t.id, kind: "Group", title: t.name, sub: groupLine(t) }, "teams"); } }),
+            el("button", { class: "btn", type: "button", text: "Open room", onclick: function () { openGroup(t); } }),
             el("button", { class: "btn ghost", type: "button", text: "Invite", onclick: function () { inviteFor = inviteFor === t.id ? null : t.id; renderTeams(); var f = $("invite-name"); if (f) f.focus(); } }),
             el("button", { class: "btn ghost", type: "button", text: "Leave", onclick: function () { api("/api/team/leave", { id: t.id }).then(load, fail); } }))));
         if (inviteFor === t.id) {
@@ -267,7 +570,9 @@
       }),
       groupSection("Open groups", open, function (t, rows) {
         rows.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: t.name }), el("span", { text: groupLine(t) })),
-          el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Join", onclick: function () { api("/api/team/join", { id: t.id }).then(load, fail); } }))));
+          el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Join", onclick: function () {
+            api("/api/team/join", { id: t.id }).then(load, fail).then(function () { var g = team(t.id); if (g && g.mine) openGroup(g); });
+          } }))));
       })
     ];
     var any = false;
@@ -285,24 +590,43 @@
       return load();
     }, fail);
   });
+  /* the group's own side pane */
+  function spaceTeam() { return space.indexOf("g:") === 0 ? team(Number(space.slice(2))) : null; }
+  function resetLeave() { var b = $("group-leave"); b.removeAttribute("data-sure"); b.textContent = "Leave group"; }
+  $("group-invite").addEventListener("click", function () {
+    var f = $("side-invite");
+    f.hidden = !f.hidden;
+    if (!f.hidden) $("side-invite-name").focus();
+  });
+  $("side-invite").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var t = spaceTeam(), name = $("side-invite-name").value.trim();
+    if (!t || !name) return;
+    api("/api/team/invite", { id: t.id, username: name }).then(function () {
+      $("side-invite-name").value = ""; $("side-invite").hidden = true; closeNav();
+      setStatus("Invite sent to @" + name.replace(/^@/, "") + ".");
+    }, function (e) { closeNav(); fail(e); });
+  });
+  $("group-leave").addEventListener("click", function () {
+    var t = spaceTeam(), b = $("group-leave");
+    if (!t) return;
+    if (b.getAttribute("data-sure") !== "1") { b.setAttribute("data-sure", "1"); b.textContent = "Press again to leave"; return; }
+    api("/api/team/leave", { id: t.id }).then(function () { resetLeave(); closeNav(); go("teams"); return load(); }, fail);
+  });
 
   /* ---------- people ---------- */
-  var peopleFilter = "";
   function renderDirect() {
     var box = $("direct-rows"), q = peopleFilter.toLowerCase().replace(/^@/, "");
     var list = S.people.filter(function (p) { return !q || (p.username || "").indexOf(q) > -1 || p.name.toLowerCase().indexOf(q) > -1; });
     box.textContent = "";
     list.slice(0, 100).forEach(function (p) {
       box.appendChild(el("div", { class: "row" },
-        el("div", null, el("b", { text: p.name }), el("span", { text: (p.username ? "@" + p.username + " · " : "") + no(p.id) + " · " + LEVEL[p.level] + (p.path ? " · " + p.path : "") })),
-        el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Message", onclick: function () {
-          openRoom({ id: "dm:" + p.id, kind: "Direct", title: p.name, sub: (p.username ? "@" + p.username + " · " : "") + "Only the two of you can read this." }, "direct");
-        } }))));
+        el("div", { class: "row-who" }, avatar(p), el("div", null, el("b", { text: p.name }), el("span", { text: (p.username ? "@" + p.username + " · " : "") + no(p.id) + " · " + levelOf(p) + (p.path ? " · " + p.path : "") }))),
+        el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Message", onclick: function () { openDM(p); } }))));
     });
     $("direct-empty").hidden = list.length > 0;
     $("direct-empty").textContent = q ? "Nobody by that name." : "No other members yet.";
   }
-  $("people-search").addEventListener("input", function () { peopleFilter = $("people-search").value.trim(); renderDirect(); });
 
   /* ---------- training ---------- */
   var lesson = null, editing = null;
@@ -336,9 +660,9 @@
     $("lesson-done").className = lesson.done ? "btn ghost" : "btn";
   }
   function openLesson(id) {
-    api("/api/lesson?id=" + id).then(function (j) { lesson = j; showLesson(); show("lesson", "training"); renderAll(); }, fail);
+    api("/api/lesson?id=" + id).then(function (j) { lesson = j; showLesson(); go("lesson"); renderAll(); }, fail);
   }
-  $("lesson-back").addEventListener("click", function () { show("training", "training"); });
+  $("lesson-back").addEventListener("click", function () { go("training"); });
   $("lesson-done").addEventListener("click", function () {
     if (!lesson) return;
     api("/api/lesson/done", { id: lesson.id, done: !lesson.done }).then(function () { lesson.done = !lesson.done; showLesson(); return load(); }, fail);
@@ -357,7 +681,7 @@
     $("lesson-save").textContent = "Save";
     $("lesson-cancel").hidden = false;
     $("lesson-topic").value = lesson.topic; $("lesson-title").value = lesson.title; $("lesson-body").value = lesson.body; $("lesson-link").value = lesson.link || "";
-    show("training", "training"); renderAll();
+    go("training"); renderAll();
     $("lesson-title").focus();
   });
   $("lesson-cancel").addEventListener("click", resetLessonForm);
@@ -365,7 +689,7 @@
     if (!lesson) return;
     var b = $("lesson-delete");
     if (b.getAttribute("data-sure") !== "1") { b.setAttribute("data-sure", "1"); b.textContent = "Press again to delete"; return; }
-    api("/api/admin/lesson/delete", { id: lesson.id }).then(function () { b.removeAttribute("data-sure"); b.textContent = "Delete"; lesson = null; show("training", "training"); return load(); }, fail);
+    api("/api/admin/lesson/delete", { id: lesson.id }).then(function () { b.removeAttribute("data-sure"); b.textContent = "Delete"; lesson = null; go("training"); return load(); }, fail);
   });
   $("lesson-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -379,7 +703,7 @@
   var nameFilled = false;
   function renderAccount() {
     $("account-no").textContent = no(S.me.id);
-    $("account-email").textContent = (S.me.username ? "@" + S.me.username + " \u00b7 " : "") + S.me.email + (S.me.admin ? " \u00b7 Owner" : (S.me.free ? " \u00b7 Free account, for good" : ""));
+    $("account-email").textContent = (S.me.username ? "@" + S.me.username + " · " : "") + S.me.email + (S.me.admin ? " · Owner" : (S.me.free ? " · Free account, for good" : ""));
     if (!nameFilled) { $("account-name").value = S.me.name; $("account-username").value = S.me.username; nameFilled = true; }
   }
   $("name-form").addEventListener("submit", function (ev) {
@@ -430,15 +754,23 @@
   /* ---------- shared ---------- */
   function renderAll() {
     var me = S.me;
+    if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
     renderProgram(); renderBoard(); renderTraining(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
-    $("me-no").textContent = no(me.id);
+    var av = $("me-av");
+    av.textContent = initial(me.name);
+    av.className = "av" + (me.admin ? " own" : "");
     $("me-name").textContent = me.name;
-    $("me-level").textContent = me.admin ? "Owner" : LEVEL[me.level];
+    $("me-level").textContent = (me.username ? "@" + me.username + " · " : "") + (me.admin ? "Owner" : LEVEL[me.level]);
     $("me-billing").hidden = !me.sub;
     var locks = document.querySelectorAll("[data-lock]");
     for (var i = 0; i < locks.length; i++) locks[i].hidden = rank() >= Number(locks[i].getAttribute("data-lock"));
     var adm = document.querySelectorAll("[data-admin]");
     for (i = 0; i < adm.length; i++) adm[i].hidden = !me.admin;
+    var g = spaceTeam();
+    if (space.indexOf("g:") === 0 && (!g || !g.mine)) go("teams");
+    else if (g) { $("side-head").textContent = g.name; $("group-about").textContent = groupLine(g); }
+    renderUnread();
+    if (!$("people").hidden) renderPeople();
   }
   function load() {
     return api("/api/state").then(function (j) { S = j; renderAll(); });
@@ -446,8 +778,13 @@
 
   load().then(function () {
     setStatus("");
-    var start = (location.hash || "").slice(1);
-    if (VIEWS.indexOf(start) > -1 && start !== "chat" && start !== "lesson" && (start !== "members" || S.me.admin)) show(start, start);
+    var h = "", x;
+    try { h = decodeURIComponent((location.hash || "").slice(1)); } catch (e) { h = ""; }
+    if (h.indexOf("r/") === 0 && ROOMS[h.slice(2)]) openHomeRoom(h.slice(2));
+    else if (h.indexOf("dm/") === 0 && (x = person(Number(h.slice(3)))) && !x.self) openDM(x);
+    else if (h.indexOf("g/") === 0 && (x = team(Number(h.slice(2)))) && x.mine) openGroup(x);
+    else if (PAGES[h] && h !== "lesson" && (h !== "members" || S.me.admin)) go(h);
+    else go("program");
   }, fail);
   setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 20000);
 })();
