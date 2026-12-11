@@ -170,6 +170,31 @@ async function stripe(env, path, params) {
   if (!r.ok) throw new Error(`Stripe ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
   return j;
 }
+/** The affiliate share of each payment, in percent. Set AFFILIATE_PERCENT to change it. */
+const affiliatePercent = (env) => { const n = Number(env.AFFILIATE_PERCENT); return Number.isFinite(n) && n >= 0 && n <= 90 ? n : 20; };
+/**
+ * Records every paid Stripe invoice of members who joined through someone's link, once per invoice,
+ * with the commission at the share that applies when it is first seen. One level only: nobody earns on
+ * the people their referrals bring.
+ */
+async function syncReferrals(env, referrer) {
+  if (!env.STRIPE_SECRET_KEY) return;
+  const q = referrer
+    ? env.DB.prepare("SELECT id, referred_by, stripe_customer FROM members WHERE referred_by = ? AND stripe_customer IS NOT NULL AND stripe_customer != '' LIMIT 200").bind(referrer)
+    : env.DB.prepare("SELECT id, referred_by, stripe_customer FROM members WHERE referred_by IS NOT NULL AND stripe_customer IS NOT NULL AND stripe_customer != '' LIMIT 500");
+  const pct = affiliatePercent(env), now = Date.now();
+  for (const r of (await q.all()).results) {
+    try {
+      const list = await stripe(env, `invoices?customer=${encodeURIComponent(r.stripe_customer)}&status=paid&limit=100`);
+      const ops = (list.data || []).filter((i) => i.amount_paid > 0).map((i) =>
+        env.DB.prepare("INSERT OR IGNORE INTO referral_payments (invoice, member, referrer, cents, commission, ts) VALUES (?, ?, ?, ?, ?, ?)")
+          .bind(String(i.id), r.id, r.referred_by, i.amount_paid, Math.floor((i.amount_paid * pct) / 100), (i.status_transitions && i.status_transitions.paid_at ? i.status_transitions.paid_at * 1000 : now)));
+      if (ops.length) await env.DB.batch(ops);
+    } catch (e) {
+      console.error("[referrals]", e);
+    }
+  }
+}
 async function refreshSub(env, m) {
   try {
     const s = await stripe(env, `subscriptions/${encodeURIComponent(m.stripe_sub)}`);
@@ -241,6 +266,7 @@ const ICONS = {
   sport: '<path d="M1.5 8.2h2.8l1.9-4.7 3.1 9 2-4.3h3.2"/>',
   sleep: '<path d="M13.4 9.7A5.7 5.7 0 0 1 6.3 2.6a5.7 5.7 0 1 0 7.1 7.1z"/>',
   money: '<path d="M3 13.2V9.4M8 13.2V2.8M13 13.2V6.4"/>',
+  link: '<path d="M6.6 9.4a2.8 2.8 0 0 0 4 0l2.3-2.3a2.8 2.8 0 0 0-4-4L8 4M9.4 6.6a2.8 2.8 0 0 0-4 0L3.1 8.9a2.8 2.8 0 0 0 4 4L8 12"/>',
   board: '<path d="M2.5 4h11M2.5 8h7.6M2.5 12h4.4"/>',
   book: '<path d="M8 4.3C6.5 3.2 4.6 2.9 2.5 3.2v8.7c2.1-.3 4 0 5.5 1.1 1.5-1.1 3.4-1.4 5.5-1.1V3.2c-2.1-.3-4 0-5.5 1.1zm0 0v8.7"/>',
   code: '<path d="M8 1.8l5 1.9v3.9c0 3-2 5.3-5 6.6-3-1.3-5-3.6-5-6.6V3.7z"/>',
@@ -250,18 +276,19 @@ const ICONS = {
 };
 const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 
-function landingPage(m) {
+function landingPage(m, ref) {
+  const join = ref ? `/join?ref=${encodeURIComponent(ref)}` : "/join";
   return layout("Room One", `<div class="intro" aria-hidden="true">${LOGO}</div>
 <main class="gate">
   <div class="gate-in">
     <h1>Room One</h1>
-    <p class="gate-enter"><a class="btn join" href="${m ? "/app" : "/join"}">${m ? "Enter" : "Join"}</a></p>
+    <p class="gate-enter"><a class="btn join" href="${m ? "/app" : join}">${m ? "Enter" : "Join"}</a></p>
   </div>
-  <p class="gate-links">${m ? "" : '<a href="/login">Log in</a>'}<a href="/what">What is Room One</a></p>
+  <p class="gate-links">${m ? "" : '<a href="/login">Log in</a>'}<a href="${ref ? `/what?ref=${encodeURIComponent(ref)}` : "/what"}">What is Room One</a></p>
 </main>`, { video: true });
 }
 /** What Room One is: who it is for, why it exists, what you get, and the thirty-day test that comes first. */
-function whatPage(m, free, until) {
+function whatPage(m, free, until, ref) {
   return layout("What is Room One | Room One", `<header class="wrap">${topBar()}</header>
 <main class="prose how">
   <h1>What is Room One?</h1>
@@ -279,6 +306,7 @@ function whatPage(m, free, until) {
     <li><b>People for your work.</b> Do you have a job to do? Here you find the people who fix it.</li>
     <li><b>Business inside the platform.</b> You build, sell and team up here.</li>
     <li><b>A system for your day.</b> A dashboard, short tasks and a chat that keep you at work.</li>
+    <li><b>An affiliate job that is always open.</b> Share your own link. When someone joins through it and pays, you get a share of what they pay.</li>
   </ul>
 
   <h2>First: The Big 30</h2>
@@ -299,7 +327,7 @@ function whatPage(m, free, until) {
 
   <h2>What it is not</h2>
   <p>Room One does not promise that you will earn money, and nothing here is financial advice. It gives you a system and people. The work is yours.</p>
-  <p class="how-go"><a class="btn big" href="${m ? "/app" : "/join"}">${m ? "Enter" : "Join"}</a></p>
+  <p class="how-go"><a class="btn big" href="${m ? "/app" : ref ? `/join?ref=${encodeURIComponent(ref)}` : "/join"}">${m ? "Enter" : "Join"}</a></p>
 </main>
 ${footer()}`);
 }
@@ -319,16 +347,18 @@ const field = (label, name, type, extra = "", help = "") =>
 const joinSteps = (on) => `<ol class="steps" aria-label="Three steps">${["Your email", "Four questions", "Your account"].map((t, i) => `<li${i + 1 === on ? ' class="on" aria-current="step"' : i + 1 < on ? ' class="past"' : ""}><span>${i + 1}</span>${t}</li>`).join("")}</ol>`;
 
 const hidden = (v, names) => names.map((n) => `<input type="hidden" name="${n}" value="${esc(v[n])}">`).join("");
+const refLine = (v) => (v.refName ? `<p class="invited">Invited by ${esc(v.refName)}</p>` : "");
 const errLine = (error) => (error ? `<p class="err" role="alert">${esc(error)}</p>` : "");
 const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join before then and your account stays free for good.` : "Free, for good.") : "Membership is €30 a month, from day one. You pay after you confirm your email.");
 
 /** Step 1 of 3: the email. */
 function joinEmailPage(error, v, until, free) {
-  return authPage("What is your email?", "Step 1 of 3", `${joinSteps(1)}
+  return authPage("What is your email?", "Step 1 of 3", `${joinSteps(1)}${refLine(v)}
   <p class="lead">${priceLine(free, until)}</p>
   ${errLine(error)}
   <form method="post" action="/join">
     <input type="hidden" name="step" value="1">
+    ${hidden(v, ["ref"])}
     ${field("Your email", "email", "email", `maxlength="120" autocomplete="email" placeholder="Example: name@gmail.com" value="${esc(v.email)}"`, "We send one mail to this address, to check it is yours.")}
     <button class="btn big" type="submit">Next</button>
   </form>
@@ -341,7 +371,7 @@ function joinQuestionsPage(error, v, td) {
   ${errLine(error)}
   <form method="post" action="/join">
     <input type="hidden" name="step" value="2">
-    ${hidden(v, ["email"])}
+    ${hidden(v, ["email", "ref"])}
     ${field("1. What will you work on for 30 days?", "path", "text", `maxlength="80" placeholder="Example: sell one product in my own webshop" value="${esc(v.path)}"`, "Pick one thing. This is your path.")}
     ${field("2. What do you want to have on day 30?", "goal", "text", `maxlength="200" placeholder="Example: my first 10 orders" value="${esc(v.goal)}"`, "One clear goal you can count.")}
     ${field("3. What time will you get up every day?", "wake", "time", `value="${esc(v.wake || "06:00")}"`, "Every day you say GM in the chat at this time.")}
@@ -356,7 +386,7 @@ function joinAccountPage(error, v, until, free) {
   ${errLine(error)}
   <form method="post" action="/join">
     <input type="hidden" name="step" value="3">
-    ${hidden(v, ["email", "path", "goal", "wake", "start"])}
+    ${hidden(v, ["email", "path", "goal", "wake", "start", "ref"])}
     ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" placeholder="Example: Damien" value="${esc(v.name)}"`, "Other members see this name.")}
     ${field("A username", "username", "text", `maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Example: damien_h" value="${esc(v.username)}"`, "Short, no spaces. Only letters, numbers and _. Others find you with it.")}
     ${field("A password", "password", "password", 'minlength="8" maxlength="200" autocomplete="new-password"', "At least 8 characters. You need it to log in.")}
@@ -410,7 +440,7 @@ function messagePage(title, text, m) {
   return authPage(title, "Room One", `<p class="lead">${esc(text)}</p><p style="margin-top:28px"><a class="btn" href="/">Back</a></p>`, m);
 }
 
-function termsPage(m, free, until) {
+function termsPage(m, free, until, env) {
   return layout("Terms | Room One", `<header class="wrap">${topBar()}</header>
 <main class="prose">
   <span class="label">Terms</span>
@@ -424,6 +454,9 @@ function termsPage(m, free, until) {
   <p>${free ? (until ? `Room One is free until ${until}. Everyone who joins before that day keeps a free account for good. From ${until}, membership costs €30 a month from day one, paid through Stripe.` : "Room One is free right now. Everyone who joins while it is free keeps a free account for good.") : `Membership costs €30 a month from day one, paid through Stripe.${until ? ` Members who joined before ${until} keep their free account.` : ""}`}</p>
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
+  <h2>Affiliate</h2>
+  <p>Every member gets a personal link. When someone joins through your link and pays for Room One, you get ${affiliatePercent(env)}% of every payment they make, for as long as they pay. Free accounts pay nothing, so they bring no commission. There is one level only: you earn nothing on the people your referrals bring.</p>
+  <p>We pay out by bank transfer once a month, by agreement with you. You are responsible for your own taxes on what you earn. Always say that it is your own link, for example with "affiliate link" in your post or bio. Do not spam, do not make promises about income, and do not pay for or fake sign-ups. We may hold back commission that comes from fake or self-made accounts, and we may change the share for payments that come after the change.</p>
   <h2>Conduct</h2>
   <p>Be honest about your numbers. No threats, hate, harassment, scams or illegal offers. Do not share what other members write outside the platform. We may remove messages and close accounts that break these rules.</p>
   <h2>Your account</h2>
@@ -441,6 +474,7 @@ function privacyPage(m) {
   <ul>
     <li>Your name, email and a scrambled form of your password.</li>
     <li>Your path, your daily logs, your numbers and the time of your first GM each day.</li>
+    <li>Who invited you, if you joined through someone's link. That member sees how many people joined through their link and how many pay, not who they are.</li>
     <li>What you track on your dashboard: sleep, sport, work hours, tasks and the money lines you add.</li>
     <li>The messages you write in rooms, teams and direct messages.</li>
     <li>Whether you have a membership. Card details stay with Stripe; we never see them.</li>
@@ -474,6 +508,7 @@ function appPage(m) {
           <span class="cat">You</span>
           <button type="button" class="ch" data-view="program" aria-current="true">${icon("dash")}<span>Dashboard</span></button>
           <button type="button" class="ch" data-view="training">${icon("book")}<span>Training</span></button>
+          <button type="button" class="ch" data-view="affiliate">${icon("link")}<span>Affiliate</span></button>
         </nav>
         <nav class="nav" aria-label="The Big 30">
           <span class="cat">The Big 30</span>
@@ -728,6 +763,56 @@ function appPage(m) {
       <p class="empty" id="direct-empty">No other members yet.</p>
     </section>
 
+    <section class="view" id="v-affiliate" hidden>
+      <h1>Your affiliate job</h1>
+      <p class="lead">This job is always open. Share your link. When someone joins through it and pays, you get <b id="af-pct">20%</b> of every payment they make, for as long as they pay.</p>
+      <div class="card af-link">
+        <h2>1. Copy your link</h2>
+        <div class="addrow"><input id="af-url" readonly aria-label="Your link"><button class="btn" id="af-copy" type="button">Copy link</button></div>
+        <p class="note" id="af-nouser" hidden>Pick a username under Account first. Your link is made from it.</p>
+      </div>
+      <div class="cols">
+        <div class="card">
+          <h2>2. Put it in your bio</h2>
+          <p class="note">Copy this text and paste it in your Instagram, TikTok or X bio.</p>
+          <textarea class="af-text" id="af-bio" readonly rows="3" aria-label="Text for your bio"></textarea>
+          <button class="btn ghost small" type="button" data-copy="af-bio">Copy bio text</button>
+        </div>
+        <div class="card">
+          <h2>3. Or make a post</h2>
+          <p class="note">Copy this text for a post or a story. Change it to your own words if you like.</p>
+          <textarea class="af-text" id="af-post" readonly rows="6" aria-label="Text for a post"></textarea>
+          <button class="btn ghost small" type="button" data-copy="af-post">Copy post text</button>
+        </div>
+      </div>
+      <div class="block">
+        <span class="label">4. See what you earn</span>
+        <div class="stats" id="af-stats"></div>
+        <p class="note" id="af-freenote" style="margin-top:12px"></p>
+      </div>
+      <div class="card af-rules">
+        <h2>The rules</h2>
+        <ul class="plain">
+          <li>Always say it is your link. Write "affiliate link" in your bio or post.</li>
+          <li>No spam. Do not send your link to people who did not ask.</li>
+          <li>No promises about money. Say what Room One is, not what someone will earn.</li>
+          <li>One level only. You earn on the people you bring, not on the people they bring.</li>
+          <li>We pay out by bank transfer once a month. We mail you about it.</li>
+        </ul>
+      </div>
+      <div class="block" id="af-owner" data-admin hidden>
+        <span class="label">Owner: affiliates and what is owed</span>
+        <div class="scroll-x">
+          <table class="board">
+            <thead><tr><th class="label">Member</th><th class="label">Email</th><th class="label">Joined</th><th class="label">Earned</th><th class="label">Paid out</th><th class="label">Owed</th><th class="label"></th></tr></thead>
+            <tbody id="af-rows"></tbody>
+          </table>
+        </div>
+        <p class="note" id="af-empty">Nobody has joined through a link yet.</p>
+        <p class="note">Pay by bank transfer first, then press "I paid this". The button only records it.</p>
+      </div>
+    </section>
+
     <section class="view" id="v-training" hidden>
       <h1>Read it. Do it. Show it.</h1>
       <p class="lead">Short tasks. Do one the same day, post it in the chat, mark it done.</p>
@@ -844,6 +929,12 @@ function checkRun(b, td) {
   return { path, goal, wake, start };
 }
 
+/** The member whose link someone came through: an active member with that username. */
+async function findReferrer(env, username) {
+  username = String(username || "").toLowerCase().replace(/^@/, "");
+  if (!USERNAME.test(username)) return null;
+  return env.DB.prepare("SELECT id, name, username FROM members WHERE username = ? AND status = 'active' AND verified = 1").bind(username).first();
+}
 /** Sign-up in three steps on one address: email, the four questions, then name and password. */
 async function handleJoin(req, env, url) {
   const f = await req.formData(), td = today(), free = freeNow(env);
@@ -852,8 +943,11 @@ async function handleJoin(req, env, url) {
     email: get("email").trim().toLowerCase(), path: get("path"), goal: get("goal"), wake: get("wake"), start: get("start"),
     name: get("name").trim().replace(/\s+/g, " "),
     username: get("username").trim().toLowerCase().replace(/^@/, ""),
+    ref: get("ref").trim().toLowerCase(),
   };
   const step = get("step") || "1", password = get("password");
+  const referrer = await findReferrer(env, v.ref);
+  if (!referrer) v.ref = ""; else v.refName = referrer.name;
   const seats = freeUntilText(env);
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email) || v.email.length > 120) return html(joinEmailPage("That email does not look right.", v, seats, free), 400);
@@ -874,8 +968,8 @@ async function handleJoin(req, env, url) {
   const taken = await env.DB.prepare("SELECT id FROM members WHERE username = ?").bind(v.username).first();
   if (taken) return html(joinAccountPage("That username is taken. Pick another.", v, seats, free), 400);
   if (password.length < 8 || password.length > 200) return html(joinAccountPage("Use a password of at least 8 characters.", v, seats, free), 400);
-  const r = await env.DB.prepare("INSERT INTO members (email, name, username, pass, path, goal, wake, start, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(v.email, v.name, v.username, await hashPassword(password), v.path, v.goal, v.wake, v.start, Date.now()).run();
+  const r = await env.DB.prepare("INSERT INTO members (email, name, username, pass, path, goal, wake, start, created, referred_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(v.email, v.name, v.username, await hashPassword(password), v.path, v.goal, v.wake, v.start, Date.now(), referrer && referrer.username !== v.username ? referrer.id : null).run();
   const m = { id: r.meta.last_row_id, email: v.email, name: v.name, verified: 0 };
   const setCookie = await startSession(env, m.id);
   if (!canMail) {
@@ -1093,6 +1187,27 @@ async function handleApi(req, env, url, m) {
     const team = /^team:(\d+)$/.exec(room.id);
     if (team && !(after > 0)) {
       out.members = (await DB.prepare("SELECT mm.id FROM team_members tm JOIN members mm ON mm.id = tm.member WHERE tm.team = ? AND mm.status = 'active' ORDER BY mm.id LIMIT 500").bind(Number(team[1])).all()).results.map((r) => r.id);
+    }
+    return json(out);
+  }
+  if (path === "/api/affiliate" && !post) {
+    await syncReferrals(env, m.id);
+    const [joined, paying, earned, paid] = await Promise.all([
+      DB.prepare("SELECT COUNT(*) AS c FROM members WHERE referred_by = ? AND verified = 1").bind(m.id).first(),
+      DB.prepare(`SELECT COUNT(*) AS c FROM members WHERE referred_by = ? AND sub_status IN (${SUB_OK.map(() => "?").join(",")})`).bind(m.id, ...SUB_OK).first(),
+      DB.prepare("SELECT COALESCE(SUM(commission), 0) AS c FROM referral_payments WHERE referrer = ?").bind(m.id).first(),
+      DB.prepare("SELECT COALESCE(SUM(cents), 0) AS c FROM payouts WHERE referrer = ?").bind(m.id).first(),
+    ]);
+    const out = { link: `${url.origin}/r/${m.username || ""}`, username: m.username || "", percent: affiliatePercent(env), price: PRICE_CENTS, free: freeNow(env), until: freeUntilText(env),
+      joined: joined.c, paying: paying.c, earned: earned.c, paid: paid.c, owed: Math.max(0, earned.c - paid.c) };
+    if (m.admin) {
+      await syncReferrals(env, null);
+      out.all = (await DB.prepare(`SELECT mm.id, mm.name, mm.username, mm.email,
+          (SELECT COUNT(*) FROM members x WHERE x.referred_by = mm.id AND x.verified = 1) AS joined,
+          (SELECT COALESCE(SUM(commission), 0) FROM referral_payments p WHERE p.referrer = mm.id) AS earned,
+          (SELECT COALESCE(SUM(cents), 0) FROM payouts o WHERE o.referrer = mm.id) AS paid
+        FROM members mm WHERE EXISTS(SELECT 1 FROM members x WHERE x.referred_by = mm.id) ORDER BY earned DESC, joined DESC LIMIT 500`).all())
+        .results.map((r) => ({ ...r, owed: Math.max(0, r.earned - r.paid) }));
     }
     return json(out);
   }
@@ -1329,6 +1444,15 @@ async function handleApi(req, env, url, m) {
     const target = Number(b.member);
     const t = Number.isInteger(target) ? await DB.prepare("SELECT * FROM members WHERE id = ?").bind(target).first() : null;
     if (!t) return json({ error: "That member does not exist." }, 404);
+    if (path === "/api/admin/payout") {
+      // The owner pays by bank transfer outside the platform, then records it here. Only what is owed can be recorded.
+      const e = await DB.prepare("SELECT COALESCE(SUM(commission), 0) AS c FROM referral_payments WHERE referrer = ?").bind(t.id).first();
+      const pd = await DB.prepare("SELECT COALESCE(SUM(cents), 0) AS c FROM payouts WHERE referrer = ?").bind(t.id).first();
+      const owed = Math.max(0, e.c - pd.c);
+      if (owed < 1) return json({ error: "Nothing is owed to this member." }, 409);
+      await DB.prepare("INSERT INTO payouts (referrer, cents, ts) VALUES (?, ?, ?)").bind(t.id, owed, Date.now()).run();
+      return json({ ok: true, cents: owed });
+    }
     if (path === "/api/admin/level") {
       const level = Number(b.level);
       if (![0, 1, 2].includes(level)) return json({ error: "Pick a level." }, 400);
@@ -1373,15 +1497,20 @@ async function route(req, env) {
     return handleApi(req, env, url, m);
   }
 
-  if (path === "/") return html(landingPage(m));
-  if (path === "/what") return html(whatPage(m, freeNow(env), freeUntilText(env)));
+  const refOf = async () => { const r = await findReferrer(env, url.searchParams.get("ref")); return r ? r.username : ""; };
+  if (path === "/") return html(landingPage(m, await refOf()));
+  const refPath = /^\/r\/([A-Za-z0-9_]{3,20})\/?$/.exec(path);
+  if (refPath) { const r = await findReferrer(env, refPath[1]); return redirect(r ? `/?ref=${r.username}` : "/"); }
+  if (path === "/what") return html(whatPage(m, freeNow(env), freeUntilText(env), await refOf()));
   if (path === "/how") return redirect("/what");
-  if (path === "/terms") return html(termsPage(m, freeNow(env), freeUntilText(env)));
+  if (path === "/terms") return html(termsPage(m, freeNow(env), freeUntilText(env), env));
   if (path === "/privacy") return html(privacyPage(m));
 
   if (path === "/join") {
     if (m) return redirect("/app");
-    return post ? handleJoin(req, env, url) : html(joinEmailPage("", {}, freeUntilText(env), freeNow(env)));
+    if (post) return handleJoin(req, env, url);
+    const r = await findReferrer(env, url.searchParams.get("ref"));
+    return html(joinEmailPage("", r ? { ref: r.username, refName: r.name } : {}, freeUntilText(env), freeNow(env)));
   }
   if (path === "/login") {
     if (m) return redirect("/app");
