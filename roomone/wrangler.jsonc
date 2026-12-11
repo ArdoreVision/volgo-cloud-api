@@ -1,0 +1,18 @@
+{
+  // Room One on your own Cloudflare account, next to Volgo.
+  // The database id is filled in at every deploy by GitHub Actions.
+  "name": "roomone",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-09-15",
+  "observability": { "enabled": true },
+  "assets": { "directory": "./public" },
+  "workers_dev": true,
+  "vars": {
+    "ADMIN_EMAILS": "d.hanssens02@gmail.com,damienhanssens@outlook.com,hanssenscornerstone@outlook.com",
+    "MAIL_FROM": "Room One <hallo@thevolgo.app>",
+    "MAIL_REPLY_TO": "hanssenscornerstone@outlook.com"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "roomone-db", "database_id": "__D1_ID__", "migrations_dir": "migrations" }
+  ]
+}

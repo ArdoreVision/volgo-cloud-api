@@ -1,0 +1,306 @@
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, props) {
+    var e = document.createElement(tag), k, i, c;
+    if (props) for (k in props) {
+      if (k === "text") e.textContent = props[k];
+      else if (k === "class") e.className = props[k];
+      else if (k.slice(0, 2) === "on") e.addEventListener(k.slice(2), props[k]);
+      else e.setAttribute(k, props[k]);
+    }
+    for (i = 2; i < arguments.length; i++) {
+      c = arguments[i];
+      if (c == null) continue;
+      e.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    }
+    return e;
+  }
+
+  var LEVEL = ["Big30", "Room One", "Restricted"];
+  var ROOMS = {
+    path: { id: "path", kind: "Room", title: "The path", sub: "Big30. Say what you did. Meet the others." },
+    wins: { id: "wins", kind: "Room", title: "Wins", sub: "Numbers only." },
+    roomone: { id: "roomone", kind: "Room", title: "Room One", sub: "For those who passed.", min: 1 },
+    restricted: { id: "restricted", kind: "Room", title: "Restricted", sub: "By invite only.", min: 2 }
+  };
+  var S = null;
+  var chat = { room: null, last: 0, timer: null, msgs: [], polls: 0, busy: false };
+  var formDay = null;
+
+  function setStatus(text) {
+    var s = $("status");
+    s.textContent = text || "";
+    s.hidden = !text;
+  }
+  function api(path, body) {
+    return fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: "same-origin"
+    }).then(function (r) {
+      if (r.status === 401) { location.href = "/login"; throw new Error("Signed out."); }
+      if (r.status === 402) { location.href = "/app"; throw new Error("Membership needed."); }
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error((j && j.error) || "Something went wrong. Try again.");
+        return j;
+      });
+    });
+  }
+  function fail(e) { setStatus(e && e.message ? e.message : "Something went wrong. Try again."); }
+  function no(id) { return "No. " + ("00" + id).slice(-3); }
+  function rank() { return S && S.me.admin ? 2 : (S ? S.me.level : 0); }
+
+  /* ---------- views ---------- */
+  var VIEWS = ["program", "board", "code", "chat", "teams", "direct", "members"];
+  function show(view, navKey) {
+    VIEWS.forEach(function (v) { var s = $("v-" + v); if (s) s.hidden = v !== view; });
+    var btns = document.querySelectorAll(".nav button");
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i], key = b.getAttribute("data-view") || "room:" + b.getAttribute("data-room");
+      if (key === navKey) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    }
+    if (view !== "chat") { closeChat(); location.hash = view; }
+    setStatus("");
+  }
+  document.querySelector(".side").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button");
+    if (!b) return;
+    if (b.hasAttribute("data-view")) show(b.getAttribute("data-view"), b.getAttribute("data-view"));
+    else if (b.hasAttribute("data-room")) openRoom(ROOMS[b.getAttribute("data-room")], "room:" + b.getAttribute("data-room"));
+  });
+
+  /* ---------- program ---------- */
+  function renderProgram() {
+    var me = S.me, days = me.days || {}, grid = $("days"), i, cls, logged = 0, missed = 0;
+    grid.textContent = "";
+    for (i = 1; i <= 30; i++) {
+      cls = "";
+      if (days[i]) { cls = "done"; logged++; }
+      else if (me.path && i < me.day) { cls = "missed"; missed++; }
+      if (me.path && i === me.day) cls += " today";
+      grid.appendChild(el("span", { class: cls.trim(), text: String(i) }));
+    }
+    $("t-day").textContent = String(Math.max(0, Math.min(30, me.day || 0)));
+    $("t-logged").textContent = String(logged);
+    $("t-missed").textContent = String(missed);
+    $("run-path").textContent = me.path || "No path set yet.";
+    var steps = document.querySelectorAll("#ladder div"), lv = rank();
+    for (i = 0; i < steps.length; i++) steps[i].className = Number(steps[i].getAttribute("data-step")) === lv ? "here" : "";
+
+    $("join-form").hidden = !!me.path;
+    $("log-form").hidden = !me.path;
+    if (!me.path) {
+      if (!$("join-start").value) $("join-start").value = S.today;
+      $("join-start").min = S.today;
+      return;
+    }
+    var d = me.day, open = d >= 1 && d <= 30;
+    $("log-title").textContent = open ? "Log day " + d : (d < 1 ? "Not started yet" : "Thirty days done");
+    $("log-go").disabled = !open;
+    $("log-did").disabled = $("log-num").disabled = !open;
+    if (d < 1) $("log-note").textContent = "Your run starts on " + me.start + ".";
+    else if (d > 30) $("log-note").textContent = "The review is next.";
+    else if (days[d]) $("log-note").textContent = "Saved. You can change today until midnight.";
+    else $("log-note").textContent = "Only today can be logged. A missed day stays missed.";
+    if (open && formDay !== d) {
+      formDay = d;
+      $("log-did").value = days[d] ? days[d].did || "" : "";
+      $("log-num").value = days[d] && days[d].num != null ? days[d].num : "";
+    }
+  }
+  $("join-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var path = $("join-path").value.trim(), start = $("join-start").value;
+    if (!path || !start) return;
+    $("join-go").disabled = true;
+    api("/api/path", { path: path, start: start }).then(load, fail).then(function () { $("join-go").disabled = false; });
+  });
+  $("log-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var did = $("log-did").value.trim(), raw = $("log-num").value;
+    if (!did) return;
+    $("log-go").disabled = true;
+    api("/api/log", { did: did, num: raw === "" ? null : Number(raw) }).then(load, fail).then(function () { $("log-go").disabled = false; });
+  });
+
+  /* ---------- board ---------- */
+  function renderBoard() {
+    var body = $("board-rows");
+    body.textContent = "";
+    S.board.forEach(function (r) {
+      body.appendChild(el("tr", null,
+        el("td", { class: "n", text: no(r.id) }),
+        el("td", { text: r.name }),
+        el("td", { text: r.path || "" }),
+        el("td", { class: "n", text: Math.max(0, Math.min(30, r.day)) + "/30" }),
+        el("td", { class: "n", text: String(r.logged) }),
+        el("td", { class: "n", text: String(r.missed) }),
+        el("td", { class: "n", text: r.today != null ? String(r.today) : "–" }),
+        el("td", { text: LEVEL[r.level] })));
+    });
+    $("board-empty").hidden = S.board.length > 0;
+  }
+
+  /* ---------- chat ---------- */
+  function closeChat() {
+    if (chat.timer) { clearInterval(chat.timer); chat.timer = null; }
+    chat.room = null; chat.msgs = []; chat.last = 0; chat.polls = 0;
+  }
+  function openRoom(room, navKey) {
+    show("chat", navKey || "");
+    closeChat();
+    chat.room = room;
+    $("chat-kind").textContent = room.kind;
+    $("chat-title").textContent = room.title;
+    $("chat-sub").textContent = room.sub || "";
+    $("msgs").textContent = "";
+    $("lockbox").hidden = true; $("msgs").hidden = false; $("compose").hidden = false;
+    poll(true);
+    chat.timer = setInterval(function () { poll(false); }, 3000);
+  }
+  function poll(full) {
+    var room = chat.room;
+    if (!room || chat.busy) return;
+    chat.polls++;
+    if (chat.polls % 10 === 0) full = true;
+    chat.busy = true;
+    api("/api/room?id=" + encodeURIComponent(room.id) + (full ? "" : "&after=" + chat.last)).then(function (j) {
+      chat.busy = false;
+      if (chat.room !== room) return;
+      if (j.locked) {
+        clearInterval(chat.timer); chat.timer = null;
+        $("lockbox").hidden = false; $("msgs").hidden = true; $("compose").hidden = true;
+        $("lock-sub").textContent = j.why === "pay" ? "You passed. Start your membership to enter." : (room.id === "restricted" ? "By invite only." : "Pass Big30 to enter.");
+        $("lock-pay").hidden = j.why !== "pay";
+        return;
+      }
+      if (full) chat.msgs = j.messages; else chat.msgs = chat.msgs.concat(j.messages);
+      if (chat.msgs.length) chat.last = chat.msgs[chat.msgs.length - 1].id;
+      if (full || j.messages.length) renderMsgs();
+    }, function () { chat.busy = false; });
+  }
+  function renderMsgs() {
+    var box = $("msgs"), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.textContent = "";
+    if (!chat.msgs.length) box.appendChild(el("p", { class: "empty", text: "No word yet. Say the first one." }));
+    chat.msgs.forEach(function (m) {
+      var head = el("header", null,
+        el("b", { text: m.name }),
+        el("time", { text: new Date(m.ts).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) }));
+      if (m.member === S.me.id || S.me.admin) head.appendChild(el("button", { type: "button", text: "Remove", onclick: function () {
+        api("/api/message/delete", { id: m.id }).then(function () { poll(true); }, fail);
+      } }));
+      box.appendChild(el("div", { class: "msg" }, head, el("p", { text: m.text })));
+    });
+    if (stick) box.scrollTop = box.scrollHeight;
+  }
+  function send() {
+    var t = $("compose-text"), text = t.value.trim();
+    if (!text || !chat.room) return;
+    $("compose-go").disabled = true;
+    api("/api/room", { id: chat.room.id, text: text }).then(function () {
+      t.value = ""; setStatus(""); poll(false);
+    }, fail).then(function () { $("compose-go").disabled = false; });
+  }
+  $("compose").addEventListener("submit", function (ev) { ev.preventDefault(); send(); });
+  $("compose-text").addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); send(); }
+  });
+
+  /* ---------- teams ---------- */
+  function renderTeams() {
+    var box = $("team-rows");
+    box.textContent = "";
+    S.teams.forEach(function (t) {
+      var acts = el("div", { class: "acts" }), count = t.n + (t.n === 1 ? " member" : " members");
+      if (t.mine) acts.appendChild(el("button", { class: "btn", type: "button", text: "Open room", onclick: function () {
+        openRoom({ id: "team:" + t.id, kind: "Team", title: t.name, sub: count }, "teams");
+      } }));
+      acts.appendChild(el("button", { class: "btn ghost", type: "button", text: t.mine ? "Leave" : "Join", onclick: function () {
+        api(t.mine ? "/api/team/leave" : "/api/team/join", { id: t.id }).then(load, fail);
+      } }));
+      box.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: t.name }), el("span", { text: count })), acts));
+    });
+    $("team-empty").hidden = S.teams.length > 0;
+  }
+  $("team-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var name = $("team-name").value.trim();
+    if (!name) return;
+    api("/api/team", { name: name }).then(function () { $("team-name").value = ""; return load(); }, fail);
+  });
+
+  /* ---------- direct ---------- */
+  function renderDirect() {
+    var box = $("direct-rows");
+    box.textContent = "";
+    S.people.forEach(function (p) {
+      box.appendChild(el("div", { class: "row" },
+        el("div", null, el("b", { text: p.name }), el("span", { text: no(p.id) + " · " + LEVEL[p.level] + (p.path ? " · " + p.path : "") })),
+        el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Message", onclick: function () {
+          openRoom({ id: "dm:" + p.id, kind: "Direct", title: p.name, sub: "Only the two of you can read this." }, "direct");
+        } }))));
+    });
+    $("direct-empty").hidden = S.people.length > 0;
+  }
+
+  /* ---------- members (owner) ---------- */
+  function renderMembers() {
+    var body = $("member-rows");
+    if (!S.members || !body || body.contains(document.activeElement)) return;
+    body.textContent = "";
+    S.members.forEach(function (m) {
+      var sel = el("select", { "aria-label": "Level for " + m.name });
+      LEVEL.forEach(function (name, i) {
+        var o = el("option", { value: String(i), text: name });
+        if (i === m.level) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.addEventListener("change", function () {
+        api("/api/admin/level", { member: m.id, level: Number(sel.value) }).then(load, fail);
+      });
+      var state = m.status === "closed" ? "Closed" : (!m.verified ? "Email not confirmed" : (m.free ? "Free seat" : (m.sub ? "Paying" : "Not paid")));
+      body.appendChild(el("tr", null,
+        el("td", { class: "n", text: no(m.id) }),
+        el("td", { text: m.name }),
+        el("td", { text: m.email }),
+        el("td", { text: state }),
+        el("td", null, sel),
+        el("td", null, el("button", { type: "button", text: "Reset link", onclick: function () {
+          api("/api/admin/reset", { member: m.id }).then(function (j) {
+            $("reset-box").hidden = false;
+            $("reset-box").textContent = "Send this link to " + m.name + ". It works once, for 24 hours: " + j.link;
+          }, fail);
+        } })),
+        el("td", null, el("button", { type: "button", text: m.status === "closed" ? "Reopen" : "Close", onclick: function () {
+          api("/api/admin/close", { member: m.id, closed: m.status !== "closed" }).then(load, fail);
+        } }))));
+    });
+  }
+
+  /* ---------- shared ---------- */
+  function renderAll() {
+    var me = S.me;
+    renderProgram(); renderBoard(); renderTeams(); renderDirect(); renderMembers();
+    $("me-no").textContent = no(me.id);
+    $("me-name").textContent = me.name;
+    $("me-level").textContent = me.admin ? "Owner" : LEVEL[me.level];
+    $("me-billing").hidden = !me.sub;
+    var locks = document.querySelectorAll("[data-lock]");
+    for (var i = 0; i < locks.length; i++) locks[i].hidden = rank() >= Number(locks[i].getAttribute("data-lock"));
+    var adm = document.querySelectorAll("[data-admin]");
+    for (i = 0; i < adm.length; i++) adm[i].hidden = !me.admin;
+  }
+  function load() {
+    return api("/api/state").then(function (j) { S = j; renderAll(); });
+  }
+
+  load().then(function () {
+    setStatus("");
+    var start = (location.hash || "").slice(1);
+    if (VIEWS.indexOf(start) > -1 && start !== "chat" && (start !== "members" || S.me.admin)) show(start, start);
+  }, fail);
+  setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 20000);
+})();

@@ -4,6 +4,10 @@ name: Volgo online zetten
 on:
   push:
     branches: [main]
+    # Room One staat in dezelfde repository, maar heeft zijn eigen workflow.
+    paths-ignore:
+      - "roomone/**"
+      - ".github/workflows/roomone.yml"
   workflow_dispatch: {}
 
 permissions:

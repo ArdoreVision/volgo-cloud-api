@@ -1,0 +1,907 @@
+// Room One: landing page, accounts, payment and the members' platform, in one Cloudflare Worker with a D1 database.
+
+const TZ = "Europe/Amsterdam";
+const COOKIE = "ro_s";
+const SEATS = 30;
+const PRICE_CENTS = 3000;
+const SESSION_DAYS = 30;
+const COMPANY = "Hanssens Cornerstone Capital";
+const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital · Vlissingen, the Netherlands · KvK 98133438";
+const CONTACT = "hanssenscornerstone@outlook.com";
+const SUB_OK = ["active", "trialing", "past_due"];
+
+/* ---------- small helpers ---------- */
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const unhex = (s) => new Uint8Array(s.match(/.{2}/g).map((h) => parseInt(h, 16)));
+const randomHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
+const sha256 = async (s) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+const no = (id) => "No. " + String(id).padStart(3, "0");
+
+const HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy":
+    "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; frame-ancestors 'none'; base-uri 'none'",
+};
+const html = (body, status = 200, extra = {}) =>
+  new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...HEADERS, ...extra } });
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...HEADERS } });
+const redirect = (to, extra = {}) => new Response(null, { status: 303, headers: { Location: to, "Cache-Control": "no-store", ...extra } });
+
+function today() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+function dayNumber(start, td) {
+  if (!start) return 0;
+  const a = start.split("-").map(Number), b = td.split("-").map(Number);
+  return Math.round((Date.UTC(b[0], b[1] - 1, b[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / 86400000) + 1;
+}
+function cookie(req, name) {
+  const m = (req.headers.get("Cookie") || "").match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
+  return m ? m[1] : null;
+}
+const isAdmin = (env, email) => (env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).includes(String(email).toLowerCase());
+const subOk = (m) => SUB_OK.includes(m.sub_status);
+
+/* ---------- passwords and sessions ---------- */
+async function pbkdf2(pass, salt, iter) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, key, 256));
+}
+async function hashPassword(pass) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return `p1$100000$${hex(salt)}$${hex(await pbkdf2(pass, salt, 100000))}`;
+}
+async function checkPassword(pass, stored) {
+  const p = String(stored).split("$");
+  if (p.length !== 4 || p[0] !== "p1") return false;
+  const got = await pbkdf2(pass, unhex(p[2]), Number(p[1])), want = unhex(p[3]);
+  if (got.length !== want.length) return false;
+  let diff = 0;
+  for (let i = 0; i < got.length; i++) diff |= got[i] ^ want[i];
+  return diff === 0;
+}
+async function startSession(env, memberId) {
+  const token = randomHex(32);
+  await env.DB.prepare("INSERT INTO sessions (token, member, expires) VALUES (?, ?, ?)")
+    .bind(await sha256(token), memberId, Date.now() + SESSION_DAYS * 86400000).run();
+  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`;
+}
+async function currentMember(req, env) {
+  const token = cookie(req, COOKIE);
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  const m = await env.DB.prepare("SELECT m.* FROM sessions s JOIN members m ON m.id = s.member WHERE s.token = ? AND s.expires > ?")
+    .bind(await sha256(token), Date.now()).first();
+  if (!m || m.status === "closed") return null;
+  m.admin = isAdmin(env, m.email) && !!m.verified;
+  if (m.stripe_sub && env.STRIPE_SECRET_KEY && Date.now() - m.sub_checked > 6 * 3600000) await refreshSub(env, m);
+  return m;
+}
+/** What stands between this member and the platform: nothing ("ok"), their email ("verify") or a membership ("pay"). */
+function gate(m) {
+  if (!m.verified) return "verify";
+  if (m.admin || m.free || subOk(m)) return "ok";
+  return "pay";
+}
+async function makeToken(env, memberId, kind, hours) {
+  const token = randomHex(24);
+  await env.DB.prepare("INSERT INTO tokens (token, member, kind, expires) VALUES (?, ?, ?, ?)")
+    .bind(await sha256(token), memberId, kind, Date.now() + hours * 3600000).run();
+  return token;
+}
+async function useToken(env, token, kind) {
+  if (!/^[a-f0-9]{48}$/.test(token || "")) return null;
+  const h = await sha256(token);
+  const row = await env.DB.prepare("SELECT member FROM tokens WHERE token = ? AND kind = ? AND expires > ?").bind(h, kind, Date.now()).first();
+  return row ? { member: row.member, hash: h } : null;
+}
+
+/* ---------- mail and Stripe ---------- */
+async function sendMail(env, to, subject, text) {
+  if (!env.RESEND_API_KEY) return false;
+  try {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: env.MAIL_FROM || "Room One <hallo@thevolgo.app>", to: [to], subject, text, reply_to: env.MAIL_REPLY_TO || CONTACT }),
+    });
+    if (!r.ok) console.error("[mail]", r.status, (await r.text()).slice(0, 300));
+    return r.ok;
+  } catch (e) {
+    console.error("[mail]", e);
+    return false;
+  }
+}
+async function stripe(env, path, params) {
+  const r = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method: params ? "POST" : "GET",
+    headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, ...(params ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
+    body: params || undefined,
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(`Stripe ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
+  return j;
+}
+async function refreshSub(env, m) {
+  try {
+    const s = await stripe(env, `subscriptions/${encodeURIComponent(m.stripe_sub)}`);
+    m.sub_status = s.status;
+    m.sub_checked = Date.now();
+    const status = SUB_OK.includes(s.status) || m.free ? "active" : "pending";
+    await env.DB.prepare("UPDATE members SET sub_status = ?, sub_checked = ?, status = ? WHERE id = ? AND status != 'closed'")
+      .bind(s.status, m.sub_checked, status, m.id).run();
+  } catch (e) {
+    console.error("[sub check]", e);
+  }
+}
+async function portalConfig(env, origin) {
+  const list = await stripe(env, "billing_portal/configurations?active=true&limit=20");
+  const own = (list.data || []).find((c) => c.metadata && c.metadata.app === "roomone");
+  if (own) return own.id;
+  const b = new URLSearchParams();
+  b.set("business_profile[headline]", "Room One: manage your membership");
+  b.set("business_profile[privacy_policy_url]", `${origin}/privacy`);
+  b.set("business_profile[terms_of_service_url]", `${origin}/terms`);
+  b.set("features[invoice_history][enabled]", "true");
+  b.set("features[payment_method_update][enabled]", "true");
+  b.set("features[subscription_cancel][enabled]", "true");
+  b.set("features[subscription_cancel][mode]", "at_period_end");
+  b.set("metadata[app]", "roomone");
+  return (await stripe(env, "billing_portal/configurations", b)).id;
+}
+
+/* ---------- pages ---------- */
+function layout(title, body, opts = {}) {
+  return `<!DOCTYPE html>
+<html lang="en"${opts.app ? ' class="in"' : ""}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="Room One. One path, thirty days, then the door.">
+${opts.noindex ? '<meta name="robots" content="noindex">' : ""}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;1,6..96,400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+${body}
+</body>
+</html>`;
+}
+const topBar = (m) => `<div class="top">
+    <a class="mark" href="/">Room <i>One</i></a>
+    <nav>${m ? '<a class="btn ghost" href="/app">Enter</a>' : '<a href="/login">Log in</a><a class="btn ghost" href="/join">Join</a>'}</nav>
+  </div>`;
+const footer = () => `<footer class="wrap">
+  <div class="foot">
+    <span>${esc(COMPANY_LINE)}</span>
+    <span><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="mailto:${CONTACT}">${CONTACT}</a></span>
+  </div>
+</footer>`;
+
+function landingPage(m, seatsLeft) {
+  const cta = m ? '<a class="btn big" href="/app">Enter</a>' : '<a class="btn big" href="/join">Take your seat</a>';
+  const seatNote = seatsLeft > 0
+    ? `${seatsLeft} of ${SEATS} founding seats left. The first thirty walk Big30 free.`
+    : "€30 a month, from day one.";
+  return layout("Room One", `<header class="wrap">
+  ${topBar(m)}
+  <section class="hero">
+    <div>
+      <h1>Room <i>One</i></h1>
+      <p class="line">Prove your way in.</p>
+      <p>One path. Thirty days. Then the door.</p>
+      ${cta}
+      <span class="note">${esc(seatNote)}</span>
+    </div>
+    <div class="door" aria-hidden="true"><div class="leaf"><b>I</b></div></div>
+  </section>
+</header>
+<main class="wrap">
+  <section class="steps3">
+    <span class="label">The way in</span>
+    <h2>Three steps. Each one higher than the last.</h2>
+    <article class="room">
+      <span class="num">I</span>
+      <div><h3>Big30</h3><p><strong>Pick one path. Walk it for thirty days.</strong> You start alone. You meet others on the way.</p></div>
+      <span class="label">The path</span>
+    </article>
+    <article class="room">
+      <span class="num">II</span>
+      <div><h3>Room One</h3><p><strong>Pass, and the door opens.</strong> Here you build more, and you build it with others.</p></div>
+      <span class="label">The room</span>
+    </article>
+    <article class="room">
+      <span class="num">III</span>
+      <div><h3>Restricted</h3><p><strong>By invite only.</strong> Those above you sit here. And there is higher still.</p></div>
+      <span class="label">The invite</span>
+    </article>
+  </section>
+  <section class="price" id="price">
+    <div>
+      <span class="label">The price</span>
+      <p class="sum">€30<small>A month. Cancel any month.${seatsLeft > 0 ? " The first thirty members walk Big30 free." : ""}</small></p>
+    </div>
+    <div>
+      <ol class="flow">
+        <li>Make your account.</li>
+        <li>Pick one path.</li>
+        <li>Day one starts.</li>
+      </ol>
+      ${cta}
+    </div>
+  </section>
+</main>
+${footer()}`);
+}
+
+function authPage(title, label, inner, m) {
+  return layout(`${title} · Room One`, `<header class="wrap">${topBar(m)}</header>
+<main class="auth">
+  <span class="label">${esc(label)}</span>
+  <h1>${esc(title)}</h1>
+  ${inner}
+</main>
+${footer()}`, { noindex: true });
+}
+const field = (label, name, type, extra = "") =>
+  `<label class="field"><span class="label">${label}</span><input id="f-${name}" name="${name}" type="${type}" required ${extra}></label>`;
+
+function joinPage(error, v = {}, seatsLeft = 0) {
+  return authPage("Take your seat", "Join", `<p class="lead">${seatsLeft > 0 ? `${seatsLeft} of ${SEATS} founding seats left. They walk Big30 free.` : "Membership is €30 a month. You pay after you confirm your email."}</p>
+  ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
+  <form method="post" action="/join">
+    ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" value="${esc(v.name)}"`)}
+    ${field("Email", "email", "email", `maxlength="120" autocomplete="email" value="${esc(v.email)}"`)}
+    ${field("Password", "password", "password", 'minlength="8" maxlength="200" autocomplete="new-password"')}
+    <button class="btn big" type="submit">Make my account</button>
+  </form>
+  <p class="alt">By joining you agree to the <a href="/terms">terms</a> and the <a href="/privacy">privacy note</a>.</p>
+  <p class="alt">Already a member? <a href="/login">Log in</a>.</p>`);
+}
+function loginPage(error, email = "") {
+  return authPage("Welcome back", "Log in", `${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
+  <form method="post" action="/login">
+    ${field("Email", "email", "email", `maxlength="120" autocomplete="email" value="${esc(email)}"`)}
+    ${field("Password", "password", "password", 'maxlength="200" autocomplete="current-password"')}
+    <button class="btn big" type="submit">Enter</button>
+  </form>
+  <p class="alt"><a href="/forgot">Forgot your password?</a></p>
+  <p class="alt">No account yet? <a href="/join">Take your seat</a>.</p>`);
+}
+function forgotPage(done, canMail) {
+  const body = done
+    ? `<p class="lead">If that email has an account, a reset link is on its way. It works once, for one hour.</p>`
+    : `<p class="lead">${canMail ? "Enter your email. We send a link to set a new password." : `Email is not switched on yet. Write to ${CONTACT} and we send you a reset link.`}</p>
+  ${canMail ? `<form method="post" action="/forgot">${field("Email", "email", "email", 'maxlength="120" autocomplete="email"')}<button class="btn big" type="submit">Send the link</button></form>` : ""}`;
+  return authPage("New password", "Reset", `${body}<p class="alt"><a href="/login">Back to log in</a></p>`);
+}
+function resetPage(token, error) {
+  return authPage("Set a new password", "Reset", `${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
+  <form method="post" action="/reset/${esc(token)}">
+    ${field("New password", "password", "password", 'minlength="8" maxlength="200" autocomplete="new-password"')}
+    <button class="btn big" type="submit">Save and enter</button>
+  </form>`);
+}
+function verifyPage(m, note, devLink) {
+  return authPage("Confirm your email", no(m.id), `<p class="lead">We sent a link to ${esc(m.email)}. Open it to confirm your seat.</p>
+  ${note ? `<p class="err" role="status">${esc(note)}</p>` : ""}
+  ${devLink ? `<p class="alt">Test link: <a href="${esc(devLink)}">${esc(devLink)}</a></p>` : ""}
+  <form method="post" action="/verify/send"><button class="btn ghost" type="submit">Send it again</button></form>
+  <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
+}
+function payPage(m, note) {
+  return authPage("One step left", no(m.id), `<p class="lead">The founding seats are taken. Membership is €30 a month. Cancel any month.</p>
+  ${m.level >= 1 ? '<p class="lead">You passed Big30. Room One opens when your membership starts.</p>' : ""}
+  ${note ? `<p class="err" role="alert">${esc(note)}</p>` : ""}
+  <p style="margin-top:28px"><a class="btn big" href="/pay">Start my membership</a></p>
+  <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
+}
+function messagePage(title, text, m) {
+  return authPage(title, "Room One", `<p class="lead">${esc(text)}</p><p style="margin-top:28px"><a class="btn" href="/">Back</a></p>`, m);
+}
+
+function termsPage(m) {
+  return layout("Terms · Room One", `<header class="wrap">${topBar(m)}</header>
+<main class="prose">
+  <span class="label">Terms</span>
+  <h1>The terms</h1>
+  <p>${esc(COMPANY_LINE)}. Questions: <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
+  <h2>What Room One is</h2>
+  <p>Room One is a members' platform. In Big30 you pick one path and log thirty days. Members who pass can be let into Room One, and later be invited to Restricted. Who passes and who is invited is decided by Room One.</p>
+  <h2>No promise of income</h2>
+  <p>Room One gives you a structure and a group. It does not promise that you will earn money, and nothing on the platform is financial, legal or tax advice. What you do with your path is your own choice and your own risk.</p>
+  <h2>Price and payment</h2>
+  <p>Membership costs €30 a month, paid through Stripe. The first thirty members walk Big30 free. Entering Room One or Restricted needs a paid membership.</p>
+  <h2>Cancelling</h2>
+  <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
+  <h2>Conduct</h2>
+  <p>Be honest about your numbers. No threats, hate, harassment, scams or illegal offers. Do not share what other members write outside the platform. We may remove messages and close accounts that break these rules.</p>
+  <h2>Your account</h2>
+  <p>You must be 18 or older. Keep your password to yourself. One account per person.</p>
+</main>
+${footer()}`);
+}
+function privacyPage(m) {
+  return layout("Privacy · Room One", `<header class="wrap">${topBar(m)}</header>
+<main class="prose">
+  <span class="label">Privacy</span>
+  <h1>Your data</h1>
+  <p>${esc(COMPANY_LINE)}. Questions or requests: <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
+  <h2>What we keep</h2>
+  <ul>
+    <li>Your name, email and a scrambled form of your password.</li>
+    <li>Your path, your daily logs and your numbers.</li>
+    <li>The messages you write in rooms, teams and direct messages.</li>
+    <li>Whether you have a membership. Card details stay with Stripe; we never see them.</li>
+  </ul>
+  <h2>Who can see what</h2>
+  <p>Other members see your name, member number, path and numbers on the board, and your messages in the rooms you write in. Direct messages are shown to you and the other person. The owner of Room One can read and remove messages to keep the platform safe.</p>
+  <h2>Who helps us run it</h2>
+  <p>Cloudflare hosts the platform, Stripe handles payment, Resend sends our emails and Google serves the fonts. One cookie keeps you logged in. We use no tracking or advertising cookies.</p>
+  <h2>Your rights</h2>
+  <p>You can ask to see, correct or delete your data at any time by writing to us. When you close your account we delete it on request.</p>
+</main>
+${footer()}`);
+}
+
+function appPage(m) {
+  return layout("Room One", `<div class="app">
+  <aside class="side">
+    <a class="mark" href="/app">Room <i>One</i></a>
+    <nav class="nav" aria-label="Program">
+      <span class="label">Program</span>
+      <button type="button" data-view="program" aria-current="true">My thirty days</button>
+      <button type="button" data-view="board">The board</button>
+      <button type="button" data-view="code">The code</button>
+    </nav>
+    <nav class="nav" aria-label="Rooms">
+      <span class="label">Rooms</span>
+      <button type="button" data-room="path">The path</button>
+      <button type="button" data-room="wins">Wins</button>
+      <button type="button" data-room="roomone">Room One <small data-lock="1">Locked</small></button>
+      <button type="button" data-room="restricted">Restricted <small data-lock="2">Locked</small></button>
+    </nav>
+    <nav class="nav" aria-label="People">
+      <span class="label">People</span>
+      <button type="button" data-view="teams">Teams</button>
+      <button type="button" data-view="direct">Direct</button>
+      <button type="button" data-view="members" data-admin hidden>Members</button>
+    </nav>
+    <div class="me">
+      <span class="no" id="me-no">${esc(no(m.id))}</span>
+      <b id="me-name">${esc(m.name)}</b>
+      <span class="label" id="me-level"></span>
+      <a id="me-billing" href="/billing" hidden>Billing</a>
+      <form method="post" action="/logout"><button type="submit">Log out</button></form>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="status" id="status" role="status">Opening Room One.</div>
+
+    <section class="view" id="v-program">
+      <span class="label">Big30</span>
+      <h1>One path. Thirty days.</h1>
+      <p class="lead">You start alone. Log each day. On day thirty we look at what you did.</p>
+      <div class="ladder" id="ladder">
+        <div data-step="0" class="here"><span class="label">I</span><b>Big30</b><span>The path. Thirty days.</span></div>
+        <div data-step="1"><span class="label">II</span><b>Room One</b><span>Pass, and you build with others.</span></div>
+        <div data-step="2"><span class="label">III</span><b>Restricted</b><span>By invite only.</span></div>
+      </div>
+      <div class="cols">
+        <div>
+          <span class="label">Your run</span>
+          <p class="locked-path" id="run-path">No path set yet.</p>
+          <div class="tally">
+            <div><b id="t-day">0</b><span>Day of 30</span></div>
+            <div><b id="t-logged">0</b><span>Days logged</span></div>
+            <div><b id="t-missed">0</b><span>Days missed</span></div>
+          </div>
+          <div class="days" id="days" aria-label="Thirty days"></div>
+        </div>
+        <form class="card" id="join-form" hidden>
+          <h2>Set your path</h2>
+          <p class="lead" style="margin:0">One path. No switching. Once set, it stays.</p>
+          <label class="field"><span class="label">Your path</span><input id="join-path" maxlength="80" placeholder="What you will do for thirty days" required></label>
+          <label class="field"><span class="label">Day one</span><input id="join-start" type="date" required></label>
+          <button class="btn" id="join-go" type="submit">Begin</button>
+        </form>
+        <form class="card" id="log-form" hidden>
+          <h2 id="log-title">Log today</h2>
+          <label class="field"><span class="label">What you did</span><textarea id="log-did" maxlength="600" required></textarea></label>
+          <label class="field"><span class="label">Your number today</span><input id="log-num" type="number" step="any" inputmode="decimal" placeholder="Orders, sales, euros. One number."></label>
+          <button class="btn" id="log-go" type="submit">Save the day</button>
+          <span class="lead" id="log-note" style="margin:0;font-size:14px"></span>
+        </form>
+      </div>
+    </section>
+
+    <section class="view" id="v-board" hidden>
+      <span class="label">The board</span>
+      <h1>Numbers, not words.</h1>
+      <p class="lead">Every runner, every day. Missed days show too.</p>
+      <div class="scroll-x">
+        <table class="board">
+          <thead><tr><th class="label">No.</th><th class="label">Runner</th><th class="label">Path</th><th class="label">Day</th><th class="label">Logged</th><th class="label">Missed</th><th class="label">Today</th><th class="label">Level</th></tr></thead>
+          <tbody id="board-rows"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="board-empty">No runners yet. The first one sets the pace.</p>
+    </section>
+
+    <section class="view" id="v-code" hidden>
+      <span class="label">The code</span>
+      <h1>Six rules. No more.</h1>
+      <ol class="code">
+        <li><b>I</b><div><strong>Move today.</strong><span>Not on Monday. Not when the plan is done.</span></div></li>
+        <li><b>II</b><div><strong>Show up each day.</strong><span>Log it, good day or bad.</span></div></li>
+        <li><b>III</b><div><strong>One path. No switching.</strong><span>Thirty days on the same road.</span></div></li>
+        <li><b>IV</b><div><strong>Numbers, not words.</strong><span>Show the count. Keep the story short.</span></div></li>
+        <li><b>V</b><div><strong>No blame. No excuse.</strong><span>A bad day is yours.</span></div></li>
+        <li><b>VI</b><div><strong>Hold the standard.</strong><span>In how you speak, post and deliver.</span></div></li>
+      </ol>
+    </section>
+
+    <section class="view" id="v-chat" hidden>
+      <div class="chat-head">
+        <span class="label" id="chat-kind">Room</span>
+        <h1 id="chat-title">The path</h1>
+        <p class="lead" id="chat-sub" style="margin-top:6px"></p>
+      </div>
+      <div class="msgs" id="msgs" aria-live="polite"></div>
+      <div class="lockbox" id="lockbox" hidden><b>Locked.</b><span id="lock-sub"></span><a class="btn" id="lock-pay" href="/pay" hidden>Start my membership</a></div>
+      <form class="compose" id="compose">
+        <textarea id="compose-text" maxlength="2000" aria-label="Message" placeholder="Write. Enter sends."></textarea>
+        <button class="btn" id="compose-go" type="submit">Send</button>
+      </form>
+    </section>
+
+    <section class="view" id="v-teams" hidden>
+      <span class="label">Teams</span>
+      <h1>Build it with others.</h1>
+      <p class="lead">A team is a small group on one job. Each team has its own room, open to its members only.</p>
+      <form class="inline" id="team-form">
+        <input id="team-name" maxlength="40" aria-label="Team name" placeholder="Name the team" required>
+        <button class="btn" type="submit">Start a team</button>
+      </form>
+      <div class="rows" id="team-rows"></div>
+      <p class="empty" id="team-empty">No teams yet.</p>
+    </section>
+
+    <section class="view" id="v-direct" hidden>
+      <span class="label">Direct</span>
+      <h1>One to one.</h1>
+      <p class="lead">Pick a member and talk. Only the two of you can read it.</p>
+      <div class="rows" id="direct-rows"></div>
+      <p class="empty" id="direct-empty">No other members yet.</p>
+    </section>
+
+    <section class="view" id="v-members" hidden>
+      <span class="label">Owner</span>
+      <h1>The members.</h1>
+      <p class="lead">Set who passes. Level II opens Room One, level III opens Restricted.</p>
+      <p class="linkbox" id="reset-box" hidden></p>
+      <div class="scroll-x">
+        <table class="board">
+          <thead><tr><th class="label">No.</th><th class="label">Name</th><th class="label">Email</th><th class="label">State</th><th class="label">Level</th><th class="label">Password</th><th class="label">Account</th></tr></thead>
+          <tbody id="member-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+<script src="/static/app.js" defer></script>`, { app: true, noindex: true });
+}
+
+/* ---------- account actions ---------- */
+async function seatsLeft(env) {
+  const r = await env.DB.prepare("SELECT COUNT(*) AS c FROM members WHERE free = 1 AND status != 'closed'").first();
+  return Math.max(0, SEATS - (r ? r.c : 0));
+}
+/** Marks the email as confirmed and hands out a founding seat while there are any. */
+async function confirmMember(env, m) {
+  if (m.verified) return;
+  const admin = isAdmin(env, m.email);
+  const free = !admin && (await seatsLeft(env)) > 0 ? 1 : 0;
+  const status = admin || free || subOk(m) ? "active" : "pending";
+  await env.DB.prepare("UPDATE members SET verified = 1, free = ?, status = ? WHERE id = ?").bind(free, status, m.id).run();
+}
+async function sendVerify(env, m, origin) {
+  const token = await makeToken(env, m.id, "verify", 48);
+  const link = `${origin}/verify/${token}`;
+  const sent = await sendMail(env, m.email, "Confirm your seat at Room One",
+    `${m.name},\n\nOpen this link to confirm your email and take your seat:\n${link}\n\nThe link works once, for 48 hours. If you did not ask for this, ignore this email.\n\nRoom One`);
+  return { link, sent };
+}
+
+async function handleJoin(req, env, url) {
+  const f = await req.formData();
+  const name = String(f.get("name") || "").trim().replace(/\s+/g, " ");
+  const email = String(f.get("email") || "").trim().toLowerCase();
+  const password = String(f.get("password") || "");
+  const seats = await seatsLeft(env);
+  const back = (msg) => html(joinPage(msg, { name, email }, seats), 400);
+  if (name.length < 2 || name.length > 40) return back("Give a name of 2 to 40 letters.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 120) return back("That email does not look right.");
+  if (password.length < 8 || password.length > 200) return back("Use a password of at least 8 characters.");
+  const canMail = !!env.RESEND_API_KEY || env.DEV === "1";
+  if (isAdmin(env, email) && !canMail) return back("The owner account needs email to be switched on first.");
+  const exists = await env.DB.prepare("SELECT id FROM members WHERE email = ?").bind(email).first();
+  if (exists) return back("This email already has an account. Log in instead.");
+  const r = await env.DB.prepare("INSERT INTO members (email, name, pass, created) VALUES (?, ?, ?, ?)")
+    .bind(email, name, await hashPassword(password), Date.now()).run();
+  const m = { id: r.meta.last_row_id, email, name, verified: 0 };
+  const setCookie = await startSession(env, m.id);
+  if (!canMail) {
+    // No mail provider: nothing to confirm with, so the account counts as confirmed.
+    await confirmMember(env, m);
+    return redirect("/app", { "Set-Cookie": setCookie });
+  }
+  const v = await sendVerify(env, m, url.origin);
+  return redirect(env.DEV === "1" ? `/app?dev=${encodeURIComponent(v.link)}` : "/app", { "Set-Cookie": setCookie });
+}
+
+async function handleLogin(req, env) {
+  const f = await req.formData();
+  const email = String(f.get("email") || "").trim().toLowerCase();
+  const password = String(f.get("password") || "");
+  const since = Date.now() - 15 * 60000;
+  const tries = await env.DB.prepare("SELECT COUNT(*) AS c FROM attempts WHERE email = ? AND ts > ?").bind(email, since).first();
+  if (tries && tries.c >= 8) return html(loginPage("Too many tries. Wait fifteen minutes.", email), 429);
+  const m = await env.DB.prepare("SELECT id, pass, status FROM members WHERE email = ?").bind(email).first();
+  const ok = m ? await checkPassword(password, m.pass) : (await hashPassword(password), false);
+  if (!ok || m.status === "closed") {
+    await env.DB.prepare("INSERT INTO attempts (email, ts) VALUES (?, ?)").bind(email.slice(0, 120), Date.now()).run();
+    return html(loginPage(ok ? "This account is closed." : "Email or password is wrong.", email), 401);
+  }
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM attempts WHERE email = ? OR ts < ?").bind(email, since),
+    env.DB.prepare("DELETE FROM sessions WHERE expires < ?").bind(Date.now()),
+  ]);
+  return redirect("/app", { "Set-Cookie": await startSession(env, m.id) });
+}
+
+async function handlePay(env, m, url) {
+  if (gate(m) === "verify") return redirect("/app");
+  if (subOk(m)) return redirect("/app");
+  if (!env.STRIPE_SECRET_KEY) return html(messagePage("Payment is not open yet", `Payment is not switched on yet. Write to ${CONTACT}.`, m), 503);
+  const p = new URLSearchParams({
+    mode: "subscription",
+    "line_items[0][quantity]": "1",
+    "line_items[0][price_data][currency]": "eur",
+    "line_items[0][price_data][unit_amount]": String(PRICE_CENTS),
+    "line_items[0][price_data][recurring][interval]": "month",
+    "line_items[0][price_data][product_data][name]": "Room One membership",
+    client_reference_id: String(m.id),
+    success_url: `${url.origin}/pay/done?s={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${url.origin}/app`,
+    "metadata[app]": "roomone",
+    "subscription_data[metadata][app]": "roomone",
+    "subscription_data[metadata][member]": String(m.id),
+  });
+  if (m.stripe_customer) p.set("customer", m.stripe_customer); else p.set("customer_email", m.email);
+  try {
+    const s = await stripe(env, "checkout/sessions", p);
+    return redirect(s.url);
+  } catch (e) {
+    console.error("[checkout]", e);
+    return html(payPage(m, "The payment page could not open. Try again in a minute."), 502);
+  }
+}
+async function handlePaid(env, m, url) {
+  const id = url.searchParams.get("s") || "";
+  if (!/^cs_[\w]+$/.test(id) || !env.STRIPE_SECRET_KEY) return redirect("/app");
+  try {
+    const s = await stripe(env, `checkout/sessions/${id}`);
+    if (s.status === "complete" && s.mode === "subscription" && s.client_reference_id === String(m.id) && s.subscription) {
+      await env.DB.prepare("UPDATE members SET stripe_customer = ?, stripe_sub = ?, sub_status = 'active', sub_checked = ?, status = 'active' WHERE id = ?")
+        .bind(String(s.customer || ""), String(s.subscription), Date.now(), m.id).run();
+    }
+  } catch (e) {
+    console.error("[paid]", e);
+  }
+  return redirect("/app");
+}
+async function handleBilling(env, m, url) {
+  if (!env.STRIPE_SECRET_KEY || !m.stripe_customer) return redirect("/app");
+  try {
+    const b = new URLSearchParams({ customer: m.stripe_customer, return_url: `${url.origin}/app`, locale: "en" });
+    b.set("configuration", await portalConfig(env, url.origin));
+    const s = await stripe(env, "billing_portal/sessions", b);
+    return redirect(s.url);
+  } catch (e) {
+    console.error("[billing]", e);
+    return html(messagePage("Billing is not open right now", `Try again in a minute, or write to ${CONTACT} to change or cancel.`, m), 502);
+  }
+}
+
+/* ---------- the platform API ---------- */
+async function readJson(req) {
+  const text = await req.text();
+  if (text.length > 20000) throw new Error("too large");
+  const j = JSON.parse(text || "{}");
+  return j && typeof j === "object" ? j : {};
+}
+async function roomFor(env, m, raw) {
+  raw = String(raw || "");
+  if (raw === "path" || raw === "wins") return { id: raw, ok: true };
+  if (raw === "roomone") return { id: raw, ok: m.admin || (m.level >= 1 && subOk(m)), why: m.level >= 1 ? "pay" : "level" };
+  if (raw === "restricted") return { id: raw, ok: m.admin || (m.level >= 2 && subOk(m)), why: m.level >= 2 ? "pay" : "level" };
+  let x = /^team:(\d{1,9})$/.exec(raw);
+  if (x) {
+    const r = await env.DB.prepare("SELECT 1 AS y FROM team_members WHERE team = ? AND member = ?").bind(Number(x[1]), m.id).first();
+    return { id: raw, ok: !!r, why: "level" };
+  }
+  x = /^dm:(\d{1,9})$/.exec(raw);
+  if (x) {
+    const other = Number(x[1]);
+    if (other === m.id) return null;
+    const r = await env.DB.prepare("SELECT 1 AS y FROM members WHERE id = ? AND status = 'active'").bind(other).first();
+    if (!r) return null;
+    return { id: `dm:${Math.min(other, m.id)}:${Math.max(other, m.id)}`, ok: true };
+  }
+  return null;
+}
+
+async function apiState(env, m) {
+  const DB = env.DB, td = today();
+  const [runners, logs, mine, teams, people] = await Promise.all([
+    DB.prepare("SELECT id, name, level, path, start FROM members WHERE status = 'active' AND path IS NOT NULL ORDER BY id LIMIT 500").all(),
+    DB.prepare("SELECT l.member, l.day, l.num FROM logs l JOIN members mm ON mm.id = l.member WHERE mm.status = 'active'").all(),
+    DB.prepare("SELECT day, did, num FROM logs WHERE member = ?").bind(m.id).all(),
+    DB.prepare("SELECT t.id, t.name, (SELECT COUNT(*) FROM team_members x WHERE x.team = t.id) AS n, EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?) AS mine FROM teams t ORDER BY t.id DESC LIMIT 200").bind(m.id).all(),
+    DB.prepare("SELECT id, name, level, path FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
+  ]);
+  const byMember = new Map();
+  for (const l of logs.results) {
+    if (!byMember.has(l.member)) byMember.set(l.member, new Map());
+    byMember.get(l.member).set(l.day, l.num);
+  }
+  const board = runners.results.map((r) => {
+    const d = dayNumber(r.start, td), days = byMember.get(r.id) || new Map();
+    let missed = 0;
+    for (let i = 1; i <= Math.min(30, d - 1); i++) if (!days.has(i)) missed++;
+    return { id: r.id, name: r.name, level: r.level, path: r.path, day: d, logged: days.size, missed, today: days.has(d) ? days.get(d) : null };
+  }).sort((a, b) => b.logged - a.logged || a.missed - b.missed || a.id - b.id);
+  const days = {};
+  for (const l of mine.results) days[l.day] = { did: l.did, num: l.num };
+  const out = {
+    today: td,
+    me: { id: m.id, name: m.name, level: m.level, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, start: m.start, day: dayNumber(m.start, td), days },
+    board,
+    people: people.results,
+    teams: teams.results.map((t) => ({ id: t.id, name: t.name, n: t.n, mine: !!t.mine })),
+  };
+  if (m.admin) {
+    const all = await DB.prepare("SELECT id, name, email, level, status, free, verified, sub_status FROM members ORDER BY id LIMIT 1000").all();
+    out.members = all.results.map((x) => ({ id: x.id, name: x.name, email: x.email, level: x.level, status: x.status, free: !!x.free, verified: !!x.verified, sub: SUB_OK.includes(x.sub_status) }));
+  }
+  return json(out);
+}
+
+async function handleApi(req, env, url, m) {
+  const DB = env.DB, path = url.pathname, post = req.method === "POST";
+  if (path === "/api/state" && !post) return apiState(env, m);
+
+  if (path === "/api/room" && !post) {
+    const room = await roomFor(env, m, url.searchParams.get("id"));
+    if (!room) return json({ error: "That room does not exist." }, 404);
+    if (!room.ok) return json({ locked: true, why: room.why, messages: [] });
+    const after = Number(url.searchParams.get("after") || 0);
+    const q = after > 0
+      ? DB.prepare("SELECT g.id, g.member, g.text, g.ts, mm.name FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
+      : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.ts, mm.name FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
+    return json({ messages: (await q.all()).results });
+  }
+  if (!post) return json({ error: "Not found." }, 404);
+
+  let b;
+  try { b = await readJson(req); } catch { return json({ error: "That did not come through. Try again." }, 400); }
+
+  if (path === "/api/path") {
+    const p = String(b.path || "").trim().replace(/\s+/g, " "), start = String(b.start || "");
+    if (m.path) return json({ error: "Your path is set. One path, no switching." }, 409);
+    if (p.length < 2 || p.length > 80) return json({ error: "Name your path in 2 to 80 letters." }, 400);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start))) return json({ error: "Pick a start date." }, 400);
+    const d = dayNumber(start, today());
+    if (d > 1) return json({ error: "Day one cannot be in the past." }, 400);
+    if (d < -60) return json({ error: "Start within the next two months." }, 400);
+    await DB.prepare("UPDATE members SET path = ?, start = ? WHERE id = ? AND path IS NULL").bind(p, start, m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/log") {
+    const did = String(b.did || "").trim(), d = dayNumber(m.start, today());
+    if (!m.path) return json({ error: "Set your path first." }, 409);
+    if (d < 1 || d > 30) return json({ error: "There is no day to log right now." }, 409);
+    if (did.length < 1 || did.length > 600) return json({ error: "Say what you did, in up to 600 letters." }, 400);
+    const num = b.num === null || b.num === undefined || b.num === "" ? null : Number(b.num);
+    if (num !== null && !Number.isFinite(num)) return json({ error: "Your number must be a number." }, 400);
+    await DB.prepare("INSERT INTO logs (member, day, did, num, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT(member, day) DO UPDATE SET did = excluded.did, num = excluded.num, ts = excluded.ts")
+      .bind(m.id, d, did, num, Date.now()).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/room") {
+    const room = await roomFor(env, m, b.id), text = String(b.text || "").trim();
+    if (!room) return json({ error: "That room does not exist." }, 404);
+    if (!room.ok) return json({ error: "This room is locked for you." }, 403);
+    if (text.length < 1 || text.length > 2000) return json({ error: "Write 1 to 2000 letters." }, 400);
+    const last = await DB.prepare("SELECT ts FROM messages WHERE member = ? ORDER BY id DESC LIMIT 1").bind(m.id).first();
+    if (last && Date.now() - last.ts < 700) return json({ error: "Slow down a little." }, 429);
+    await DB.prepare("INSERT INTO messages (room, member, text, ts) VALUES (?, ?, ?, ?)").bind(room.id, m.id, text, Date.now()).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/message/delete") {
+    const id = Number(b.id);
+    if (!Number.isInteger(id)) return json({ error: "Not found." }, 404);
+    if (m.admin) await DB.prepare("DELETE FROM messages WHERE id = ?").bind(id).run();
+    else await DB.prepare("DELETE FROM messages WHERE id = ? AND member = ?").bind(id, m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/team") {
+    const name = String(b.name || "").trim().replace(/\s+/g, " ");
+    if (name.length < 2 || name.length > 40) return json({ error: "Name the team in 2 to 40 letters." }, 400);
+    const own = await DB.prepare("SELECT COUNT(*) AS c FROM teams WHERE owner = ?").bind(m.id).first();
+    if (own && own.c >= 5 && !m.admin) return json({ error: "You can start five teams at most." }, 409);
+    const r = await DB.prepare("INSERT INTO teams (name, owner, ts) VALUES (?, ?, ?)").bind(name, m.id, Date.now()).run();
+    await DB.prepare("INSERT INTO team_members (team, member) VALUES (?, ?)").bind(r.meta.last_row_id, m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/team/join" || path === "/api/team/leave") {
+    const id = Number(b.id);
+    const t = Number.isInteger(id) ? await DB.prepare("SELECT id FROM teams WHERE id = ?").bind(id).first() : null;
+    if (!t) return json({ error: "That team does not exist." }, 404);
+    if (path.endsWith("join")) {
+      await DB.prepare("INSERT OR IGNORE INTO team_members (team, member) VALUES (?, ?)").bind(id, m.id).run();
+    } else {
+      await DB.prepare("DELETE FROM team_members WHERE team = ? AND member = ?").bind(id, m.id).run();
+      const left = await DB.prepare("SELECT COUNT(*) AS c FROM team_members WHERE team = ?").bind(id).first();
+      if (!left || left.c === 0) {
+        await DB.batch([
+          DB.prepare("DELETE FROM teams WHERE id = ?").bind(id),
+          DB.prepare("DELETE FROM messages WHERE room = ?").bind(`team:${id}`),
+        ]);
+      }
+    }
+    return json({ ok: true });
+  }
+
+  if (path.startsWith("/api/admin/")) {
+    if (!m.admin) return json({ error: "Owner only." }, 403);
+    const target = Number(b.member);
+    const t = Number.isInteger(target) ? await DB.prepare("SELECT * FROM members WHERE id = ?").bind(target).first() : null;
+    if (!t) return json({ error: "That member does not exist." }, 404);
+    if (path === "/api/admin/level") {
+      const level = Number(b.level);
+      if (![0, 1, 2].includes(level)) return json({ error: "Pick a level." }, 400);
+      await DB.prepare("UPDATE members SET level = ? WHERE id = ?").bind(level, t.id).run();
+      return json({ ok: true });
+    }
+    if (path === "/api/admin/reset") {
+      const token = await makeToken(env, t.id, "reset", 24);
+      return json({ ok: true, link: `${url.origin}/reset/${token}` });
+    }
+    if (path === "/api/admin/close") {
+      if (t.id === m.id) return json({ error: "You cannot close your own account." }, 400);
+      if (b.closed) {
+        await DB.batch([
+          DB.prepare("UPDATE members SET status = 'closed', free = 0 WHERE id = ?").bind(t.id),
+          DB.prepare("DELETE FROM sessions WHERE member = ?").bind(t.id),
+        ]);
+      } else {
+        await DB.prepare("UPDATE members SET status = ? WHERE id = ?").bind(subOk(t) || isAdmin(env, t.email) ? "active" : "pending", t.id).run();
+      }
+      return json({ ok: true });
+    }
+  }
+  return json({ error: "Not found." }, 404);
+}
+
+/* ---------- routing ---------- */
+async function route(req, env) {
+  const url = new URL(req.url), path = url.pathname, method = req.method;
+  if (method !== "GET" && method !== "HEAD" && method !== "POST") return new Response("Method not allowed", { status: 405 });
+  if (method === "POST") {
+    const origin = req.headers.get("Origin");
+    if (origin && origin !== url.origin) return new Response("Forbidden", { status: 403 });
+  }
+  const m = await currentMember(req, env);
+  const post = method === "POST";
+
+  if (path.startsWith("/api/")) {
+    if (!m) return json({ error: "Log in again." }, 401);
+    if (gate(m) !== "ok") return json({ error: "Your membership is not active." }, 402);
+    return handleApi(req, env, url, m);
+  }
+
+  if (path === "/") return html(landingPage(m, await seatsLeft(env)));
+  if (path === "/terms") return html(termsPage(m));
+  if (path === "/privacy") return html(privacyPage(m));
+
+  if (path === "/join") {
+    if (m) return redirect("/app");
+    return post ? handleJoin(req, env, url) : html(joinPage("", {}, await seatsLeft(env)));
+  }
+  if (path === "/login") {
+    if (m) return redirect("/app");
+    return post ? handleLogin(req, env) : html(loginPage(""));
+  }
+  if (path === "/logout" && post) {
+    const token = cookie(req, COOKIE);
+    if (token && /^[a-f0-9]{64}$/.test(token)) await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(await sha256(token)).run();
+    return redirect("/", { "Set-Cookie": `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
+  }
+  if (path === "/forgot") {
+    const canMail = !!env.RESEND_API_KEY;
+    if (!post) return html(forgotPage(false, canMail));
+    const email = String((await req.formData()).get("email") || "").trim().toLowerCase();
+    const who = await env.DB.prepare("SELECT id, name, email FROM members WHERE email = ? AND status != 'closed'").bind(email).first();
+    if (who && canMail) {
+      const token = await makeToken(env, who.id, "reset", 1);
+      await sendMail(env, who.email, "Set a new password for Room One",
+        `${who.name},\n\nOpen this link to set a new password:\n${url.origin}/reset/${token}\n\nThe link works once, for one hour. If you did not ask for this, ignore this email.\n\nRoom One`);
+    }
+    return html(forgotPage(true, canMail));
+  }
+  let x = /^\/reset\/([a-f0-9]{48})$/.exec(path);
+  if (x) {
+    const t = await useToken(env, x[1], "reset");
+    if (!t) return html(messagePage("This link has ended", "Ask for a new reset link.", m), 410);
+    if (!post) return html(resetPage(x[1], ""));
+    const password = String((await req.formData()).get("password") || "");
+    if (password.length < 8 || password.length > 200) return html(resetPage(x[1], "Use a password of at least 8 characters."), 400);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE members SET pass = ? WHERE id = ?").bind(await hashPassword(password), t.member),
+      env.DB.prepare("DELETE FROM tokens WHERE token = ?").bind(t.hash),
+      env.DB.prepare("DELETE FROM sessions WHERE member = ?").bind(t.member),
+    ]);
+    return redirect("/app", { "Set-Cookie": await startSession(env, t.member) });
+  }
+  x = /^\/verify\/([a-f0-9]{48})$/.exec(path);
+  if (x) {
+    const t = await useToken(env, x[1], "verify");
+    if (!t) return m && m.verified ? redirect("/app") : html(messagePage("This link has ended", "Log in and ask for a new confirmation link.", m), 410);
+    const who = await env.DB.prepare("SELECT * FROM members WHERE id = ?").bind(t.member).first();
+    if (who) await confirmMember(env, who);
+    await env.DB.prepare("DELETE FROM tokens WHERE member = ? AND kind = 'verify'").bind(t.member).run();
+    return m && m.id === t.member ? redirect("/app") : redirect("/login");
+  }
+
+  // Everything below needs a logged-in member.
+  if (!m) return redirect("/login");
+  if (path === "/verify/send" && post) {
+    if (m.verified) return redirect("/app");
+    const recent = await env.DB.prepare("SELECT COUNT(*) AS c FROM tokens WHERE member = ? AND kind = 'verify' AND expires > ?").bind(m.id, Date.now() + 47.9 * 3600000).first();
+    if (recent && recent.c > 0) return html(verifyPage(m, "We just sent one. Check your inbox and your spam folder."));
+    const v = await sendVerify(env, m, url.origin);
+    return html(verifyPage(m, v.sent ? "Sent. Check your inbox and your spam folder." : "The email could not be sent. Try again in a minute.", env.DEV === "1" ? v.link : ""));
+  }
+  if (path === "/app") {
+    const g = gate(m);
+    if (g === "verify") return html(verifyPage(m, "", env.DEV === "1" ? url.searchParams.get("dev") || "" : ""));
+    if (g === "pay") return html(payPage(m, ""));
+    return html(appPage(m));
+  }
+  if (path === "/pay") return handlePay(env, m, url);
+  if (path === "/pay/done") return handlePaid(env, m, url);
+  if (path === "/billing") return handleBilling(env, m, url);
+
+  return html(messagePage("Nothing here", "This page does not exist.", m), 404);
+}
+
+export default {
+  async fetch(req, env) {
+    try {
+      return await route(req, env);
+    } catch (e) {
+      console.error("[room one]", e && e.stack ? e.stack : e);
+      return html(messagePage("Something went wrong", "Try again in a minute."), 500);
+    }
+  },
+};
