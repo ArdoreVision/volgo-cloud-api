@@ -9,6 +9,8 @@ const COMPANY = "Hanssens Cornerstone Capital";
 const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital · Vlissingen, the Netherlands · KvK 98133438";
 const CONTACT = "hanssenscornerstone@outlook.com";
 const SUB_OK = ["active", "trialing", "past_due"];
+const TOPICS = ["Start", "Dropshipping", "Branding", "Ads", "Websites", "Apps"];
+let ORIGIN = "";
 
 /* ---------- small helpers ---------- */
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -163,7 +165,14 @@ function layout(title, body, opts = {}) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<meta name="description" content="Room One. Training and a network. Not for everyone.">
+<meta name="description" content="Room One.">
+<meta name="theme-color" content="#000000">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Room One">
+<meta property="og:image" content="${esc(ORIGIN)}/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -176,14 +185,10 @@ ${body}
 </body>
 </html>`;
 }
-const topBar = (m) => `<div class="top">
-    <a class="mark" href="/">Room <i>One</i></a>
-    <nav>${m ? '<a class="btn ghost" href="/app">Enter</a>' : '<a href="/login">Log in</a><a class="btn ghost" href="/join">Join</a>'}</nav>
-  </div>`;
+const topBar = () => `<div class="top"><a class="mark" href="/">Room One</a></div>`;
 const footer = () => `<footer class="wrap">
   <div class="foot">
-    <span>${esc(COMPANY_LINE)}</span>
-    <span><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="mailto:${CONTACT}">${CONTACT}</a></span>
+    <span><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="mailto:${CONTACT}">Contact</a></span>
   </div>
 </footer>`;
 
@@ -206,7 +211,7 @@ function landingPage(m) {
 }
 
 function authPage(title, label, inner, m) {
-  return layout(`${title} · Room One`, `<header class="wrap">${topBar(m)}</header>
+  return layout(`${title} · Room One`, `<header class="wrap">${topBar()}</header>
 <main class="auth">
   <span class="label">${esc(label)}</span>
   <h1>${esc(title)}</h1>
@@ -302,7 +307,7 @@ function messagePage(title, text, m) {
 }
 
 function termsPage(m, free) {
-  return layout("Terms · Room One", `<header class="wrap">${topBar(m)}</header>
+  return layout("Terms · Room One", `<header class="wrap">${topBar()}</header>
 <main class="prose">
   <span class="label">Terms</span>
   <h1>The terms</h1>
@@ -323,7 +328,7 @@ function termsPage(m, free) {
 ${footer()}`);
 }
 function privacyPage(m) {
-  return layout("Privacy · Room One", `<header class="wrap">${topBar(m)}</header>
+  return layout("Privacy · Room One", `<header class="wrap">${topBar()}</header>
 <main class="prose">
   <span class="label">Privacy</span>
   <h1>Your data</h1>
@@ -353,6 +358,7 @@ function appPage(m) {
       <span class="label">Program</span>
       <button type="button" data-view="program" aria-current="true">My thirty days</button>
       <button type="button" data-view="board">The board</button>
+      <button type="button" data-view="training">Training</button>
       <button type="button" data-view="code">The code</button>
     </nav>
     <nav class="nav" aria-label="Rooms">
@@ -371,6 +377,7 @@ function appPage(m) {
       <span class="no" id="me-no">${esc(no(m.id))}</span>
       <b id="me-name">${esc(m.name)}</b>
       <span class="label" id="me-level"></span>
+      <button type="button" data-view="account">Account</button>
       <a id="me-billing" href="/billing" hidden>Billing</a>
       <form method="post" action="/logout"><button type="submit">Log out</button></form>
     </div>
@@ -478,6 +485,55 @@ function appPage(m) {
       <p class="lead">Pick a member and talk. Only the two of you can read it.</p>
       <div class="rows" id="direct-rows"></div>
       <p class="empty" id="direct-empty">No other members yet.</p>
+    </section>
+
+    <section class="view" id="v-training" hidden>
+      <span class="label">Training</span>
+      <h1>Learn it. Then do it.</h1>
+      <p class="lead">Short lessons. Read one, do it the same day, mark it done.</p>
+      <div id="lesson-list"></div>
+      <p class="empty" id="lesson-empty">No lessons yet.</p>
+      <form class="card lesson-form" id="lesson-form" data-admin hidden>
+        <h2 id="lesson-form-title">New lesson</h2>
+        <label class="field"><span class="label">Topic</span><select id="lesson-topic">${TOPICS.map((t) => `<option>${t}</option>`).join("")}</select></label>
+        <label class="field"><span class="label">Title</span><input id="lesson-title" maxlength="100" required></label>
+        <label class="field"><span class="label">Lesson</span><textarea id="lesson-body" maxlength="8000" required></textarea></label>
+        <label class="field"><span class="label">Link (optional, https)</span><input id="lesson-link" type="url" maxlength="300" placeholder="https://"></label>
+        <div class="acts"><button class="btn" id="lesson-save" type="submit">Publish</button><button class="btn ghost" id="lesson-cancel" type="button" hidden>Cancel</button></div>
+      </form>
+    </section>
+
+    <section class="view" id="v-lesson" hidden>
+      <button class="back" id="lesson-back" type="button">Back to training</button>
+      <span class="label" id="lesson-view-topic">Training</span>
+      <h1 id="lesson-view-title"></h1>
+      <div class="lesson-body" id="lesson-view-body"></div>
+      <p id="lesson-view-linkrow" hidden><a class="btn ghost" id="lesson-view-link" target="_blank" rel="noopener noreferrer">Open the link</a></p>
+      <div class="acts" style="margin-top:28px">
+        <button class="btn" id="lesson-done" type="button">Mark done</button>
+        <button class="btn ghost" id="lesson-edit" type="button" data-admin hidden>Edit</button>
+        <button class="btn ghost" id="lesson-delete" type="button" data-admin hidden>Delete</button>
+      </div>
+    </section>
+
+    <section class="view" id="v-account" hidden>
+      <span class="label">Account</span>
+      <h1 id="account-no"></h1>
+      <p class="lead" id="account-email"></p>
+      <div class="cols">
+        <form class="card" id="name-form">
+          <h2>Your name</h2>
+          <label class="field"><span class="label">Name</span><input id="account-name" maxlength="40" autocomplete="name" required></label>
+          <button class="btn" type="submit">Save</button>
+        </form>
+        <form class="card" id="pass-form">
+          <h2>Your password</h2>
+          <label class="field"><span class="label">Current password</span><input id="pass-current" type="password" maxlength="200" autocomplete="current-password" required></label>
+          <label class="field"><span class="label">New password</span><input id="pass-next" type="password" minlength="8" maxlength="200" autocomplete="new-password" required></label>
+          <button class="btn" type="submit">Change</button>
+        </form>
+      </div>
+      <p class="lead" style="margin-top:28px">To close your account, write to <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
     </section>
 
     <section class="view" id="v-members" hidden>
@@ -702,7 +758,11 @@ async function apiState(env, m) {
     board,
     people: people.results,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, n: t.n, mine: !!t.mine })),
+    topics: TOPICS,
+    lessons: (await DB.prepare("SELECT l.id, l.topic, l.title, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l ORDER BY l.id LIMIT 500").bind(m.id).all())
+      .results.map((l) => ({ id: l.id, topic: l.topic, title: l.title, done: !!l.done })),
   };
+  out.me.email = m.email;
   if (m.admin) {
     const all = await DB.prepare("SELECT id, name, email, level, status, free, verified, sub_status FROM members ORDER BY id LIMIT 1000").all();
     out.members = all.results.map((x) => ({ id: x.id, name: x.name, email: x.email, level: x.level, status: x.status, free: !!x.free, verified: !!x.verified, sub: SUB_OK.includes(x.sub_status), owner: isAdmin(env, x.email) }));
@@ -723,6 +783,13 @@ async function handleApi(req, env, url, m) {
       ? DB.prepare("SELECT g.id, g.member, g.text, g.ts, mm.name FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
       : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.ts, mm.name FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
     return json({ messages: (await q.all()).results });
+  }
+  if (path === "/api/lesson" && !post) {
+    const id = Number(url.searchParams.get("id"));
+    const l = Number.isInteger(id) ? await DB.prepare("SELECT id, topic, title, body, link FROM lessons WHERE id = ?").bind(id).first() : null;
+    if (!l) return json({ error: "That lesson does not exist." }, 404);
+    const d = await DB.prepare("SELECT 1 AS y FROM lesson_done WHERE member = ? AND lesson = ?").bind(m.id, id).first();
+    return json({ ...l, done: !!d });
   }
   if (!post) return json({ error: "Not found." }, 404);
 
@@ -792,6 +859,59 @@ async function handleApi(req, env, url, m) {
     return json({ ok: true });
   }
 
+  if (path === "/api/lesson/done") {
+    const id = Number(b.id);
+    const l = Number.isInteger(id) ? await DB.prepare("SELECT id FROM lessons WHERE id = ?").bind(id).first() : null;
+    if (!l) return json({ error: "That lesson does not exist." }, 404);
+    if (b.done) await DB.prepare("INSERT OR IGNORE INTO lesson_done (member, lesson, ts) VALUES (?, ?, ?)").bind(m.id, id, Date.now()).run();
+    else await DB.prepare("DELETE FROM lesson_done WHERE member = ? AND lesson = ?").bind(m.id, id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/account/name") {
+    const name = String(b.name || "").trim().replace(/\s+/g, " ");
+    if (name.length < 2 || name.length > 40) return json({ error: "Give a name of 2 to 40 letters." }, 400);
+    await DB.prepare("UPDATE members SET name = ? WHERE id = ?").bind(name, m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/account/password") {
+    const current = String(b.current || ""), next = String(b.next || "");
+    if (next.length < 8 || next.length > 200) return json({ error: "Use a new password of at least 8 characters." }, 400);
+    const since = Date.now() - 15 * 60000;
+    const tries = await DB.prepare("SELECT COUNT(*) AS c FROM attempts WHERE email = ? AND ts > ?").bind(m.email, since).first();
+    if (tries && tries.c >= 8) return json({ error: "Too many tries. Wait fifteen minutes." }, 429);
+    if (!(await checkPassword(current, m.pass))) {
+      await DB.prepare("INSERT INTO attempts (email, ts) VALUES (?, ?)").bind(m.email, Date.now()).run();
+      return json({ error: "Your current password is wrong." }, 403);
+    }
+    await DB.prepare("UPDATE members SET pass = ? WHERE id = ?").bind(await hashPassword(next), m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/admin/lesson" || path === "/api/admin/lesson/delete") {
+    if (!m.admin) return json({ error: "Owner only." }, 403);
+    const id = b.id === undefined || b.id === null ? null : Number(b.id);
+    if (path.endsWith("/delete")) {
+      if (!Number.isInteger(id)) return json({ error: "That lesson does not exist." }, 404);
+      await DB.batch([
+        DB.prepare("DELETE FROM lessons WHERE id = ?").bind(id),
+        DB.prepare("DELETE FROM lesson_done WHERE lesson = ?").bind(id),
+      ]);
+      return json({ ok: true });
+    }
+    const topic = String(b.topic || ""), title = String(b.title || "").trim().replace(/\s+/g, " ");
+    const body = String(b.body || "").trim(), link = String(b.link || "").trim();
+    if (!TOPICS.includes(topic)) return json({ error: "Pick a topic." }, 400);
+    if (title.length < 2 || title.length > 100) return json({ error: "Give a title of 2 to 100 letters." }, 400);
+    if (body.length < 1 || body.length > 8000) return json({ error: "Write the lesson, up to 8000 letters." }, 400);
+    if (link && !/^https:\/\/[^\s"'<>]{4,290}$/.test(link)) return json({ error: "The link must start with https://" }, 400);
+    if (id === null) {
+      await DB.prepare("INSERT INTO lessons (topic, title, body, link, ts) VALUES (?, ?, ?, ?, ?)").bind(topic, title, body, link || null, Date.now()).run();
+    } else {
+      if (!Number.isInteger(id)) return json({ error: "That lesson does not exist." }, 404);
+      await DB.prepare("UPDATE lessons SET topic = ?, title = ?, body = ?, link = ? WHERE id = ?").bind(topic, title, body, link || null, id).run();
+    }
+    return json({ ok: true });
+  }
+
   if (path.startsWith("/api/admin/")) {
     if (!m.admin) return json({ error: "Owner only." }, 403);
     const target = Number(b.member);
@@ -826,6 +946,7 @@ async function handleApi(req, env, url, m) {
 /* ---------- routing ---------- */
 async function route(req, env) {
   const url = new URL(req.url), path = url.pathname, method = req.method;
+  ORIGIN = url.origin;
   if (method !== "GET" && method !== "HEAD" && method !== "POST") return new Response("Method not allowed", { status: 405 });
   if (method === "POST") {
     const origin = req.headers.get("Origin");

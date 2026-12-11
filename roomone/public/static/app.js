@@ -53,7 +53,7 @@
   function rank() { return S && S.me.admin ? 1 : (S ? Math.min(1, S.me.level) : 0); }
 
   /* ---------- views ---------- */
-  var VIEWS = ["program", "board", "code", "chat", "teams", "direct", "members"];
+  var VIEWS = ["program", "board", "training", "lesson", "code", "chat", "teams", "direct", "account", "members"];
   function show(view, navKey) {
     VIEWS.forEach(function (v) { var s = $("v-" + v); if (s) s.hidden = v !== view; });
     var btns = document.querySelectorAll(".nav button");
@@ -61,7 +61,7 @@
       var b = btns[i], key = b.getAttribute("data-view") || "room:" + b.getAttribute("data-room");
       if (key === navKey) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
     }
-    if (view !== "chat") { closeChat(); location.hash = view; }
+    if (view !== "chat") { closeChat(); location.hash = view === "lesson" ? "training" : view; }
     setStatus("");
   }
   document.querySelector(".side").addEventListener("click", function (ev) {
@@ -252,6 +252,95 @@
     $("direct-empty").hidden = S.people.length > 0;
   }
 
+  /* ---------- training ---------- */
+  var lesson = null, editing = null;
+  function renderTraining() {
+    var box = $("lesson-list"), by = {};
+    box.textContent = "";
+    S.lessons.forEach(function (l) { (by[l.topic] = by[l.topic] || []).push(l); });
+    S.topics.forEach(function (topic) {
+      var list = by[topic];
+      if (!list) return;
+      var done = list.filter(function (l) { return l.done; }).length;
+      var rows = el("div", { class: "rows" });
+      list.forEach(function (l) {
+        rows.appendChild(el("div", { class: "row" },
+          el("div", null, el("b", { text: l.title }), el("span", { text: l.done ? "Done" : "Open" })),
+          el("div", { class: "acts" }, el("button", { class: l.done ? "btn ghost" : "btn", type: "button", text: l.done ? "Read again" : "Read", onclick: function () { openLesson(l.id); } }))));
+      });
+      box.appendChild(el("div", { class: "topic" }, el("div", { class: "topic-head" }, el("span", { class: "label", text: topic }), el("span", { class: "label", text: done + " of " + list.length + " done" })), rows));
+    });
+    $("lesson-empty").hidden = S.lessons.length > 0;
+    $("lesson-empty").textContent = S.me.admin ? "No lessons yet. Write the first one." : "No lessons yet. The first one is on its way.";
+  }
+  function showLesson() {
+    $("lesson-view-topic").textContent = lesson.topic;
+    $("lesson-view-title").textContent = lesson.title;
+    $("lesson-view-body").textContent = lesson.body;
+    var ok = typeof lesson.link === "string" && lesson.link.indexOf("https://") === 0;
+    $("lesson-view-linkrow").hidden = !ok;
+    if (ok) $("lesson-view-link").setAttribute("href", lesson.link);
+    $("lesson-done").textContent = lesson.done ? "Done. Mark as open" : "Mark done";
+    $("lesson-done").className = lesson.done ? "btn ghost" : "btn";
+  }
+  function openLesson(id) {
+    api("/api/lesson?id=" + id).then(function (j) { lesson = j; showLesson(); show("lesson", "training"); renderAll(); }, fail);
+  }
+  $("lesson-back").addEventListener("click", function () { show("training", "training"); });
+  $("lesson-done").addEventListener("click", function () {
+    if (!lesson) return;
+    api("/api/lesson/done", { id: lesson.id, done: !lesson.done }).then(function () { lesson.done = !lesson.done; showLesson(); return load(); }, fail);
+  });
+  function resetLessonForm() {
+    editing = null;
+    $("lesson-form-title").textContent = "New lesson";
+    $("lesson-save").textContent = "Publish";
+    $("lesson-cancel").hidden = true;
+    $("lesson-title").value = ""; $("lesson-body").value = ""; $("lesson-link").value = "";
+  }
+  $("lesson-edit").addEventListener("click", function () {
+    if (!lesson) return;
+    editing = lesson.id;
+    $("lesson-form-title").textContent = "Edit lesson";
+    $("lesson-save").textContent = "Save";
+    $("lesson-cancel").hidden = false;
+    $("lesson-topic").value = lesson.topic; $("lesson-title").value = lesson.title; $("lesson-body").value = lesson.body; $("lesson-link").value = lesson.link || "";
+    show("training", "training"); renderAll();
+    $("lesson-title").focus();
+  });
+  $("lesson-cancel").addEventListener("click", resetLessonForm);
+  $("lesson-delete").addEventListener("click", function () {
+    if (!lesson) return;
+    var b = $("lesson-delete");
+    if (b.getAttribute("data-sure") !== "1") { b.setAttribute("data-sure", "1"); b.textContent = "Press again to delete"; return; }
+    api("/api/admin/lesson/delete", { id: lesson.id }).then(function () { b.removeAttribute("data-sure"); b.textContent = "Delete"; lesson = null; show("training", "training"); return load(); }, fail);
+  });
+  $("lesson-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var body = { topic: $("lesson-topic").value, title: $("lesson-title").value.trim(), body: $("lesson-body").value.trim(), link: $("lesson-link").value.trim() };
+    if (editing !== null) body.id = editing;
+    $("lesson-save").disabled = true;
+    api("/api/admin/lesson", body).then(function () { resetLessonForm(); setStatus(""); return load(); }, fail).then(function () { $("lesson-save").disabled = false; });
+  });
+
+  /* ---------- account ---------- */
+  var nameFilled = false;
+  function renderAccount() {
+    $("account-no").textContent = no(S.me.id);
+    $("account-email").textContent = S.me.email + (S.me.admin ? " \u00b7 Owner" : (S.me.free ? " \u00b7 Free account, for good" : ""));
+    if (!nameFilled) { $("account-name").value = S.me.name; nameFilled = true; }
+  }
+  $("name-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    api("/api/account/name", { name: $("account-name").value.trim() }).then(function () { setStatus("Name saved."); return load(); }, fail);
+  });
+  $("pass-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    api("/api/account/password", { current: $("pass-current").value, next: $("pass-next").value }).then(function () {
+      $("pass-current").value = ""; $("pass-next").value = ""; setStatus("Password changed.");
+    }, fail);
+  });
+
   /* ---------- members (owner) ---------- */
   function renderMembers() {
     var body = $("member-rows");
@@ -289,7 +378,7 @@
   /* ---------- shared ---------- */
   function renderAll() {
     var me = S.me;
-    renderProgram(); renderBoard(); renderTeams(); renderDirect(); renderMembers();
+    renderProgram(); renderBoard(); renderTraining(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
     $("me-no").textContent = no(me.id);
     $("me-name").textContent = me.name;
     $("me-level").textContent = me.admin ? "Owner" : LEVEL[me.level];
@@ -306,7 +395,7 @@
   load().then(function () {
     setStatus("");
     var start = (location.hash || "").slice(1);
-    if (VIEWS.indexOf(start) > -1 && start !== "chat" && (start !== "members" || S.me.admin)) show(start, start);
+    if (VIEWS.indexOf(start) > -1 && start !== "chat" && start !== "lesson" && (start !== "members" || S.me.admin)) show(start, start);
   }, fail);
   setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 20000);
 })();
