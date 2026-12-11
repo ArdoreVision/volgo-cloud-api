@@ -167,7 +167,7 @@ function layout(title, body, opts = {}) {
 ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -188,38 +188,27 @@ const footer = () => `<footer class="wrap">
 </footer>`;
 
 function landingPage(m, seatsLeft, free) {
-  const cta = m ? '<a class="btn big" href="/app">Enter</a>' : '<a class="btn big" href="/join">Start</a>';
-  return layout("Room One", `<header class="wrap">
-  ${topBar(m)}
-</header>
-<main class="wrap lp">
-  <section class="say">
-    <p>This is not for everyone.</p>
-    <p>Thirty days. You get up on time and you walk your path.</p>
-    <p>Stop playing games and play this one.</p>
-    ${cta}
-  </section>
-  <section class="more">
-    <details>
-      <summary>Training</summary>
-      <p>First a few questions. Then thirty days: you get up by your own clock and follow your path to your own success. Dropshipping. Branding. Ads. Websites. Apps.</p>
-    </details>
-    <details>
-      <summary>Network</summary>
-      <p>Chats, teams and one to one. You work with others and you get things done.</p>
-    </details>
-    <details>
-      <summary>Restricted</summary>
-      <p>Opens after day 30. For those who finished the training. What comes next waits for you there.</p>
-    </details>
-  </section>
-  <section class="go">
-    <p class="sum">${free ? "Free." : "€30 a month."}</p>
-    <p class="note">${free ? "Join now and your account stays free, for good. " : ""}You enter Room One at once.${!free && seatsLeft > 0 ? ` The first thirty enter free. ${seatsLeft} left.` : ""}</p>
-    ${cta}
-  </section>
-</main>
-${footer()}`);
+  const price = free ? "Free. For good, if you join now." : (seatsLeft > 0 ? `€30 a month. The first thirty enter free. ${seatsLeft} left.` : "€30 a month.");
+  const middle = m
+    ? '<p><a class="btn big" href="/app">Enter</a></p>'
+    : `<form class="gate-form" method="post" action="/join">
+        <input type="hidden" name="step" value="1">
+        <label class="label" for="g-email">Your email</label>
+        <div class="gate-row">
+          <input id="g-email" name="email" type="email" required maxlength="120" autocomplete="email" placeholder="you@example.com">
+          <button class="btn big" type="submit">Enter</button>
+        </div>
+      </form>
+      <p class="gate-free">${esc(price)}</p>`;
+  return layout("Room One", `<main class="gate">
+  <p class="gate-top">${m ? "" : '<a href="/login">Log in</a>'}</p>
+  <div class="gate-in">
+    <h1>Room One<span class="cur" aria-hidden="true"></span></h1>
+    <p class="gate-line">This is not for everyone.</p>
+    ${middle}
+  </div>
+  <p class="gate-foot">${esc(COMPANY_LINE)} · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
+</main>`);
 }
 
 function authPage(title, label, inner, m) {
@@ -234,17 +223,47 @@ ${footer()}`, { noindex: true });
 const field = (label, name, type, extra = "") =>
   `<label class="field"><span class="label">${label}</span><input id="f-${name}" name="${name}" type="${type}" required ${extra}></label>`;
 
-function joinPage(error, v = {}, seatsLeft = 0, free = false) {
-  return authPage("Take your seat", "Join", `<p class="lead">${free ? "Join now and your account stays free, for good." : seatsLeft > 0 ? `The first thirty enter free. ${seatsLeft} left.` : "Membership is €30 a month. You pay after you confirm your email."}</p>
-  ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
+const hidden = (v, names) => names.map((n) => `<input type="hidden" name="${n}" value="${esc(v[n])}">`).join("");
+const errLine = (error) => (error ? `<p class="err" role="alert">${esc(error)}</p>` : "");
+const priceLine = (free, seatsLeft) => (free ? "Free, for good." : seatsLeft > 0 ? `The first thirty enter free. ${seatsLeft} left.` : "Membership is €30 a month. You pay after you confirm your email.");
+
+/** Step 1 of 3: the email. */
+function joinEmailPage(error, v, seatsLeft, free) {
+  return authPage("Your email", "Step 1 of 3", `<p class="lead">${priceLine(free, seatsLeft)}</p>
+  ${errLine(error)}
   <form method="post" action="/join">
-    ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" value="${esc(v.name)}"`)}
+    <input type="hidden" name="step" value="1">
     ${field("Email", "email", "email", `maxlength="120" autocomplete="email" value="${esc(v.email)}"`)}
+    <button class="btn big" type="submit">Next</button>
+  </form>
+  <p class="alt">Already a member? <a href="/login">Log in</a>.</p>`);
+}
+/** Step 2 of 3: the four questions. */
+function joinQuestionsPage(error, v, td) {
+  return authPage("Four questions", "Step 2 of 3", `<p class="lead">One path. No switching. Once set, it stays.</p>
+  ${errLine(error)}
+  <form method="post" action="/join">
+    <input type="hidden" name="step" value="2">
+    ${hidden(v, ["email"])}
+    ${field("1. What is your path?", "path", "text", `maxlength="80" placeholder="What you will do for thirty days" value="${esc(v.path)}"`)}
+    ${field("2. What is success for you on day 30?", "goal", "text", `maxlength="200" placeholder="One clear line" value="${esc(v.goal)}"`)}
+    ${field("3. What time do you get up?", "wake", "time", `value="${esc(v.wake || "06:00")}"`)}
+    ${field("4. When is day one?", "start", "date", `min="${esc(td)}" value="${esc(v.start || td)}"`)}
+    <button class="btn big" type="submit">Next</button>
+  </form>`);
+}
+/** Step 3 of 3: name and password. */
+function joinAccountPage(error, v, seatsLeft, free) {
+  return authPage("Make your account", "Step 3 of 3", `<p class="lead">${priceLine(free, seatsLeft)}</p>
+  ${errLine(error)}
+  <form method="post" action="/join">
+    <input type="hidden" name="step" value="3">
+    ${hidden(v, ["email", "path", "goal", "wake", "start"])}
+    ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" value="${esc(v.name)}"`)}
     ${field("Password", "password", "password", 'minlength="8" maxlength="200" autocomplete="new-password"')}
     <button class="btn big" type="submit">Make my account</button>
   </form>
-  <p class="alt">By joining you agree to the <a href="/terms">terms</a> and the <a href="/privacy">privacy note</a>.</p>
-  <p class="alt">Already a member? <a href="/login">Log in</a>.</p>`);
+  <p class="alt">By joining you agree to the <a href="/terms">terms</a> and the <a href="/privacy">privacy note</a>.</p>`);
 }
 function loginPage(error, email = "") {
   return authPage("Welcome back", "Log in", `${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
@@ -506,31 +525,56 @@ async function sendVerify(env, m, origin) {
   return { link, sent };
 }
 
+/** Checks the four questions. Returns { error } or the cleaned answers. */
+function checkRun(b, td) {
+  const path = String(b.path || "").trim().replace(/\s+/g, " "), start = String(b.start || "");
+  const goal = String(b.goal || "").trim().replace(/\s+/g, " "), wake = String(b.wake || "");
+  if (path.length < 2 || path.length > 80) return { error: "Name your path in 2 to 80 letters." };
+  if (goal.length < 2 || goal.length > 200) return { error: "Say what success is for you, in 2 to 200 letters." };
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(wake)) return { error: "Pick the time you get up." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start))) return { error: "Pick a start date." };
+  const d = dayNumber(start, td);
+  if (d > 1) return { error: "Day one cannot be in the past." };
+  if (d < -60) return { error: "Start within the next two months." };
+  return { path, goal, wake, start };
+}
+
+/** Sign-up in three steps on one address: email, the four questions, then name and password. */
 async function handleJoin(req, env, url) {
-  const f = await req.formData();
-  const name = String(f.get("name") || "").trim().replace(/\s+/g, " ");
-  const email = String(f.get("email") || "").trim().toLowerCase();
-  const password = String(f.get("password") || "");
+  const f = await req.formData(), td = today(), free = freeNow(env);
+  const get = (n) => String(f.get(n) || "");
+  const v = {
+    email: get("email").trim().toLowerCase(), path: get("path"), goal: get("goal"), wake: get("wake"), start: get("start"),
+    name: get("name").trim().replace(/\s+/g, " "),
+  };
+  const step = get("step") || "1", password = get("password");
   const seats = await seatsLeft(env);
-  const back = (msg) => html(joinPage(msg, { name, email }, seats, freeNow(env)), 400);
-  if (name.length < 2 || name.length > 40) return back("Give a name of 2 to 40 letters.");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 120) return back("That email does not look right.");
-  if (password.length < 8 || password.length > 200) return back("Use a password of at least 8 characters.");
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email) || v.email.length > 120) return html(joinEmailPage("That email does not look right.", v, seats, free), 400);
   const canMail = !!env.RESEND_API_KEY || env.DEV === "1";
-  if (isAdmin(env, email) && !canMail) return back("The owner account needs email to be switched on first.");
-  const exists = await env.DB.prepare("SELECT id FROM members WHERE email = ?").bind(email).first();
-  if (exists) return back("This email already has an account. Log in instead.");
-  const r = await env.DB.prepare("INSERT INTO members (email, name, pass, created) VALUES (?, ?, ?, ?)")
-    .bind(email, name, await hashPassword(password), Date.now()).run();
-  const m = { id: r.meta.last_row_id, email, name, verified: 0 };
+  if (isAdmin(env, v.email) && !canMail) return html(joinEmailPage("The owner account needs email to be switched on first.", v, seats, free), 400);
+  const exists = await env.DB.prepare("SELECT id FROM members WHERE email = ?").bind(v.email).first();
+  if (exists) return html(joinEmailPage("This email already has an account. Log in instead.", v, seats, free), 400);
+  if (step === "1") return html(joinQuestionsPage("", v, td));
+
+  const run = checkRun(v, td);
+  if (run.error) return html(joinQuestionsPage(run.error, v, td), 400);
+  Object.assign(v, run);
+  if (step === "2") return html(joinAccountPage("", v, seats, free));
+
+  if (v.name.length < 2 || v.name.length > 40) return html(joinAccountPage("Give a name of 2 to 40 letters.", v, seats, free), 400);
+  if (password.length < 8 || password.length > 200) return html(joinAccountPage("Use a password of at least 8 characters.", v, seats, free), 400);
+  const r = await env.DB.prepare("INSERT INTO members (email, name, pass, path, goal, wake, start, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(v.email, v.name, await hashPassword(password), v.path, v.goal, v.wake, v.start, Date.now()).run();
+  const m = { id: r.meta.last_row_id, email: v.email, name: v.name, verified: 0 };
   const setCookie = await startSession(env, m.id);
   if (!canMail) {
     // No mail provider: nothing to confirm with, so the account counts as confirmed.
     await confirmMember(env, m);
     return redirect("/app", { "Set-Cookie": setCookie });
   }
-  const v = await sendVerify(env, m, url.origin);
-  return redirect(env.DEV === "1" ? `/app?dev=${encodeURIComponent(v.link)}` : "/app", { "Set-Cookie": setCookie });
+  const sent = await sendVerify(env, m, url.origin);
+  return redirect(env.DEV === "1" ? `/app?dev=${encodeURIComponent(sent.link)}` : "/app", { "Set-Cookie": setCookie });
 }
 
 async function handleLogin(req, env) {
@@ -691,17 +735,10 @@ async function handleApi(req, env, url, m) {
   try { b = await readJson(req); } catch { return json({ error: "That did not come through. Try again." }, 400); }
 
   if (path === "/api/path") {
-    const p = String(b.path || "").trim().replace(/\s+/g, " "), start = String(b.start || "");
-    const goal = String(b.goal || "").trim().replace(/\s+/g, " "), wake = String(b.wake || "");
     if (m.path) return json({ error: "Your path is set. One path, no switching." }, 409);
-    if (p.length < 2 || p.length > 80) return json({ error: "Name your path in 2 to 80 letters." }, 400);
-    if (goal.length < 2 || goal.length > 200) return json({ error: "Say what success is for you, in 2 to 200 letters." }, 400);
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(wake)) return json({ error: "Pick the time you get up." }, 400);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start))) return json({ error: "Pick a start date." }, 400);
-    const d = dayNumber(start, today());
-    if (d > 1) return json({ error: "Day one cannot be in the past." }, 400);
-    if (d < -60) return json({ error: "Start within the next two months." }, 400);
-    await DB.prepare("UPDATE members SET path = ?, goal = ?, wake = ?, start = ? WHERE id = ? AND path IS NULL").bind(p, goal, wake, start, m.id).run();
+    const run = checkRun(b, today());
+    if (run.error) return json({ error: run.error }, 400);
+    await DB.prepare("UPDATE members SET path = ?, goal = ?, wake = ?, start = ? WHERE id = ? AND path IS NULL").bind(run.path, run.goal, run.wake, run.start, m.id).run();
     return json({ ok: true });
   }
   if (path === "/api/log") {
@@ -814,7 +851,7 @@ async function route(req, env) {
 
   if (path === "/join") {
     if (m) return redirect("/app");
-    return post ? handleJoin(req, env, url) : html(joinPage("", {}, await seatsLeft(env), freeNow(env)));
+    return post ? handleJoin(req, env, url) : html(joinEmailPage("", {}, await seatsLeft(env), freeNow(env)));
   }
   if (path === "/login") {
     if (m) return redirect("/app");
