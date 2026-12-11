@@ -35,7 +35,7 @@ const HEADERS = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-Frame-Options": "DENY",
   "Content-Security-Policy":
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; frame-ancestors 'none'; base-uri 'none'",
 };
 const html = (body, status = 200, extra = {}) =>
   new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...HEADERS, ...extra } });
@@ -275,6 +275,7 @@ const ICONS = {
   people: '<circle cx="6" cy="5.4" r="2.3"/><path d="M1.8 13c.4-2.3 2-3.6 4.2-3.6s3.8 1.3 4.2 3.6M10.7 3.3a2.3 2.3 0 0 1 0 4.3M12.1 9.7c1.2.5 1.9 1.6 2.2 3.3"/>',
   chat: '<path d="M3.2 3h9.6A1.7 1.7 0 0 1 14.5 4.7v5.1a1.7 1.7 0 0 1-1.7 1.7H8.2l-3.3 2.4v-2.4H3.2a1.7 1.7 0 0 1-1.7-1.7V4.7A1.7 1.7 0 0 1 3.2 3z"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
+  photo: '<rect x="1.8" y="3" width="12.4" height="10" rx="2.2"/><circle cx="5.7" cy="6.6" r="1.2"/><path d="M14.2 10.4l-3.4-3.3-6.2 5.9"/>',
 };
 const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -478,7 +479,7 @@ function privacyPage(m) {
     <li>Your path, your daily logs, your numbers and the time of your first GM each day.</li>
     <li>Who invited you, if you joined through someone's link. That member sees how many people joined through their link and how many pay, not who they are.</li>
     <li>What you track on your dashboard: sleep, sport, work hours, tasks and the money lines you add.</li>
-    <li>The messages you write in rooms, teams and direct messages.</li>
+    <li>The messages and photos you post in rooms, teams and direct messages. Photos are made smaller in your browser before they are sent, which also drops the hidden camera data such as location.</li>
     <li>Whether you have a membership. Card details stay with Stripe; we never see them.</li>
   </ul>
   <h2>Who can see what</h2>
@@ -742,11 +743,14 @@ function appPage(m) {
         <span class="note">Label:</span>
         <div class="tagset" id="tag-pick"></div>
       </div>
+      <div class="shot" id="shot" hidden><img id="shot-img" alt="The photo you are about to send"><span id="shot-note">Photo ready</span><button type="button" class="shot-x" id="shot-x">Remove photo</button></div>
       <form class="compose" id="compose">
+        <label class="pic" title="Add a photo">${icon("photo")}<span class="sr">Add a photo</span><input type="file" id="compose-file" accept="image/*"></label>
         <textarea id="compose-text" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message"></textarea>
         <button class="btn" id="compose-go" type="submit">Send</button>
       </form>
-      <p class="hint">Enter sends. Shift and Enter makes a new line.</p>
+      <p class="hint">Enter sends. Shift and Enter makes a new line. Paste or drop a photo to add it.</p>
+      <div class="lightbox" id="lightbox" hidden><img id="lightbox-img" alt=""><button type="button" class="btn ghost" id="lightbox-x">Close</button></div>
     </section>
 
     <section class="view" id="v-teams" hidden>
@@ -1191,6 +1195,65 @@ async function apiState(env, m) {
   return json(out);
 }
 
+/* ---------- photos in chats ---------- */
+const PHOTO_MAX = 1536 * 1024, PHOTOS_PER_DAY = 60;
+/** The kind of picture, read from its first bytes. Only JPEG, PNG and WebP are taken. */
+function photoKind(u) {
+  if (u.length > 3 && u[0] === 0xff && u[1] === 0xd8 && u[2] === 0xff) return "image/jpeg";
+  if (u.length > 8 && u[0] === 0x89 && u[1] === 0x50 && u[2] === 0x4e && u[3] === 0x47) return "image/png";
+  if (u.length > 12 && String.fromCharCode(...u.slice(0, 4)) === "RIFF" && String.fromCharCode(...u.slice(8, 12)) === "WEBP") return "image/webp";
+  return null;
+}
+/** Whether this member may see a room as it is stored: dm:a:b, team:n or a top room. */
+async function canSeeRoom(env, m, stored) {
+  const dm = /^dm:(\d+):(\d+)$/.exec(stored);
+  if (dm) {
+    const a = Number(dm[1]), b = Number(dm[2]);
+    if (m.id !== a && m.id !== b) return !!m.admin;
+    const r = await roomFor(env, m, `dm:${m.id === a ? b : a}`);
+    return !!(r && r.ok);
+  }
+  const r = await roomFor(env, m, stored);
+  return !!(r && r.ok) || (!!m.admin && !!r);
+}
+/** The first GM of the day in a main room marks the start of the day, on time or not. */
+async function markGm(env, m, roomId, text) {
+  if (!GM_ROOMS.includes(roomId) || !/^gm\b/i.test(text)) return {};
+  const DB = env.DB, td = today(), had = await DB.prepare("SELECT gm FROM daily WHERE member = ? AND date = ?").bind(m.id, td).first();
+  if (had && had.gm) return {};
+  const hm = clockNow(), onTime = gmOnTime(hm, m.wake) ? 1 : 0, d = dayNumber(m.start, td);
+  const ops = [DB.prepare("INSERT INTO daily (member, date, up, gm, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT(member, date) DO UPDATE SET up = excluded.up, gm = excluded.gm").bind(m.id, td, onTime, hm, Date.now())];
+  if (d >= 1 && d <= 30) ops.push(DB.prepare("UPDATE logs SET up = ? WHERE member = ? AND day = ?").bind(onTime, m.id, d));
+  await DB.batch(ops);
+  return { gm: hm, onTime: !!onTime };
+}
+async function postPhoto(req, env, m) {
+  const DB = env.DB;
+  if (Number(req.headers.get("Content-Length") || 0) > PHOTO_MAX + 16384) return json({ error: "That photo is too big. Pick a smaller one." }, 413);
+  let f;
+  try { f = await req.formData(); } catch { return json({ error: "That did not come through. Try again." }, 400); }
+  const room = await roomFor(env, m, f.get("room")), text = String(f.get("text") || "").trim(), file = f.get("file");
+  if (!room) return json({ error: "That room does not exist." }, 404);
+  if (!room.ok) return json({ error: "This room is locked for you." }, 403);
+  if (text.length > 2000) return json({ error: "Write up to 2000 letters." }, 400);
+  if (!file || typeof file === "string") return json({ error: "Pick a photo first." }, 400);
+  if (file.size < 1 || file.size > PHOTO_MAX) return json({ error: "That photo is too big. Pick a smaller one." }, 413);
+  const bytes = new Uint8Array(await file.arrayBuffer()), mime = photoKind(bytes);
+  if (!mime) return json({ error: "Send a photo as JPEG, PNG or WebP." }, 415);
+  const w = Math.round(Number(f.get("w"))), h = Math.round(Number(f.get("h")));
+  const size = w >= 1 && w <= 8000 && h >= 1 && h <= 8000 ? [w, h] : [null, null];
+  const [last, count] = await Promise.all([
+    DB.prepare("SELECT ts FROM messages WHERE member = ? ORDER BY id DESC LIMIT 1").bind(m.id).first(),
+    DB.prepare("SELECT COUNT(*) AS c FROM photos WHERE member = ? AND ts > ?").bind(m.id, Date.now() - 86400000).first(),
+  ]);
+  if (last && Date.now() - last.ts < 700) return json({ error: "Slow down a little." }, 429);
+  if (count && count.c >= PHOTOS_PER_DAY && !m.admin) return json({ error: `${PHOTOS_PER_DAY} photos a day is the limit. Try again tomorrow.` }, 429);
+  const tag = TAGS.includes(f.get("tag")) && !room.id.startsWith("dm:") ? f.get("tag") : null, now = Date.now();
+  const r = await DB.prepare("INSERT INTO photos (room, member, mime, w, h, data, ts) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(room.id, m.id, mime, size[0], size[1], bytes.buffer, now).run();
+  await DB.prepare("INSERT INTO messages (room, member, text, tag, ts, photo) VALUES (?, ?, ?, ?, ?, ?)").bind(room.id, m.id, text, tag, now, r.meta.last_row_id).run();
+  return json({ ok: true, ...(await markGm(env, m, room.id, text)) });
+}
+
 async function handleApi(req, env, url, m) {
   const DB = env.DB, path = url.pathname, post = req.method === "POST";
   if (path === "/api/state" && !post) return apiState(env, m);
@@ -1201,8 +1264,8 @@ async function handleApi(req, env, url, m) {
     if (!room.ok) return json({ locked: true, why: room.why, messages: [] });
     const after = Number(url.searchParams.get("after") || 0);
     const q = after > 0
-      ? DB.prepare("SELECT g.id, g.member, g.text, g.tag, g.ts, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
-      : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.tag, g.ts, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
+      ? DB.prepare("SELECT g.id, g.member, g.text, g.tag, g.ts, g.photo, p.w AS pw, p.h AS ph, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member LEFT JOIN photos p ON p.id = g.photo WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
+      : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.tag, g.ts, g.photo, p.w AS pw, p.h AS ph, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member LEFT JOIN photos p ON p.id = g.photo WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
     const out = { messages: (await q.all()).results };
     const team = /^team:(\d+)$/.exec(room.id);
     if (team && !(after > 0)) {
@@ -1238,7 +1301,15 @@ async function handleApi(req, env, url, m) {
     const d = await DB.prepare("SELECT 1 AS y FROM lesson_done WHERE member = ? AND lesson = ?").bind(m.id, id).first();
     return json({ ...l, done: !!d });
   }
+  if (path === "/api/photo" && !post) {
+    const id = Number(url.searchParams.get("id"));
+    const ph = Number.isInteger(id) && id > 0 ? await DB.prepare("SELECT room, mime, data FROM photos WHERE id = ?").bind(id).first() : null;
+    if (!ph || !(await canSeeRoom(env, m, ph.room))) return json({ error: "That photo is not there." }, 404);
+    // D1 hands a BLOB back as a list of bytes.
+    return new Response(new Uint8Array(ph.data), { headers: { "Content-Type": ph.mime, "Cache-Control": "private, max-age=86400", "Content-Disposition": "inline", ...HEADERS, "Content-Security-Policy": "default-src 'none'; sandbox" } });
+  }
   if (!post) return json({ error: "Not found." }, 404);
+  if (path === "/api/photo") return postPhoto(req, env, m);
 
   let b;
   try { b = await readJson(req); } catch { return json({ error: "That did not come through. Try again." }, 400); }
@@ -1328,24 +1399,16 @@ async function handleApi(req, env, url, m) {
     if (last && Date.now() - last.ts < 700) return json({ error: "Slow down a little." }, 429);
     const tag = TAGS.includes(b.tag) && !room.id.startsWith("dm:") ? b.tag : null;
     await DB.prepare("INSERT INTO messages (room, member, text, tag, ts) VALUES (?, ?, ?, ?, ?)").bind(room.id, m.id, text, tag, Date.now()).run();
-    // The first GM of the day in a main room marks the start of the day, on time or not.
-    if (GM_ROOMS.includes(room.id) && /^gm\b/i.test(text)) {
-      const td = today(), had = await DB.prepare("SELECT gm FROM daily WHERE member = ? AND date = ?").bind(m.id, td).first();
-      if (!had || !had.gm) {
-        const hm = clockNow(), onTime = gmOnTime(hm, m.wake) ? 1 : 0, d = dayNumber(m.start, td);
-        const ops = [DB.prepare("INSERT INTO daily (member, date, up, gm, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT(member, date) DO UPDATE SET up = excluded.up, gm = excluded.gm").bind(m.id, td, onTime, hm, Date.now())];
-        if (d >= 1 && d <= 30) ops.push(DB.prepare("UPDATE logs SET up = ? WHERE member = ? AND day = ?").bind(onTime, m.id, d));
-        await DB.batch(ops);
-        return json({ ok: true, gm: hm, onTime: !!onTime });
-      }
-    }
-    return json({ ok: true });
+    return json({ ok: true, ...(await markGm(env, m, room.id, text)) });
   }
   if (path === "/api/message/delete") {
     const id = Number(b.id);
     if (!Number.isInteger(id)) return json({ error: "Not found." }, 404);
-    if (m.admin) await DB.prepare("DELETE FROM messages WHERE id = ?").bind(id).run();
-    else await DB.prepare("DELETE FROM messages WHERE id = ? AND member = ?").bind(id, m.id).run();
+    const msg = await DB.prepare("SELECT member, photo FROM messages WHERE id = ?").bind(id).first();
+    if (!msg || (!m.admin && msg.member !== m.id)) return json({ ok: true });
+    const ops = [DB.prepare("DELETE FROM messages WHERE id = ?").bind(id)];
+    if (msg.photo) ops.push(DB.prepare("DELETE FROM photos WHERE id = ?").bind(msg.photo));
+    await DB.batch(ops);
     return json({ ok: true });
   }
   if (path.startsWith("/api/team") && rank(m) < 1) return json({ error: "Teams open when you are in Room One." }, 403);
@@ -1396,6 +1459,7 @@ async function handleApi(req, env, url, m) {
         await DB.batch([
           DB.prepare("DELETE FROM teams WHERE id = ?").bind(id),
           DB.prepare("DELETE FROM messages WHERE room = ?").bind(`team:${id}`),
+          DB.prepare("DELETE FROM photos WHERE room = ?").bind(`team:${id}`),
           DB.prepare("DELETE FROM team_invites WHERE team = ?").bind(id),
         ]);
       }

@@ -550,7 +550,7 @@
     $("tagbar").hidden = !tagged; $("filterbar").hidden = !tagged;
     pickTag = ""; showTag = ""; renderTagRows();
     if (room.id === "start") $("pin").open = pinOpen;
-    $("compose-text").value = ""; grow();
+    $("compose-text").value = ""; grow(); clearShot();
     $("compose-text").placeholder = "Message " + room.name;
     $("compose-text").setAttribute("aria-label", "Message " + room.name);
     peopleDrawer = false;
@@ -634,7 +634,12 @@
       } else {
         row.appendChild(el("time", { class: "msg-t", text: clock(m.ts) }));
       }
-      body.appendChild(el("p", null, m.tag ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null, m.text));
+      if (m.photo) {
+        var src = "/api/photo?id=" + m.photo, img = el("img", { src: src, alt: "Photo from " + m.name, loading: "lazy", width: m.pw || null, height: m.ph || null });
+        if (stick) img.addEventListener("load", function () { box.scrollTop = box.scrollHeight; });
+        body.appendChild(el("button", { type: "button", class: "photo", "aria-label": "Open photo from " + m.name, onclick: function (ev) { ev.stopPropagation(); openPhoto(src, "Photo from " + m.name); } }, img));
+      }
+      if (m.text || m.tag) body.appendChild(el("p", null, m.tag ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null, m.text));
       row.appendChild(body);
       if (m.member === S.me.id || S.me.admin) {
         var x = el("button", { type: "button", class: "msg-x", text: "Remove" });
@@ -673,11 +678,78 @@
       filt.appendChild(el("button", { type: "button", class: "tg" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", text: t === "All" ? "All" : "#" + t, onclick: function () { showTag = t === "All" ? "" : t; renderTagRows(); renderMsgs(false); } }));
     });
   }
+  /* ---------- photos ---------- */
+  var shot = null;
+  /* Make the photo smaller in the browser: at most 1600 pixels wide or high, as JPEG. This also drops camera data such as location. */
+  function shrink(file) {
+    return new Promise(function (ok, no) {
+      if (!file || !/^image\//.test(file.type || "image/")) return no(new Error("That is not a photo."));
+      if (file.size > 40 * 1024 * 1024) return no(new Error("That photo is too big. Pick a smaller one."));
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function () {
+        var max = 1600, w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+        w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+        var c = document.createElement("canvas"); c.width = w; c.height = h;
+        var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        (function go(q) {
+          c.toBlob(function (b) {
+            if (!b) return no(new Error("This photo could not be read. Try another one."));
+            if (b.size > 1400 * 1024 && q > 0.45) return go(q - 0.12);
+            ok({ blob: b, w: w, h: h });
+          }, "image/jpeg", q);
+        })(0.82);
+      };
+      im.onerror = function () { URL.revokeObjectURL(url); no(new Error("This photo could not be read. Try a JPEG or PNG.")); };
+      im.src = url;
+    });
+  }
+  function clearShot() {
+    if (shot && shot.url) URL.revokeObjectURL(shot.url);
+    shot = null; $("shot").hidden = true; $("shot-img").removeAttribute("src"); $("compose-file").value = "";
+  }
+  function takeShot(file) {
+    if (!chat.room) return;
+    setStatus("");
+    $("shot-note").textContent = "Making the photo ready…"; $("shot").hidden = false;
+    shrink(file).then(function (r) {
+      clearShot();
+      shot = r; shot.url = URL.createObjectURL(r.blob);
+      $("shot-img").src = shot.url; $("shot-note").textContent = "Photo ready. Add a line if you like, then press Send."; $("shot").hidden = false;
+      $("compose-text").focus();
+    }, function (e) { clearShot(); fail(e); });
+  }
+  function openPhoto(src, alt) {
+    $("lightbox-img").src = src; $("lightbox-img").alt = alt; $("lightbox").hidden = false; $("lightbox-x").focus();
+  }
+  function closePhoto() { $("lightbox").hidden = true; $("lightbox-img").removeAttribute("src"); }
+  $("lightbox").addEventListener("click", closePhoto);
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !$("lightbox").hidden) closePhoto(); });
+  $("compose-file").addEventListener("change", function () { if (this.files && this.files[0]) takeShot(this.files[0]); });
+  $("shot-x").addEventListener("click", clearShot);
+  $("compose-text").addEventListener("paste", function (ev) {
+    var items = (ev.clipboardData && ev.clipboardData.files) || [];
+    if (items.length && /^image\//.test(items[0].type)) { ev.preventDefault(); takeShot(items[0]); }
+  });
+  $("msgs").addEventListener("dragover", function (ev) { if (ev.dataTransfer && [].indexOf.call(ev.dataTransfer.types, "Files") > -1) ev.preventDefault(); });
+  $("msgs").addEventListener("drop", function (ev) {
+    var f = ev.dataTransfer && ev.dataTransfer.files;
+    if (f && f.length) { ev.preventDefault(); takeShot(f[0]); }
+  });
+  function sendPhoto(text) {
+    var fd = new FormData();
+    fd.append("room", chat.room.id); fd.append("text", text); fd.append("tag", chat.room.kind !== "dm" ? pickTag : "");
+    fd.append("w", shot.w); fd.append("h", shot.h); fd.append("file", shot.blob, "photo.jpg");
+    return fetch("/api/photo", { method: "POST", body: fd, credentials: "same-origin" }).then(function (r) {
+      if (r.status === 401) { location.href = "/login"; throw new Error("Signed out."); }
+      return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.error) || "Something went wrong. Try again."); clearShot(); return j; });
+    });
+  }
   function send() {
     var t = $("compose-text"), text = t.value.trim();
-    if (!text || !chat.room) return;
+    if ((!text && !shot) || !chat.room) return;
     $("compose-go").disabled = true;
-    api("/api/room", { id: chat.room.id, text: text, tag: chat.room.kind !== "dm" ? pickTag : "" }).then(function () {
+    (shot ? sendPhoto(text) : api("/api/room", { id: chat.room.id, text: text, tag: chat.room.kind !== "dm" ? pickTag : "" })).then(function () {
       t.value = ""; grow(); pickTag = ""; renderTagRows(); setStatus(""); $("msgs").scrollTop = $("msgs").scrollHeight; poll(false);
     }, fail).then(function () { $("compose-go").disabled = false; });
   }
