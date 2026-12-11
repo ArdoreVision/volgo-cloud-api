@@ -167,7 +167,7 @@ function layout(title, body, opts = {}) {
 ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;1,6..96,400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -195,14 +195,14 @@ function landingPage(m, seatsLeft, free) {
 <main class="wrap lp">
   <section class="say">
     <p>This is not for everyone.</p>
-    <p>You work for thirty days, with people who work too.</p>
+    <p>Thirty days. You get up on time and you walk your path.</p>
     <p>Stop playing games and play this one.</p>
     ${cta}
   </section>
   <section class="more">
     <details>
       <summary>Training</summary>
-      <p>Dropshipping. Branding. Ads. Websites. Apps. You learn it by doing it, day by day.</p>
+      <p>First a few questions. Then thirty days: you get up by your own clock and follow your path to your own success. Dropshipping. Branding. Ads. Websites. Apps.</p>
     </details>
     <details>
       <summary>Network</summary>
@@ -214,8 +214,8 @@ function landingPage(m, seatsLeft, free) {
     </details>
   </section>
   <section class="go">
-    <p class="sum">${free ? "Free for now." : "€30 a month."}</p>
-    <p class="note">You enter Room One at once.${!free && seatsLeft > 0 ? ` The first thirty enter free. ${seatsLeft} left.` : ""}</p>
+    <p class="sum">${free ? "Free." : "€30 a month."}</p>
+    <p class="note">${free ? "Join now and your account stays free, for good. " : ""}You enter Room One at once.${!free && seatsLeft > 0 ? ` The first thirty enter free. ${seatsLeft} left.` : ""}</p>
     ${cta}
   </section>
 </main>
@@ -235,7 +235,7 @@ const field = (label, name, type, extra = "") =>
   `<label class="field"><span class="label">${label}</span><input id="f-${name}" name="${name}" type="${type}" required ${extra}></label>`;
 
 function joinPage(error, v = {}, seatsLeft = 0, free = false) {
-  return authPage("Take your seat", "Join", `<p class="lead">${free ? "Free for now." : seatsLeft > 0 ? `The first thirty enter free. ${seatsLeft} left.` : "Membership is €30 a month. You pay after you confirm your email."}</p>
+  return authPage("Take your seat", "Join", `<p class="lead">${free ? "Join now and your account stays free, for good." : seatsLeft > 0 ? `The first thirty enter free. ${seatsLeft} left.` : "Membership is €30 a month. You pay after you confirm your email."}</p>
   ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
   <form method="post" action="/join">
     ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" value="${esc(v.name)}"`)}
@@ -299,7 +299,7 @@ function termsPage(m, free) {
   <h2>No promise of income</h2>
   <p>Room One gives you a structure and a group. It does not promise that you will earn money, and nothing on the platform is financial, legal or tax advice. What you do with your path is your own choice and your own risk.</p>
   <h2>Price and payment</h2>
-  <p>${free ? "Room One is free for now. A paid membership of €30 a month may follow later. Nobody is charged without choosing it themselves." : "Membership costs €30 a month, paid through Stripe. The first thirty members enter free. Entering Restricted needs a paid membership."}</p>
+  <p>${free ? "Room One is free right now. Everyone who joins while it is free keeps a free account for good. People who join later may pay €30 a month." : "Membership costs €30 a month, paid through Stripe. The first thirty members enter free. Entering Restricted needs a paid membership."}</p>
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Conduct</h2>
@@ -369,7 +369,7 @@ function appPage(m) {
     <section class="view" id="v-program">
       <span class="label">Room One</span>
       <h1>One path. Thirty days.</h1>
-      <p class="lead">Log each day. Keep the code. On day thirty we look at what you did.</p>
+      <p class="lead">Get up on time. Walk your path. Log each day.</p>
       <div class="ladder" id="ladder">
         <div data-step="0" class="here"><span class="label">I</span><b>Room One</b><span>Thirty days. Everyone starts here.</span></div>
         <div data-step="1"><span class="label">II</span><b>Restricted</b><span>After day 30. For those who finished the training.</span></div>
@@ -378,22 +378,27 @@ function appPage(m) {
         <div>
           <span class="label">Your run</span>
           <p class="locked-path" id="run-path">No path set yet.</p>
+          <p class="lead" id="run-goal" style="margin-top:4px"></p>
           <div class="tally">
             <div><b id="t-day">0</b><span>Day of 30</span></div>
             <div><b id="t-logged">0</b><span>Days logged</span></div>
             <div><b id="t-missed">0</b><span>Days missed</span></div>
+            <div><b id="t-up">0</b><span>Up on time</span></div>
           </div>
           <div class="days" id="days" aria-label="Thirty days"></div>
         </div>
         <form class="card" id="join-form" hidden>
-          <h2>Set your path</h2>
+          <h2>First, four questions</h2>
           <p class="lead" style="margin:0">One path. No switching. Once set, it stays.</p>
-          <label class="field"><span class="label">Your path</span><input id="join-path" maxlength="80" placeholder="What you will do for thirty days" required></label>
-          <label class="field"><span class="label">Day one</span><input id="join-start" type="date" required></label>
+          <label class="field"><span class="label">1. What is your path?</span><input id="join-path" maxlength="80" placeholder="What you will do for thirty days" required></label>
+          <label class="field"><span class="label">2. What is success for you on day 30?</span><input id="join-goal" maxlength="200" placeholder="One clear line" required></label>
+          <label class="field"><span class="label">3. What time do you get up?</span><input id="join-wake" type="time" value="06:00" required></label>
+          <label class="field"><span class="label">4. When is day one?</span><input id="join-start" type="date" required></label>
           <button class="btn" id="join-go" type="submit">Begin</button>
         </form>
         <form class="card" id="log-form" hidden>
           <h2 id="log-title">Log today</h2>
+          <label class="check"><input id="log-up" type="checkbox"><span id="log-up-text">I was up on time</span></label>
           <label class="field"><span class="label">What you did</span><textarea id="log-did" maxlength="600" required></textarea></label>
           <label class="field"><span class="label">Your number today</span><input id="log-num" type="number" step="any" inputmode="decimal" placeholder="Orders, sales, euros. One number."></label>
           <button class="btn" id="log-go" type="submit">Save the day</button>
@@ -408,7 +413,7 @@ function appPage(m) {
       <p class="lead">Every runner, every day. Missed days show too.</p>
       <div class="scroll-x">
         <table class="board">
-          <thead><tr><th class="label">No.</th><th class="label">Runner</th><th class="label">Path</th><th class="label">Day</th><th class="label">Logged</th><th class="label">Missed</th><th class="label">Today</th><th class="label">Level</th></tr></thead>
+          <thead><tr><th class="label">No.</th><th class="label">Runner</th><th class="label">Path</th><th class="label">Day</th><th class="label">Logged</th><th class="label">Missed</th><th class="label">On time</th><th class="label">Today</th><th class="label">Level</th></tr></thead>
           <tbody id="board-rows"></tbody>
         </table>
       </div>
@@ -488,7 +493,8 @@ async function seatsLeft(env) {
 async function confirmMember(env, m) {
   if (m.verified) return;
   const admin = isAdmin(env, m.email);
-  const free = !admin && (await seatsLeft(env)) > 0 ? 1 : 0;
+  // Everyone who joins while Room One is free keeps a free account for good.
+  const free = !admin && (freeNow(env) || (await seatsLeft(env)) > 0) ? 1 : 0;
   const status = admin || free || subOk(m) || freeNow(env) ? "active" : "pending";
   await env.DB.prepare("UPDATE members SET verified = 1, free = ?, status = ? WHERE id = ?").bind(free, status, m.id).run();
 }
@@ -632,27 +638,28 @@ async function apiState(env, m) {
   const DB = env.DB, td = today();
   const [runners, logs, mine, teams, people] = await Promise.all([
     DB.prepare("SELECT id, name, level, path, start FROM members WHERE status = 'active' AND path IS NOT NULL ORDER BY id LIMIT 500").all(),
-    DB.prepare("SELECT l.member, l.day, l.num FROM logs l JOIN members mm ON mm.id = l.member WHERE mm.status = 'active'").all(),
-    DB.prepare("SELECT day, did, num FROM logs WHERE member = ?").bind(m.id).all(),
+    DB.prepare("SELECT l.member, l.day, l.num, l.up FROM logs l JOIN members mm ON mm.id = l.member WHERE mm.status = 'active'").all(),
+    DB.prepare("SELECT day, did, num, up FROM logs WHERE member = ?").bind(m.id).all(),
     DB.prepare("SELECT t.id, t.name, (SELECT COUNT(*) FROM team_members x WHERE x.team = t.id) AS n, EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?) AS mine FROM teams t ORDER BY t.id DESC LIMIT 200").bind(m.id).all(),
     DB.prepare("SELECT id, name, level, path FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
   ]);
   const byMember = new Map();
   for (const l of logs.results) {
     if (!byMember.has(l.member)) byMember.set(l.member, new Map());
-    byMember.get(l.member).set(l.day, l.num);
+    byMember.get(l.member).set(l.day, { num: l.num, up: l.up });
   }
   const board = runners.results.map((r) => {
     const d = dayNumber(r.start, td), days = byMember.get(r.id) || new Map();
-    let missed = 0;
+    let missed = 0, ontime = 0;
     for (let i = 1; i <= Math.min(30, d - 1); i++) if (!days.has(i)) missed++;
-    return { id: r.id, name: r.name, level: r.level, path: r.path, day: d, logged: days.size, missed, today: days.has(d) ? days.get(d) : null };
+    for (const v of days.values()) if (v.up) ontime++;
+    return { id: r.id, name: r.name, level: r.level, path: r.path, day: d, logged: days.size, missed, ontime, today: days.has(d) ? days.get(d).num : null };
   }).sort((a, b) => b.logged - a.logged || a.missed - b.missed || a.id - b.id);
   const days = {};
-  for (const l of mine.results) days[l.day] = { did: l.did, num: l.num };
+  for (const l of mine.results) days[l.day] = { did: l.did, num: l.num, up: !!l.up };
   const out = {
     today: td,
-    me: { id: m.id, name: m.name, level: m.level, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, start: m.start, day: dayNumber(m.start, td), days },
+    me: { id: m.id, name: m.name, level: m.level, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
     board,
     people: people.results,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, n: t.n, mine: !!t.mine })),
@@ -685,13 +692,16 @@ async function handleApi(req, env, url, m) {
 
   if (path === "/api/path") {
     const p = String(b.path || "").trim().replace(/\s+/g, " "), start = String(b.start || "");
+    const goal = String(b.goal || "").trim().replace(/\s+/g, " "), wake = String(b.wake || "");
     if (m.path) return json({ error: "Your path is set. One path, no switching." }, 409);
     if (p.length < 2 || p.length > 80) return json({ error: "Name your path in 2 to 80 letters." }, 400);
+    if (goal.length < 2 || goal.length > 200) return json({ error: "Say what success is for you, in 2 to 200 letters." }, 400);
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(wake)) return json({ error: "Pick the time you get up." }, 400);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start))) return json({ error: "Pick a start date." }, 400);
     const d = dayNumber(start, today());
     if (d > 1) return json({ error: "Day one cannot be in the past." }, 400);
     if (d < -60) return json({ error: "Start within the next two months." }, 400);
-    await DB.prepare("UPDATE members SET path = ?, start = ? WHERE id = ? AND path IS NULL").bind(p, start, m.id).run();
+    await DB.prepare("UPDATE members SET path = ?, goal = ?, wake = ?, start = ? WHERE id = ? AND path IS NULL").bind(p, goal, wake, start, m.id).run();
     return json({ ok: true });
   }
   if (path === "/api/log") {
@@ -701,8 +711,8 @@ async function handleApi(req, env, url, m) {
     if (did.length < 1 || did.length > 600) return json({ error: "Say what you did, in up to 600 letters." }, 400);
     const num = b.num === null || b.num === undefined || b.num === "" ? null : Number(b.num);
     if (num !== null && !Number.isFinite(num)) return json({ error: "Your number must be a number." }, 400);
-    await DB.prepare("INSERT INTO logs (member, day, did, num, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT(member, day) DO UPDATE SET did = excluded.did, num = excluded.num, ts = excluded.ts")
-      .bind(m.id, d, did, num, Date.now()).run();
+    await DB.prepare("INSERT INTO logs (member, day, did, num, up, ts) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(member, day) DO UPDATE SET did = excluded.did, num = excluded.num, up = excluded.up, ts = excluded.ts")
+      .bind(m.id, d, did, num, b.up ? 1 : 0, Date.now()).run();
     return json({ ok: true });
   }
   if (path === "/api/room") {
