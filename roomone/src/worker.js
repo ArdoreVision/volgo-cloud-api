@@ -220,7 +220,8 @@ ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body${opts.video ? ' class="onvideo"' : ""}>
+${opts.video ? `<div class="bg" aria-hidden="true"><video autoplay muted loop playsinline preload="auto" poster="/static/room.jpg"><source src="/static/room.mp4" type="video/mp4"></video></div>` : ""}
 ${body}
 </body>
 </html>`;
@@ -256,18 +257,15 @@ const emailForm = () => `<form class="gate-form" method="post" action="/join">
           <button class="btn big" type="submit">Enter</button>
         </div>
       </form>`;
-const priceShort = (free, until) => (free ? (until ? `Free until ${until}. Join before then and it stays free.` : "Free right now.") : "€30 a month, from day one.");
-function landingPage(m, free, until) {
-  const middle = m ? '<p class="gate-enter"><a class="btn big" href="/app">Enter</a></p>' : emailForm();
+function landingPage(m) {
   return layout("Room One", `<div class="intro" aria-hidden="true">${LOGO}</div>
 <main class="gate">
   <div class="gate-in">
-    <h1>Room One<span class="cur" aria-hidden="true"></span></h1>
-    <p class="gate-say">Thirty days. Show up every day. Earn your place in the room.</p>
-    ${middle}
-    <p class="gate-note">${priceShort(free, until)} <a href="/how">How it works</a></p>
+    <h1>Room One</h1>
+    <p class="gate-enter"><a class="btn join" href="${m ? "/app" : "/join"}">${m ? "Enter" : "Join"}</a></p>
   </div>
-</main>`);
+  <p class="gate-links">${m ? "" : '<a href="/login">Log in</a>'}<a href="/how">How it works</a></p>
+</main>`, { video: true });
 }
 /** Why join, in plain words: what you do, what you get, what opens after day 30, what it costs. */
 function howPage(m, free, until) {
@@ -306,7 +304,7 @@ function authPage(title, label, inner, m) {
   <h1>${esc(title)}</h1>
   ${inner}
 </main>
-${footer()}`, { noindex: true });
+${footer()}`, { noindex: true, video: true });
 }
 const field = (label, name, type, extra = "") =>
   `<label class="field"><span class="label">${label}</span><input id="f-${name}" name="${name}" type="${type}" required ${extra}></label>`;
@@ -1343,7 +1341,7 @@ async function route(req, env) {
     return handleApi(req, env, url, m);
   }
 
-  if (path === "/") return html(landingPage(m, freeNow(env), freeUntilText(env)));
+  if (path === "/") return html(landingPage(m));
   if (path === "/how") return html(howPage(m, freeNow(env), freeUntilText(env)));
   if (path === "/terms") return html(termsPage(m, freeNow(env), freeUntilText(env)));
   if (path === "/privacy") return html(privacyPage(m));
