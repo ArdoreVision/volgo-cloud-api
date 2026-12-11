@@ -73,11 +73,11 @@
 
   /* ---------- program ---------- */
   function renderProgram() {
-    var me = S.me, days = me.days || {}, grid = $("days"), i, cls, logged = 0, missed = 0;
+    var me = S.me, days = me.days || {}, grid = $("days"), i, cls, logged = 0, missed = 0, up = 0;
     grid.textContent = "";
     for (i = 1; i <= 30; i++) {
       cls = "";
-      if (days[i]) { cls = "done"; logged++; }
+      if (days[i]) { cls = "done"; logged++; if (days[i].up) up++; }
       else if (me.path && i < me.day) { cls = "missed"; missed++; }
       if (me.path && i === me.day) cls += " today";
       grid.appendChild(el("span", { class: cls.trim(), text: String(i) }));
@@ -85,7 +85,10 @@
     $("t-day").textContent = String(Math.max(0, Math.min(30, me.day || 0)));
     $("t-logged").textContent = String(logged);
     $("t-missed").textContent = String(missed);
+    $("t-up").textContent = String(up);
     $("run-path").textContent = me.path || "No path set yet.";
+    $("run-goal").textContent = me.path ? "Day 30: " + (me.goal || "") + (me.wake ? " \u00b7 Up at " + me.wake : "") : "";
+    $("log-up-text").textContent = me.wake ? "I was up at " + me.wake : "I was up on time";
     var steps = document.querySelectorAll("#ladder div"), lv = rank();
     for (i = 0; i < steps.length; i++) steps[i].className = Number(steps[i].getAttribute("data-step")) === lv ? "here" : "";
 
@@ -106,6 +109,7 @@
     else $("log-note").textContent = "Only today can be logged. A missed day stays missed.";
     if (open && formDay !== d) {
       formDay = d;
+      $("log-up").checked = !!(days[d] && days[d].up);
       $("log-did").value = days[d] ? days[d].did || "" : "";
       $("log-num").value = days[d] && days[d].num != null ? days[d].num : "";
     }
@@ -113,16 +117,17 @@
   $("join-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var path = $("join-path").value.trim(), start = $("join-start").value;
-    if (!path || !start) return;
+    var goal = $("join-goal").value.trim(), wake = $("join-wake").value;
+    if (!path || !start || !goal || !wake) return;
     $("join-go").disabled = true;
-    api("/api/path", { path: path, start: start }).then(load, fail).then(function () { $("join-go").disabled = false; });
+    api("/api/path", { path: path, goal: goal, wake: wake, start: start }).then(load, fail).then(function () { $("join-go").disabled = false; });
   });
   $("log-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var did = $("log-did").value.trim(), raw = $("log-num").value;
     if (!did) return;
     $("log-go").disabled = true;
-    api("/api/log", { did: did, num: raw === "" ? null : Number(raw) }).then(load, fail).then(function () { $("log-go").disabled = false; });
+    api("/api/log", { did: did, num: raw === "" ? null : Number(raw), up: $("log-up").checked }).then(load, fail).then(function () { $("log-go").disabled = false; });
   });
 
   /* ---------- board ---------- */
@@ -137,6 +142,7 @@
         el("td", { class: "n", text: Math.max(0, Math.min(30, r.day)) + "/30" }),
         el("td", { class: "n", text: String(r.logged) }),
         el("td", { class: "n", text: String(r.missed) }),
+        el("td", { class: "n", text: String(r.ontime) }),
         el("td", { class: "n", text: r.today != null ? String(r.today) : "–" }),
         el("td", { text: LEVEL[r.level] })));
     });
