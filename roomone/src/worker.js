@@ -172,7 +172,12 @@ async function stripe(env, path, params) {
   if (!r.ok) throw new Error(`Stripe ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
   return j;
 }
+/** The day the affiliate job opens: AFFILIATE_FROM, or else the day the free months end. */
+const affiliateFrom = (env) => (isDate(env.AFFILIATE_FROM) ? env.AFFILIATE_FROM : (isDate(env.FREE_UNTIL) ? env.FREE_UNTIL : "2027-01-01"));
+/** The affiliate job is for the top level, from its opening day. The owner always sees it. */
+const affiliateOpen = (env, m) => !!m && (!!m.admin || (rank(m) >= 2 && today() >= affiliateFrom(env)));
 /** The affiliate share of each payment, in percent. Set AFFILIATE_PERCENT to change it. */
+const affDate = (env) => new Date(affiliateFrom(env) + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const affiliatePercent = (env) => { const n = Number(env.AFFILIATE_PERCENT); return Number.isFinite(n) && n >= 0 && n <= 90 ? n : 20; };
 /**
  * Records every paid Stripe invoice of members who joined through someone's link, once per invoice,
@@ -275,6 +280,8 @@ const ICONS = {
   people: '<circle cx="6" cy="5.4" r="2.3"/><path d="M1.8 13c.4-2.3 2-3.6 4.2-3.6s3.8 1.3 4.2 3.6M10.7 3.3a2.3 2.3 0 0 1 0 4.3M12.1 9.7c1.2.5 1.9 1.6 2.2 3.3"/>',
   chat: '<path d="M3.2 3h9.6A1.7 1.7 0 0 1 14.5 4.7v5.1a1.7 1.7 0 0 1-1.7 1.7H8.2l-3.3 2.4v-2.4H3.2a1.7 1.7 0 0 1-1.7-1.7V4.7A1.7 1.7 0 0 1 3.2 3z"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
+  turn: '<path d="M2.6 8a5.4 5.4 0 0 1 9.4-3.6M13.4 8A5.4 5.4 0 0 1 4 11.6M12.3 1.9v2.8H9.5M3.7 14.1v-2.8h2.8"/>',
+  user: '<circle cx="8" cy="5.3" r="2.8"/><path d="M2.6 14c.5-2.9 2.6-4.5 5.4-4.5s4.9 1.6 5.4 4.5"/>',
   photo: '<rect x="1.8" y="3" width="12.4" height="10" rx="2.2"/><circle cx="5.7" cy="6.6" r="1.2"/><path d="M14.2 10.4l-3.4-3.3-6.2 5.9"/>',
 };
 const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -309,7 +316,6 @@ function whatPage(m, free, until, ref) {
     <li><b>People for your work.</b> Do you have a job to do? Here you find the people who fix it.</li>
     <li><b>Business inside the platform.</b> You build, sell and team up here.</li>
     <li><b>A system for your day.</b> A dashboard, short tasks and a chat that keep you at work.</li>
-    <li><b>An affiliate job that is always open.</b> Share your own link. When someone joins through it and pays, you get a share of what they pay.</li>
   </ul>
 
   <h2>First: The Big 30</h2>
@@ -458,7 +464,7 @@ function termsPage(m, free, until, env) {
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Affiliate</h2>
-  <p>Every member gets a personal link. When someone joins through your link and pays for Room One, you get ${affiliatePercent(env)}% of every payment they make, for as long as they pay. Free accounts pay nothing, so they bring no commission. There is one level only: you earn nothing on the people your referrals bring.</p>
+  <p>From ${affDate(env)}, members we invite to the highest level get a personal link. Nobody else has an affiliate link, and a link from anyone else brings no commission. When someone joins through your link and pays for Room One, you get ${affiliatePercent(env)}% of every payment they make, for as long as they pay. Free accounts pay nothing, so they bring no commission. There is one level only: you earn nothing on the people your referrals bring.</p>
   <p>We pay out by bank transfer once a month, by agreement with you. You are responsible for your own taxes on what you earn. Always say that it is your own link, for example with "affiliate link" in your post or bio. Do not spam, do not make promises about income, and do not pay for or fake sign-ups. We may hold back commission that comes from fake or self-made accounts, and we may change the share for payments that come after the change.</p>
   <h2>Conduct</h2>
   <p>Be honest about your numbers. No threats, hate, harassment, scams or illegal offers. Do not share what other members write outside the platform. We may remove messages and close accounts that break these rules.</p>
@@ -493,7 +499,7 @@ function privacyPage(m) {
 ${footer()}`);
 }
 
-function appPage(m) {
+function appPage(m, env) {
   return layout("Room One", `<div class="splash" id="splash" role="status" aria-label="Loading Room One">${LOGO}</div>
 <div class="app" id="app">
   <nav class="rail" aria-label="Spaces">
@@ -510,8 +516,8 @@ function appPage(m) {
         <nav class="nav" aria-label="You">
           <span class="cat">You</span>
           <button type="button" class="ch" data-view="program" aria-current="true">${icon("dash")}<span>Dashboard</span></button>
+          <button type="button" class="ch" data-view="profile">${icon("user")}<span>My profile</span></button>
           <button type="button" class="ch" data-view="training">${icon("book")}<span>Training</span></button>
-          <button type="button" class="ch" data-view="affiliate">${icon("link")}<span>Affiliate</span></button>
         </nav>
         <nav class="nav" aria-label="The Big 30">
           <span class="cat">The Big 30</span>
@@ -526,6 +532,7 @@ function appPage(m) {
         ${rank(m) >= 2 ? `<nav class="nav" id="nav-top" aria-label="Restricted">
           <span class="cat">Restricted</span>
           <button type="button" class="ch" data-room="restricted"><i>#</i><span>restricted</span></button>
+          <button type="button" class="ch" data-view="affiliate">${icon("link")}<span>Affiliate</span>${affiliateOpen(env, m) ? "" : `<small>From ${affDate(env).replace(/ \d{4}$/, "")}</small>`}</button>
         </nav>` : ""}
         <nav class="nav" aria-label="Owner" data-admin hidden>
           <span class="cat">Owner</span>
@@ -858,6 +865,53 @@ function appPage(m) {
       <h1 id="account-no"></h1>
       <p class="lead" id="account-email"></p>
       <p class="note" id="account-state" style="margin-top:6px"></p>
+      <form class="card pf" id="profile-form">
+        <h2>Your profile</h2>
+        <p class="note" style="margin-top:-8px">This is your business card. People see it when they click your name.</p>
+        <div class="av-edit">
+          <span class="av huge" id="me-av"></span>
+          <div class="av-acts">
+            <label class="btn ghost file-btn">Upload a photo<input type="file" id="av-file" accept="image/*"></label>
+            <button type="button" class="btn ghost" id="av-remove" hidden>Remove photo</button>
+            <small class="help">A clear photo of your face works best.</small>
+          </div>
+        </div>
+        <label class="field"><span class="label">Bio</span><textarea id="pf-bio" maxlength="300" placeholder="Example: I run a pet webshop and help others with product pages."></textarea><small class="help">Up to 300 letters. Who you are and what you do.</small></label>
+        <label class="field"><span class="label">Skills</span><input id="pf-skills" maxlength="400" placeholder="Example: Shopify, TikTok ads, copywriting"><small class="help">Put a comma between them. Up to 12.</small></label>
+        <fieldset class="socials"><legend class="label">Your socials and links</legend>
+          <div class="grid2">
+            <label class="field"><span class="label">Instagram</span><input id="pf-instagram" maxlength="200" autocapitalize="none" spellcheck="false" placeholder="@yourname"></label>
+            <label class="field"><span class="label">TikTok</span><input id="pf-tiktok" maxlength="200" autocapitalize="none" spellcheck="false" placeholder="@yourname"></label>
+            <label class="field"><span class="label">X</span><input id="pf-x" maxlength="200" autocapitalize="none" spellcheck="false" placeholder="@yourname"></label>
+            <label class="field"><span class="label">YouTube</span><input id="pf-youtube" maxlength="200" autocapitalize="none" spellcheck="false" placeholder="@yourchannel"></label>
+            <label class="field"><span class="label">LinkedIn</span><input id="pf-linkedin" maxlength="200" autocapitalize="none" spellcheck="false" placeholder="linkedin.com/in/yourname"></label>
+            <label class="field"><span class="label">Website</span><input id="pf-website" maxlength="200" autocapitalize="none" spellcheck="false" placeholder="https://yourshop.com"></label>
+          </div>
+          <small class="help">Write your @name or paste a link. Leave empty what you do not use.</small>
+        </fieldset>
+        <label class="check"><input type="checkbox" id="pf-private"><span><b>Private account.</b> Only people you accept see your bio, skills, links and work. Everyone still sees your name, photo and level.</span></label>
+        <p class="note">Your level: <b id="pf-level"></b>. Your level goes up when you finish The Big 30. You cannot set it yourself.</p>
+        <div class="acts"><button class="btn" type="submit">Save my profile</button><button type="button" class="btn ghost" id="pf-card">See my card</button></div>
+      </form>
+      <div class="cols">
+        <div class="card" id="work-card">
+          <h2>Your work</h2>
+          <p class="note" style="margin-top:-8px">Show what you made: a shop, a video, a result. With a link and a photo if you like.</p>
+          <div class="work-rows" id="work-rows"></div>
+          <form class="work-add" id="work-form">
+            <label class="field"><span class="label">Title</span><input id="wk-title" maxlength="60" placeholder="Example: My pet webshop" required></label>
+            <label class="field"><span class="label">Link (if you have one)</span><input id="wk-link" maxlength="200" autocapitalize="none" spellcheck="false" placeholder="https://"></label>
+            <label class="field"><span class="label">One line about it</span><input id="wk-about" maxlength="200" placeholder="Example: 120 orders in the first month."></label>
+            <label class="btn ghost file-btn" id="wk-photo-btn">Add a photo<input type="file" id="wk-file" accept="image/*"></label>
+            <button class="btn" type="submit">Add to my work</button>
+          </form>
+        </div>
+        <div class="card" id="follow-card">
+          <h2>Followers</h2>
+          <p class="note" id="follow-counts" style="margin-top:-8px"></p>
+          <div id="follow-req"></div>
+        </div>
+      </div>
       <div class="cols">
         <form class="card" id="card-form">
           <h2>Your card</h2>
@@ -887,6 +941,15 @@ function appPage(m) {
       <p class="lead" style="margin-top:28px">To close your account, write to <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
     </section>
 
+    <section class="view" id="v-profile" hidden>
+      <div class="pv-head">
+        <span class="av huge" id="pv-av"></span>
+        <div class="pv-who"><h1 id="pv-name"></h1><p class="lead" id="pv-handle"></p><p class="note" id="pv-counts"></p></div>
+        <div class="acts" id="pv-acts"></div>
+      </div>
+      <div id="pv-body"></div>
+    </section>
+
     <section class="view" id="v-members" hidden>
       <h1>The members.</h1>
       <p class="lead">See who shows up, and set who moves on. A member sees a room only from the level it belongs to.</p>
@@ -905,17 +968,33 @@ function appPage(m) {
     </div>
   </div>
   <div class="shade" id="shade" hidden></div>
-  <div class="pop" id="pop" role="dialog" aria-modal="true" aria-labelledby="pop-name" hidden>
-    <span class="av big" id="pop-av"></span>
-    <b id="pop-name"></b>
-    <span class="pop-line" id="pop-handle"></span>
-    <span class="pop-line" id="pop-path"></span>
-    <div class="pop-card" id="pop-card"></div>
-    <div class="acts">
-      <button class="btn" id="pop-msg" type="button">Send a warm intro</button>
-      <button class="btn ghost" id="pop-close" type="button">Close</button>
+  <div class="pop vcard" id="pop" role="dialog" aria-modal="true" aria-labelledby="pop-name" hidden>
+    <div class="flip" id="pop-flip">
+      <div class="face front" id="pop-front">
+        <div class="vc-top">
+          <span class="av big" id="pop-av"></span>
+          <div class="vc-who"><b id="pop-name"></b><span class="pop-line" id="pop-handle"></span></div>
+          <span class="vc-lvl" id="pop-level"></span>
+        </div>
+        <p class="vc-bio" id="pop-bio"></p>
+        <div class="vc-skills" id="pop-skills"></div>
+        <div class="pop-card" id="pop-card"></div>
+        <div class="vc-social" id="pop-social"></div>
+        <div class="vc-foot"><span class="vc-mark">${LOGO}<span>Room One</span></span><button type="button" class="vc-turn" id="pop-turn">Turn over ${icon("turn")}</button></div>
+      </div>
+      <div class="face back" id="pop-back">
+        <span class="vc-logo">${LOGO}</span>
+        <button class="btn vc-follow" id="pop-follow" type="button">Follow</button>
+        <p class="vc-counts" id="pop-counts"></p>
+        <div class="vc-acts">
+          <button class="btn ghost" id="pop-msg" type="button">Send a warm intro</button>
+          <button class="btn ghost" id="pop-work" type="button">See profile and work</button>
+        </div>
+        <div class="vc-foot"><button class="btn ghost" id="pop-close" type="button">Close</button><button type="button" class="vc-turn" id="pop-turn-back">Turn over ${icon("turn")}</button></div>
+      </div>
     </div>
   </div>
+</div>
 </div>
 <script src="/static/app.js" defer></script>`, { app: true, noindex: true });
 }
@@ -955,7 +1034,11 @@ function checkRun(b, td) {
 async function findReferrer(env, username) {
   username = String(username || "").toLowerCase().replace(/^@/, "");
   if (!USERNAME.test(username)) return null;
-  return env.DB.prepare("SELECT id, name, username FROM members WHERE username = ? AND status = 'active' AND verified = 1").bind(username).first();
+  const r = await env.DB.prepare("SELECT * FROM members WHERE username = ? AND status = 'active' AND verified = 1").bind(username).first();
+  if (!r) return null;
+  r.admin = isAdmin(env, r.email);
+  // Only a link of someone who has the affiliate job brings a referral.
+  return affiliateOpen(env, r) ? { id: r.id, name: r.name, username: r.username } : null;
 }
 /** Sign-up in three steps on one address: email, the four questions, then name and password. */
 async function handleJoin(req, env, url) {
@@ -1113,7 +1196,7 @@ async function roomFor(env, m, raw) {
 
 async function apiState(env, m) {
   const DB = env.DB, td = today(), lvl = rank(m);
-  const [mine, teams, people] = await Promise.all([
+  const [mine, teams, people, fl] = await Promise.all([
     DB.prepare("SELECT day, did, num, up FROM logs WHERE member = ?").bind(m.id).all(),
     lvl < 1 ? Promise.resolve({ results: [] }) : DB.prepare(`SELECT t.id, t.name, t.about, t.open,
         (SELECT COUNT(*) FROM team_members x WHERE x.team = t.id) AS n,
@@ -1122,7 +1205,8 @@ async function apiState(env, m) {
       FROM teams t
       WHERE t.open = 1 OR EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?1) OR EXISTS(SELECT 1 FROM team_invites i WHERE i.team = t.id AND i.member = ?1)
       ORDER BY t.id DESC LIMIT 300`).bind(m.id).all(),
-    DB.prepare("SELECT id, name, username, email, level, verified, path, builds, seeking, offering FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
+    DB.prepare("SELECT id, name, username, email, level, verified, path, builds, seeking, offering, skills, avatar, private FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
+    DB.prepare("SELECT follower, followed, ok FROM follows WHERE follower = ? OR followed = ?").bind(m.id, m.id).all(),
   ]);
   // Newest message per room this member can read, so the client can mark unread rooms.
   const open = Object.keys(ROOM_LEVEL).filter((r) => lvl >= ROOM_LEVEL[r] && (r !== "restricted" || m.admin || !!m.free || subOk(m) || freeNow(env)));
@@ -1156,6 +1240,12 @@ async function apiState(env, m) {
     tasks: taskRows.results.map((t) => ({ id: t.id, text: t.text, made: t.made, done: t.done })),
     money: { entries: moneyRows.results.map((e) => ({ id: e.id, date: e.date, kind: e.kind, cents: e.cents, note: e.note || "" })), month: sums.month, last: sums.last },
   };
+  const followOk = new Set(), followAsked = new Set();
+  let followers = 0, requests = 0, following = 0;
+  for (const f of fl.results) {
+    if (f.follower === m.id) { if (f.ok) { followOk.add(f.followed); following++; } else followAsked.add(f.followed); }
+    else if (f.ok) followers++; else requests++;
+  }
   const out = {
     today: td,
     me: { id: m.id, name: m.name, level: lvl, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
@@ -1171,7 +1261,13 @@ async function apiState(env, m) {
     levels: LEVEL_NAMES.slice(0, lvl >= 2 ? 3 : 2),
     rooms: lvl >= 2 ? TOP_ROOMS : {},
     // A level above the viewer's own reach is shown as Room One: later rooms stay out of sight until you are invited.
-    people: people.results.map((p) => ({ id: p.id, name: p.name, username: p.username || "", level: Math.min(p.level, lvl >= 2 ? 2 : 1), path: p.path, builds: p.builds || "", seeking: p.seeking || "", offering: p.offering || "", owner: isAdmin(env, p.email) && !!p.verified })),
+    people: people.results.map((p) => {
+      // A private account shows only its name, photo and level to people who do not follow it.
+      const open = !p.private || m.admin || followOk.has(p.id);
+      return { id: p.id, name: p.name, username: p.username || "", level: Math.min(p.level, lvl >= 2 ? 2 : 1), path: open ? p.path : null,
+        builds: open ? p.builds || "" : "", seeking: open ? p.seeking || "" : "", offering: open ? p.offering || "" : "", skills: open ? listOf(p.skills) : [],
+        av: p.avatar || 0, private: !!p.private, follow: followOk.has(p.id) ? "ok" : (followAsked.has(p.id) ? "asked" : ""), owner: isAdmin(env, p.email) && !!p.verified };
+    }),
     latest,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
     topics: TOPICS,
@@ -1181,7 +1277,10 @@ async function apiState(env, m) {
   out.me.email = m.email;
   out.me.username = m.username || "";
   out.me.builds = m.builds || ""; out.me.seeking = m.seeking || ""; out.me.offering = m.offering || "";
+  out.me.bio = m.bio || ""; out.me.skills = listOf(m.skills); out.me.socials = objOf(m.socials); out.me.av = m.avatar || 0; out.me.private = !!m.private;
+  out.me.followers = followers; out.me.following = following; out.me.requests = requests;
   out.tags = TAGS;
+  out.affiliate = affiliateOpen(env, m) ? "open" : (rank(m) >= 2 ? affDate(env) : "");
   if (m.admin) {
     // The owner sees who shows up: the run day, days logged and GMs on time.
     const [all, runs] = await Promise.all([
@@ -1193,6 +1292,122 @@ async function apiState(env, m) {
       day: dayNumber(x.start, td), logged: run.has(x.id) ? run.get(x.id).logged : 0, ontime: run.has(x.id) ? run.get(x.id).ontime || 0 : 0 }));
   }
   return json(out);
+}
+
+/* ---------- profiles ---------- */
+const listOf = (v) => { try { const a = JSON.parse(v || "[]"); return Array.isArray(a) ? a.map(String) : []; } catch { return []; } };
+const objOf = (v) => { try { const o = JSON.parse(v || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } };
+/** Each social: the hosts a link may point at, how a bare handle becomes a link, and the help shown when it is wrong. */
+const SOCIALS = {
+  instagram: { name: "Instagram", hosts: ["instagram.com"], handle: (h) => `https://instagram.com/${h}`, help: "give your @name or a link to instagram.com." },
+  tiktok: { name: "TikTok", hosts: ["tiktok.com"], handle: (h) => `https://www.tiktok.com/@${h}`, help: "give your @name or a link to tiktok.com." },
+  x: { name: "X", hosts: ["x.com", "twitter.com"], handle: (h) => `https://x.com/${h}`, help: "give your @name or a link to x.com." },
+  youtube: { name: "YouTube", hosts: ["youtube.com", "youtu.be"], handle: (h) => `https://www.youtube.com/@${h}`, help: "give your @name or a link to youtube.com." },
+  linkedin: { name: "LinkedIn", hosts: ["linkedin.com"], handle: (h) => `https://www.linkedin.com/in/${h}`, help: "give your profile name or a link to linkedin.com." },
+  website: { name: "Website", hosts: null, handle: null, help: "give a full link, like https://yoursite.com." },
+};
+/** A safe web link: http or https, no password in it, at most 200 characters. */
+function webLink(v) {
+  v = String(v || "").trim();
+  if (!v || v.length > 200) return null;
+  if (!/^https?:\/\//i.test(v)) v = "https://" + v;
+  let u;
+  try { u = new URL(v); } catch { return null; }
+  if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password || !u.hostname.includes(".")) return null;
+  return u.href.length <= 220 ? u.href : null;
+}
+function socialUrl(kind, v) {
+  const s = SOCIALS[kind];
+  const h = /^@?([A-Za-z0-9._-]{1,40})$/.exec(v);
+  if (h && s.handle && !v.includes(".com")) return s.handle(h[1]);
+  const u = webLink(v);
+  if (!u) return null;
+  if (!s.hosts) return u;
+  const host = new URL(u).hostname.toLowerCase().replace(/^(www\.|m\.)/, "");
+  return s.hosts.some((x) => host === x || host.endsWith("." + x)) ? u : null;
+}
+async function canSeeProfile(env, m, id) {
+  if (id === m.id || m.admin) return true;
+  const t = await env.DB.prepare("SELECT private FROM members WHERE id = ? AND status = 'active'").bind(id).first();
+  if (!t) return false;
+  if (!t.private) return true;
+  return !!(await env.DB.prepare("SELECT 1 AS y FROM follows WHERE follower = ? AND followed = ? AND ok = 1").bind(m.id, id).first());
+}
+function photoResponse(ph) {
+  // D1 hands a BLOB back as a list of bytes.
+  return new Response(new Uint8Array(ph.data), { headers: { "Content-Type": ph.mime, "Cache-Control": "private, max-age=86400", "Content-Disposition": "inline", ...HEADERS, "Content-Security-Policy": "default-src 'none'; sandbox" } });
+}
+async function getProfile(env, m, raw) {
+  const DB = env.DB, u = String(raw || "").trim().toLowerCase().replace(/^@/, "");
+  const t = /^\d{1,9}$/.test(u)
+    ? await DB.prepare("SELECT * FROM members WHERE id = ? AND status = 'active'").bind(Number(u)).first()
+    : USERNAME.test(u) ? await DB.prepare("SELECT * FROM members WHERE username = ? AND status = 'active'").bind(u).first() : null;
+  if (!t) return json({ error: "That member is not there." }, 404);
+  const self = t.id === m.id, lvl = rank(m), owner = isAdmin(env, t.email) && !!t.verified;
+  const [fol, mine, counts] = await Promise.all([
+    DB.prepare("SELECT ok FROM follows WHERE follower = ? AND followed = ?").bind(m.id, t.id).first(),
+    DB.prepare("SELECT ok FROM follows WHERE follower = ? AND followed = ?").bind(t.id, m.id).first(),
+    DB.prepare("SELECT (SELECT COUNT(*) FROM follows WHERE followed = ?1 AND ok = 1) AS followers, (SELECT COUNT(*) FROM follows WHERE follower = ?1 AND ok = 1) AS following").bind(t.id).first(),
+  ]);
+  const open = self || m.admin || !t.private || !!(fol && fol.ok);
+  const level = owner ? 2 : Math.min(t.level, lvl >= 2 ? 2 : 1);
+  const out = { id: t.id, name: t.name, username: t.username || "", level, owner, av: t.avatar || 0, private: !!t.private, self, open,
+    follow: fol ? (fol.ok ? "ok" : "asked") : "", followsYou: !!(mine && mine.ok), followers: counts.followers, following: counts.following,
+    canMessage: !self && lvl >= 1 && level >= 1 };
+  if (!open) return json(out);
+  const [work, flw, fing] = await Promise.all([
+    DB.prepare("SELECT id, title, link, about, photo FROM work WHERE member = ? ORDER BY id DESC LIMIT 24").bind(t.id).all(),
+    DB.prepare("SELECT mm.id, mm.name, mm.username, mm.avatar FROM follows f JOIN members mm ON mm.id = f.follower WHERE f.followed = ? AND f.ok = 1 AND mm.status = 'active' ORDER BY f.ts DESC LIMIT 200").bind(t.id).all(),
+    DB.prepare("SELECT mm.id, mm.name, mm.username, mm.avatar FROM follows f JOIN members mm ON mm.id = f.followed WHERE f.follower = ? AND f.ok = 1 AND mm.status = 'active' ORDER BY f.ts DESC LIMIT 200").bind(t.id).all(),
+  ]);
+  const small = (r) => ({ id: r.id, name: r.name, username: r.username || "", av: r.avatar || 0 });
+  Object.assign(out, { bio: t.bio || "", skills: listOf(t.skills), socials: objOf(t.socials), path: t.path || "", builds: t.builds || "", seeking: t.seeking || "", offering: t.offering || "",
+    work: work.results.map((w) => ({ id: w.id, title: w.title, link: w.link || "", about: w.about || "", photo: !!w.photo })),
+    followerList: flw.results.map(small), followingList: fing.results.map(small) });
+  if (self) out.requests = (await DB.prepare("SELECT mm.id, mm.name, mm.username, mm.avatar FROM follows f JOIN members mm ON mm.id = f.follower WHERE f.followed = ? AND f.ok = 0 AND mm.status = 'active' ORDER BY f.ts LIMIT 200").bind(t.id).all()).results.map(small);
+  return json(out);
+}
+/** Reads one uploaded picture from a form: its bytes and kind, or an error answer. */
+async function formPhoto(f, need) {
+  const file = f.get("file");
+  if (!file || typeof file === "string" || file.size === 0) return need ? { err: json({ error: "Pick a photo first." }, 400) } : {};
+  if (file.size > PHOTO_MAX) return { err: json({ error: "That photo is too big. Pick a smaller one." }, 413) };
+  const bytes = new Uint8Array(await file.arrayBuffer()), mime = photoKind(bytes);
+  if (!mime) return { err: json({ error: "Send a photo as JPEG, PNG or WebP." }, 415) };
+  const w = Math.round(Number(f.get("w"))), h = Math.round(Number(f.get("h")));
+  return { bytes, mime, w: w >= 1 && w <= 8000 ? w : null, h: h >= 1 && h <= 8000 ? h : null };
+}
+async function readForm(req) {
+  if (Number(req.headers.get("Content-Length") || 0) > PHOTO_MAX + 16384) return { err: json({ error: "That photo is too big. Pick a smaller one." }, 413) };
+  try { return { f: await req.formData() }; } catch { return { err: json({ error: "That did not come through. Try again." }, 400) }; }
+}
+async function postAvatar(req, env, m) {
+  const { f, err } = await readForm(req);
+  if (err) return err;
+  const ph = await formPhoto(f, true);
+  if (ph.err) return ph.err;
+  const r = await env.DB.prepare("INSERT INTO photos (room, member, mime, w, h, data, ts) VALUES ('avatar', ?, ?, ?, ?, ?, ?)").bind(m.id, ph.mime, ph.w, ph.h, ph.bytes.buffer, Date.now()).run();
+  const ops = [env.DB.prepare("UPDATE members SET avatar = ? WHERE id = ?").bind(r.meta.last_row_id, m.id)];
+  if (m.avatar) ops.push(env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(m.avatar));
+  await env.DB.batch(ops);
+  return json({ ok: true, av: r.meta.last_row_id });
+}
+async function postWork(req, env, m) {
+  const DB = env.DB, { f, err } = await readForm(req);
+  if (err) return err;
+  const title = String(f.get("title") || "").trim().replace(/\s+/g, " "), about = String(f.get("about") || "").trim().replace(/\s+/g, " "), rawLink = String(f.get("link") || "").trim();
+  if (title.length < 1 || title.length > 60) return json({ error: "Give your work a title of 1 to 60 letters." }, 400);
+  if (about.length > 200) return json({ error: "Keep the line about it under 200 letters." }, 400);
+  const link = rawLink ? webLink(rawLink) : null;
+  if (rawLink && !link) return json({ error: "The link must be a web address, like https://yourshop.com." }, 400);
+  const n = await DB.prepare("SELECT COUNT(*) AS c FROM work WHERE member = ?").bind(m.id).first();
+  if (n && n.c >= 24) return json({ error: "24 pieces of work is the limit. Remove one first." }, 409);
+  const ph = await formPhoto(f, false);
+  if (ph.err) return ph.err;
+  let photo = null;
+  if (ph.bytes) photo = (await DB.prepare("INSERT INTO photos (room, member, mime, w, h, data, ts) VALUES ('work', ?, ?, ?, ?, ?, ?)").bind(m.id, ph.mime, ph.w, ph.h, ph.bytes.buffer, Date.now()).run()).meta.last_row_id;
+  await DB.prepare("INSERT INTO work (member, title, link, about, photo, ts) VALUES (?, ?, ?, ?, ?, ?)").bind(m.id, title, link, about || null, photo, Date.now()).run();
+  return json({ ok: true });
 }
 
 /* ---------- photos in chats ---------- */
@@ -1273,6 +1488,7 @@ async function handleApi(req, env, url, m) {
     }
     return json(out);
   }
+  if (path === "/api/affiliate" && !post && !affiliateOpen(env, m)) return json({ error: `The affiliate job opens on ${affDate(env)}.`, closed: true }, 403);
   if (path === "/api/affiliate" && !post) {
     await syncReferrals(env, m.id);
     const [joined, paying, earned, paid] = await Promise.all([
@@ -1305,11 +1521,25 @@ async function handleApi(req, env, url, m) {
     const id = Number(url.searchParams.get("id"));
     const ph = Number.isInteger(id) && id > 0 ? await DB.prepare("SELECT room, mime, data FROM photos WHERE id = ?").bind(id).first() : null;
     if (!ph || !(await canSeeRoom(env, m, ph.room))) return json({ error: "That photo is not there." }, 404);
-    // D1 hands a BLOB back as a list of bytes.
-    return new Response(new Uint8Array(ph.data), { headers: { "Content-Type": ph.mime, "Cache-Control": "private, max-age=86400", "Content-Disposition": "inline", ...HEADERS, "Content-Security-Policy": "default-src 'none'; sandbox" } });
+    return photoResponse(ph);
   }
+  if (path === "/api/avatar" && !post) {
+    const id = Number(url.searchParams.get("id"));
+    const ph = Number.isInteger(id) && id > 0 ? await DB.prepare("SELECT p.mime, p.data FROM members mm JOIN photos p ON p.id = mm.avatar WHERE mm.id = ? AND mm.status = 'active'").bind(id).first() : null;
+    if (!ph) return json({ error: "No photo." }, 404);
+    return photoResponse(ph);
+  }
+  if (path === "/api/workphoto" && !post) {
+    const id = Number(url.searchParams.get("id"));
+    const w = Number.isInteger(id) && id > 0 ? await DB.prepare("SELECT w.member, p.mime, p.data FROM work w JOIN photos p ON p.id = w.photo WHERE w.id = ?").bind(id).first() : null;
+    if (!w || !(await canSeeProfile(env, m, w.member))) return json({ error: "No photo." }, 404);
+    return photoResponse(w);
+  }
+  if (path === "/api/profile" && !post) return getProfile(env, m, url.searchParams.get("u"));
   if (!post) return json({ error: "Not found." }, 404);
   if (path === "/api/photo") return postPhoto(req, env, m);
+  if (path === "/api/account/avatar") return postAvatar(req, env, m);
+  if (path === "/api/work") return postWork(req, env, m);
 
   let b;
   try { b = await readJson(req); } catch { return json({ error: "That did not come through. Try again." }, 400); }
@@ -1491,6 +1721,69 @@ async function handleApi(req, env, url, m) {
     await DB.prepare("UPDATE members SET builds = ?, seeking = ?, offering = ? WHERE id = ?").bind(builds || null, seeking || null, offering || null, m.id).run();
     return json({ ok: true });
   }
+  if (path === "/api/account/profile") {
+    const bio = String(b.bio || "").trim().replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n");
+    if (bio.length > 300) return json({ error: "Keep your bio under 300 letters." }, 400);
+    const raw = Array.isArray(b.skills) ? b.skills : String(b.skills || "").split(",");
+    const skills = [...new Set(raw.map((x) => String(x).trim().replace(/\s+/g, " ")).filter(Boolean))];
+    if (skills.length > 12) return json({ error: "Twelve skills at most." }, 400);
+    if (skills.some((x) => x.length > 30)) return json({ error: "Keep each skill under 30 letters." }, 400);
+    const socials = {}, given = b.socials && typeof b.socials === "object" ? b.socials : {};
+    for (const k of Object.keys(SOCIALS)) {
+      const v = String(given[k] || "").trim();
+      if (!v) continue;
+      const u = socialUrl(k, v);
+      if (!u) return json({ error: `${SOCIALS[k].name}: ${SOCIALS[k].help}` }, 400);
+      socials[k] = u;
+    }
+    const priv = b.private ? 1 : 0, ops = [DB.prepare("UPDATE members SET bio = ?, skills = ?, socials = ?, private = ? WHERE id = ?")
+      .bind(bio || null, skills.length ? JSON.stringify(skills) : null, Object.keys(socials).length ? JSON.stringify(socials) : null, priv, m.id)];
+    // Going public lets everyone who asked in.
+    if (!priv) ops.push(DB.prepare("UPDATE follows SET ok = 1 WHERE followed = ? AND ok = 0").bind(m.id));
+    await DB.batch(ops);
+    return json({ ok: true, socials });
+  }
+  if (path === "/api/account/avatar/remove") {
+    if (m.avatar) await DB.batch([DB.prepare("UPDATE members SET avatar = NULL WHERE id = ?").bind(m.id), DB.prepare("DELETE FROM photos WHERE id = ?").bind(m.avatar)]);
+    return json({ ok: true });
+  }
+  if (path === "/api/work/delete") {
+    const id = Number(b.id);
+    const w = Number.isInteger(id) ? await DB.prepare("SELECT photo FROM work WHERE id = ? AND member = ?").bind(id, m.id).first() : null;
+    if (!w) return json({ error: "Not found." }, 404);
+    const ops = [DB.prepare("DELETE FROM work WHERE id = ?").bind(id)];
+    if (w.photo) ops.push(DB.prepare("DELETE FROM photos WHERE id = ?").bind(w.photo));
+    await DB.batch(ops);
+    return json({ ok: true });
+  }
+  if (path === "/api/follow") {
+    const id = Number(b.id);
+    if (!Number.isInteger(id) || id === m.id) return json({ error: "You cannot follow that." }, 400);
+    const t = await DB.prepare("SELECT id, private FROM members WHERE id = ? AND status = 'active'").bind(id).first();
+    if (!t) return json({ error: "That member is not there." }, 404);
+    if (b.on === false) {
+      await DB.prepare("DELETE FROM follows WHERE follower = ? AND followed = ?").bind(m.id, id).run();
+      return json({ ok: true, follow: "" });
+    }
+    const ok = t.private ? 0 : 1;
+    await DB.prepare("INSERT INTO follows (follower, followed, ok, ts) VALUES (?, ?, ?, ?) ON CONFLICT(follower, followed) DO NOTHING").bind(m.id, id, ok, Date.now()).run();
+    const now = await DB.prepare("SELECT ok FROM follows WHERE follower = ? AND followed = ?").bind(m.id, id).first();
+    return json({ ok: true, follow: now && now.ok ? "ok" : "asked" });
+  }
+  if (path === "/api/follow/answer") {
+    const id = Number(b.id);
+    if (!Number.isInteger(id)) return json({ error: "Not found." }, 404);
+    if (b.yes) await DB.prepare("UPDATE follows SET ok = 1 WHERE follower = ? AND followed = ?").bind(id, m.id).run();
+    else await DB.prepare("DELETE FROM follows WHERE follower = ? AND followed = ?").bind(id, m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/follow/remove") {
+    // Remove someone who follows you.
+    const id = Number(b.id);
+    if (!Number.isInteger(id)) return json({ error: "Not found." }, 404);
+    await DB.prepare("DELETE FROM follows WHERE follower = ? AND followed = ?").bind(id, m.id).run();
+    return json({ ok: true });
+  }
   if (path === "/api/account/password") {
     const current = String(b.current || ""), next = String(b.next || "");
     if (next.length < 8 || next.length > 200) return json({ error: "Use a new password of at least 8 characters." }, 400);
@@ -1661,7 +1954,7 @@ async function route(req, env) {
     const g = gate(m, env);
     if (g === "verify") return html(verifyPage(m, "", env.DEV === "1" ? url.searchParams.get("dev") || "" : ""));
     if (g === "pay") return html(payPage(m, ""));
-    return html(appPage(m));
+    return html(appPage(m, env));
   }
   if (path === "/pay") return handlePay(env, m, url);
   if (path === "/pay/done") return handlePaid(env, m, url);

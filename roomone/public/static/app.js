@@ -38,7 +38,8 @@
     members: { slug: "Members", sub: "Owner only.", space: "home" },
     teams: { slug: "Teams", sub: "Find or start a team.", space: "home", min: 1 },
     direct: { slug: "People", sub: "Find a person and write.", space: "dm", min: 1 },
-    account: { slug: "Account", sub: "Your name, username and password." }
+    account: { slug: "Account", sub: "Your profile, name and password." },
+    profile: { slug: "Profile", sub: "", space: "home" }
   };
   var S = null;
   var chat = { room: null, last: 0, timer: null, msgs: [], polls: 0, busy: false, members: null };
@@ -73,10 +74,19 @@
   function owner() { return !!(S && S.me.admin && !preview); }
   function rank() { return S && S.me.admin ? (preview ? 0 : 2) : (S ? Math.max(0, Math.min(2, S.me.level)) : 0); }
   function initial(name) { return (String(name || "?").trim().charAt(0) || "?").toUpperCase(); }
-  function avatar(p, size) { return el("span", { class: "av" + (size ? " " + size : "") + (p && p.owner ? " own" : ""), text: initial(p && p.name), "aria-hidden": "true" }); }
-  function meAsPerson() { var me = S.me; return { id: me.id, name: me.name, username: me.username, level: me.level, path: me.path, owner: me.admin, self: true, builds: me.builds, seeking: me.seeking, offering: me.offering }; }
-  /** The words a search matches: name, username and the member's card. */
-  function haystack(p) { return [p.name, p.username, p.builds, p.seeking, p.offering].join(" ").toLowerCase(); }
+  function avSrc(p) { return "/api/avatar?id=" + p.id + "&v=" + p.av; }
+  /** Puts a member's photo, or the first letter of their name, into an avatar box. */
+  function fillAv(box, p, size) {
+    box.className = "av" + (size ? " " + size : "") + (p && p.owner ? " own" : "") + (p && p.av ? " pic" : "");
+    box.textContent = "";
+    if (p && p.av) box.appendChild(el("img", { src: avSrc(p), alt: "", loading: "lazy" }));
+    else box.textContent = initial(p && p.name);
+    return box;
+  }
+  function avatar(p, size) { return fillAv(el("span", { "aria-hidden": "true" }), p, size); }
+  function meAsPerson() { var me = S.me; return { id: me.id, name: me.name, username: me.username, level: me.level, path: me.path, owner: me.admin, self: true, builds: me.builds, seeking: me.seeking, offering: me.offering, skills: me.skills, bio: me.bio, av: me.av, private: me.private }; }
+  /** The words a search matches: name, username, skills and the member's card. */
+  function haystack(p) { return [p.name, p.username, p.builds, p.seeking, p.offering, (p.skills || []).join(" ")].join(" ").toLowerCase(); }
   function person(id) {
     if (!S) return null;
     if (id === S.me.id) return meAsPerson();
@@ -101,7 +111,7 @@
   }
 
   /* ---------- frame: rail, side, bar ---------- */
-  var VIEWS = ["program", "work", "sport", "sleep", "finance", "training", "affiliate", "lesson", "chat", "teams", "direct", "account", "members"];
+  var VIEWS = ["program", "work", "sport", "sleep", "finance", "training", "affiliate", "lesson", "chat", "teams", "direct", "account", "members", "profile"];
   function setHash(h) { try { history.replaceState(null, "", "#" + h); } catch (e) { /* ignore */ } }
   function setBar(glyph, title, sub) {
     $("bar-glyph").textContent = glyph || "";
@@ -150,8 +160,10 @@
   }
   /** Opens a page that is not a chat. */
   function go(v) {
+    if (v === "profile") return openProfile(String(S.me.id));
     var pg = PAGES[v];
     if (pg.min && rank() < pg.min) return lockedPage(pg.slug, "view:" + v);
+    if (v === "affiliate" && S.affiliate !== "open") return lockedPage(pg.slug, "view:affiliate", "Opens on " + (S.affiliate || "1 January 2027") + ".", "Your own link, with a share of every payment from the people you bring in.");
     closeChat();
     showView(v);
     current = "view:" + (pg.nav || v);
@@ -160,6 +172,7 @@
     if (pg.space === "home") lastHome = { view: v === "lesson" ? "training" : v };
     setHash(v === "lesson" ? "training" : v);
     if (v === "affiliate") loadAffiliate();
+    if (v === "account") loadMine();
     // Coming back to the dashboard: fetch fresh data, so today's list shows what was just done elsewhere.
     if (v === "program" && S && Date.now() - lastLoad > 1500) load().catch(function () {});
     syncPeople(); renderUnread();
@@ -190,21 +203,60 @@
     else { peopleWide = !peopleWide; try { localStorage.setItem("ro_people", peopleWide ? "1" : "0"); } catch (e) { /* ignore */ } }
     syncPeople();
   });
-  function openPop(p) {
-    if (!p) return;
-    popBack = document.activeElement;
-    var av = $("pop-av");
-    av.textContent = initial(p.name);
-    av.className = "av big" + (p.owner ? " own" : "");
+  /* ---------- the business card ---------- */
+  var SOCIAL = [["instagram", "Instagram"], ["tiktok", "TikTok"], ["x", "X"], ["youtube", "YouTube"], ["linkedin", "LinkedIn"], ["website", "Website"]];
+  var popP = null;
+  function handleOf(p) { return p.username ? "@" + p.username : p.name; }
+  function shortLink(u) { return String(u).replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""); }
+  function socialLinks(box, socials) {
+    box.textContent = "";
+    SOCIAL.forEach(function (x) {
+      var u = socials && socials[x[0]];
+      if (u) box.appendChild(el("a", { href: u, target: "_blank", rel: "noopener noreferrer nofollow", title: shortLink(u) }, el("b", { text: x[1] }), el("span", { text: shortLink(u) })));
+    });
+  }
+  function followText(p) { return p.follow === "ok" ? "Following " + handleOf(p) : (p.follow === "asked" ? "Requested. Tap to cancel." : "Follow " + handleOf(p)); }
+  function doFollow(p, done) {
+    var on = !p.follow;
+    api("/api/follow", { id: p.id, on: on }).then(function (j) {
+      p.follow = j.follow;
+      setStatus(j.follow === "asked" ? "Asked. " + p.name.split(" ")[0] + " has a private account and decides." : "");
+      done(); load().catch(function () {});
+    }, fail);
+  }
+  function setFaces() {
+    var t = $("pop-flip").classList.contains("turned");
+    $("pop-front").inert = t; $("pop-back").inert = !t;
+    $("pop-front").setAttribute("aria-hidden", t ? "true" : "false"); $("pop-back").setAttribute("aria-hidden", t ? "false" : "true");
+  }
+  function turnCard() {
+    $("pop-flip").classList.toggle("turned"); setFaces();
+    ($("pop-flip").classList.contains("turned") ? (popP && popP.self ? $("pop-follow") : $("pop-follow")) : $("pop-turn")).focus();
+  }
+  $("pop-turn").addEventListener("click", turnCard);
+  $("pop-turn-back").addEventListener("click", turnCard);
+  function fillCard(p) {
+    fillAv($("pop-av"), p, "big");
     $("pop-name").textContent = p.name;
-    $("pop-handle").textContent = (p.username ? "@" + p.username + ", " : "") + levelOf(p) + ", member " + no(p.id).toLowerCase();
-    $("pop-path").textContent = p.self ? "This is you." : (p.path ? "Path: " + p.path : "");
-    var card = $("pop-card");
-    card.textContent = "";
+    $("pop-handle").textContent = (p.username ? "@" + p.username : "") + (p.private ? (p.username ? ", " : "") + "private account" : "");
+    $("pop-level").textContent = levelOf(p);
+    var locked = p.private && !p.self && p.open === false, bio = $("pop-bio");
+    bio.textContent = locked ? "This account is private. Turn the card over and follow to see more." : (p.bio || (p.self ? "Your card is still empty. Fill it in under My profile." : ""));
+    bio.hidden = !bio.textContent; bio.classList.toggle("muted", locked || !p.bio);
+    var sk = $("pop-skills"); sk.textContent = "";
+    (p.skills || []).forEach(function (x) { sk.appendChild(el("span", { class: "chip", text: x })); });
+    var card = $("pop-card"); card.textContent = "";
     [["Builds", p.builds], ["Looks for", p.seeking], ["Can help with", p.offering]].forEach(function (x) {
       if (x[1]) card.appendChild(el("div", null, el("span", { class: "k", text: x[0] }), el("span", { text: x[1] })));
     });
-    if (!card.childNodes.length) card.appendChild(el("p", { class: "note", text: p.self ? "Your card is empty. Fill it in under Account." : "This member has not filled in their card yet." }));
+    socialLinks($("pop-social"), p.socials);
+    var f = $("pop-follow");
+    if (p.self) { f.textContent = "Edit my profile"; f.onclick = function () { closePop(true); go("account"); }; f.className = "btn vc-follow"; }
+    else {
+      f.textContent = followText(p); f.className = "btn vc-follow" + (p.follow ? " done" : "");
+      f.onclick = function () { doFollow(p, function () { f.textContent = followText(p); f.className = "btn vc-follow" + (p.follow ? " done" : ""); }); };
+    }
+    $("pop-counts").textContent = p.followers === undefined ? "" : p.followers + (p.followers === 1 ? " follower, " : " followers, ") + p.following + " following" + (p.followsYou ? ". Follows you." : "");
     $("pop-msg").hidden = !!p.self || rank() < 1 || !(p.level >= 1 || p.owner);
     $("pop-msg").onclick = function () {
       closePop(true); closeNav(); peopleDrawer = false; openDM(p);
@@ -212,9 +264,20 @@
       $("compose-text").value = p.seeking ? "Hi " + first + ", I saw you look for " + p.seeking.replace(/[.\s]+$/, "") + ". " + (S.me.offering ? "I can help with " + S.me.offering.replace(/[.\s]+$/, "") + ". " : "") + "Shall we talk?" : "Hi " + first + ", ";
       grow(); $("compose-text").focus();
     };
+    $("pop-work").onclick = function () { closePop(true); closeNav(); openProfile(p.username || String(p.id)); };
+  }
+  function openPop(p) {
+    if (!p) return;
+    popBack = document.activeElement; popP = p;
+    $("pop-flip").classList.remove("turned"); setFaces();
+    fillCard(p);
     $("pop").hidden = false;
     syncShade();
-    (p.self ? $("pop-close") : $("pop-msg")).focus();
+    $("pop-turn").focus();
+    api("/api/profile?u=" + p.id).then(function (P) {
+      if (popP !== p || $("pop").hidden) return;
+      popP = P; fillCard(P);
+    }).catch(function () {});
   }
   function closePop(skipFocus) {
     if ($("pop").hidden) return;
@@ -519,7 +582,7 @@
     chat.room = null; chat.msgs = []; chat.last = 0; chat.polls = 0; chat.members = null; chat.locked = false;
   }
   /** A room or page of a later level: say when it opens, ask the server nothing. */
-  function lockedPage(name, key) {
+  function lockedPage(name, key, title, sub) {
     closeChat();
     showView("chat");
     chat.locked = true;
@@ -527,8 +590,8 @@
     setBar("", name, "");
     setSpace("home");
     $("pin").hidden = true; $("msgs").hidden = true; $("compose").hidden = true; $("lockbox").hidden = false; $("lock-pay").hidden = true;
-    $("lock-title").textContent = "Opens after your thirty days.";
-    $("lock-sub").textContent = "Say GM, show your work and log every day. " + name + " is waiting for you.";
+    $("lock-title").textContent = title || "Opens after your thirty days.";
+    $("lock-sub").textContent = sub || "Say GM, show your work and log every day. " + name + " is waiting for you.";
     syncPeople(); renderUnread();
   }
   var pinOpen = true;
@@ -681,13 +744,13 @@
   /* ---------- photos ---------- */
   var shot = null;
   /* Make the photo smaller in the browser: at most 1600 pixels wide or high, as JPEG. This also drops camera data such as location. */
-  function shrink(file) {
+  function shrink(file, maxSide) {
     return new Promise(function (ok, no) {
       if (!file || !/^image\//.test(file.type || "image/")) return no(new Error("That is not a photo."));
       if (file.size > 40 * 1024 * 1024) return no(new Error("That photo is too big. Pick a smaller one."));
       var url = URL.createObjectURL(file), im = new Image();
       im.onload = function () {
-        var max = 1600, w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+        var max = maxSide || 1600, w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, max / Math.max(w, h));
         w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
         var c = document.createElement("canvas"); c.width = w; c.height = h;
         var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
@@ -1058,12 +1121,152 @@
     for (var i = 0; i < bs.length; i++) (function (b) { b.addEventListener("click", function () { copyText($(b.getAttribute("data-copy")).value, b); }); })(bs[i]);
   })();
 
+  /* ---------- profile page ---------- */
+  var profileFor = "";
+  function section(title, kids) { return el("div", { class: "pv-sec" }, el("h2", { text: title }), kids); }
+  function peopleRow(list, empty) {
+    if (!list.length) return el("p", { class: "note", text: empty });
+    var box = el("div", { class: "pv-people" });
+    list.forEach(function (x) {
+      box.appendChild(el("button", { type: "button", class: "pv-person", onclick: function () { openProfile(x.username || String(x.id)); } }, avatar(x, "sm"), el("span", { text: x.name })));
+    });
+    return box;
+  }
+  function workGrid(P) {
+    var box = el("div", { class: "work-grid" });
+    P.work.forEach(function (w) {
+      var kids = [];
+      if (w.photo) kids.push(el("img", { src: "/api/workphoto?id=" + w.id, alt: "", loading: "lazy" }));
+      kids.push(el("b", { text: w.title }));
+      if (w.about) kids.push(el("span", { text: w.about }));
+      if (w.link) kids.push(el("a", { href: w.link, target: "_blank", rel: "noopener noreferrer nofollow", text: shortLink(w.link) }));
+      box.appendChild(el.apply(null, ["div", { class: "work" }].concat(kids)));
+    });
+    return box;
+  }
+  function openProfile(u) {
+    closeChat(); closePop(true);
+    showView("profile");
+    current = "view:profile"; profileFor = u;
+    setBar("", "Profile", ""); setSpace("home"); setHash("u/" + u);
+    syncPeople(); renderUnread();
+    $("pv-body").textContent = ""; $("pv-acts").textContent = ""; $("pv-name").textContent = ""; $("pv-handle").textContent = ""; $("pv-counts").textContent = "";
+    api("/api/profile?u=" + encodeURIComponent(u)).then(function (P) { if (profileFor === u) renderProfile(P); }, fail);
+  }
+  function renderProfile(P) {
+    if (!P.self) current = "view:other";
+    markNav();
+    fillAv($("pv-av"), P, "huge");
+    $("pv-name").textContent = P.name;
+    $("pv-handle").textContent = [P.username ? "@" + P.username : "", levelOf(P), P.private ? "Private account" : ""].filter(Boolean).join(", ");
+    $("pv-counts").textContent = P.followers + (P.followers === 1 ? " follower, " : " followers, ") + P.following + " following" + (P.followsYou ? ". Follows you." : "");
+    setBar("@", P.username || P.name, P.self ? "This is you." : "");
+    var acts = $("pv-acts"); acts.textContent = "";
+    if (P.self) acts.appendChild(el("button", { type: "button", class: "btn", text: "Edit my profile", onclick: function () { go("account"); } }));
+    else {
+      var fb = el("button", { type: "button", class: "btn" + (P.follow ? " ghost" : ""), text: followText(P) });
+      fb.addEventListener("click", function () { doFollow(P, function () { openProfile(profileFor); }); });
+      acts.appendChild(fb);
+      if (P.canMessage) acts.appendChild(el("button", { type: "button", class: "btn ghost", text: "Message", onclick: function () { openDM(person(P.id) || P); } }));
+    }
+    acts.appendChild(el("button", { type: "button", class: "btn ghost", text: "See the card", onclick: function () { openPop(P.self ? meAsPerson() : (person(P.id) || P)); } }));
+    var body = $("pv-body"); body.textContent = "";
+    if (!P.open) {
+      body.appendChild(el("div", { class: "lockbox" }, el("b", { text: "This account is private." }), el("span", { text: "Follow " + handleOf(P) + ". When they accept, you see their bio, skills, links and work." })));
+      return;
+    }
+    if (P.bio) body.appendChild(section("About", el("p", { class: "pv-bio", text: P.bio })));
+    if (P.skills.length) { var sk = el("div", { class: "vc-skills" }); P.skills.forEach(function (x) { sk.appendChild(el("span", { class: "chip", text: x })); }); body.appendChild(section("Skills", sk)); }
+    var card = el("div", { class: "pop-card" });
+    [["Builds", P.builds], ["Looks for", P.seeking], ["Can help with", P.offering]].forEach(function (x) { if (x[1]) card.appendChild(el("div", null, el("span", { class: "k", text: x[0] }), el("span", { text: x[1] }))); });
+    if (card.childNodes.length) body.appendChild(section("Now", card));
+    var so = el("div", { class: "vc-social" }); socialLinks(so, P.socials);
+    if (so.childNodes.length) body.appendChild(section("Links", so));
+    body.appendChild(section("Work", P.work.length ? workGrid(P) : el("p", { class: "note", text: P.self ? "Nothing yet. Add your work under Edit my profile." : "Nothing to show yet." })));
+    body.appendChild(section("Followers", peopleRow(P.followerList, "No followers yet.")));
+    body.appendChild(section("Following", peopleRow(P.followingList, "Not following anyone yet.")));
+    if (!P.bio && !P.skills.length && P.self) body.insertBefore(el("p", { class: "note", text: "Your profile is still empty. Press Edit my profile to add a photo, bio, skills and links." }), body.firstChild);
+  }
+
   /* ---------- account ---------- */
-  var nameFilled = false;
+  var nameFilled = false, pfFilled = false, wkShot = null;
+  function postForm(path, fd) {
+    return fetch(path, { method: "POST", body: fd, credentials: "same-origin" }).then(function (r) {
+      if (r.status === 401) { location.href = "/login"; throw new Error("Signed out."); }
+      return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.error) || "Something went wrong. Try again."); return j; });
+    });
+  }
+  function loadMine() {
+    if (!S) return;
+    api("/api/profile?u=" + S.me.id).then(function (P) {
+      var rows = $("work-rows"); rows.textContent = "";
+      P.work.forEach(function (w) {
+        var x = el("button", { type: "button", class: "btn ghost sm", text: "Remove" });
+        x.addEventListener("click", function () {
+          if (x.getAttribute("data-sure") !== "1") { x.setAttribute("data-sure", "1"); x.textContent = "Press again"; return; }
+          api("/api/work/delete", { id: w.id }).then(loadMine, fail);
+        });
+        rows.appendChild(el("div", { class: "row" },
+          el("span", { class: "wk-t" }, w.photo ? el("img", { src: "/api/workphoto?id=" + w.id, alt: "" }) : null, el("span", null, el("b", { text: w.title }), w.link ? el("small", { text: shortLink(w.link) }) : null)), x));
+      });
+      var rq = $("follow-req"); rq.textContent = "";
+      (P.requests || []).forEach(function (q) {
+        rq.appendChild(el("div", { class: "row" }, el("span", { class: "wk-t" }, avatar(q, "sm"), el("b", { text: q.name })),
+          el("span", { class: "acts" },
+            el("button", { type: "button", class: "btn sm", text: "Accept", onclick: function () { api("/api/follow/answer", { id: q.id, yes: true }).then(function () { loadMine(); load(); }, fail); } }),
+            el("button", { type: "button", class: "btn ghost sm", text: "Decline", onclick: function () { api("/api/follow/answer", { id: q.id, yes: false }).then(function () { loadMine(); load(); }, fail); } }))));
+      });
+      if (P.followerList.length) rq.appendChild(el("div", { class: "pv-sec" }, el("span", { class: "label", text: "Your followers" }), peopleRow(P.followerList, "")));
+    }, fail);
+  }
+  $("av-file").addEventListener("change", function () {
+    var f = this.files && this.files[0]; this.value = "";
+    if (!f) return;
+    setStatus("Uploading your photo…");
+    shrink(f, 640).then(function (r) {
+      var fd = new FormData(); fd.append("w", r.w); fd.append("h", r.h); fd.append("file", r.blob, "me.jpg");
+      return postForm("/api/account/avatar", fd);
+    }).then(function () { setStatus("Your photo is saved."); return load(); }, fail);
+  });
+  $("av-remove").addEventListener("click", function () { api("/api/account/avatar/remove", {}).then(function () { setStatus("Photo removed."); return load(); }, fail); });
+  $("profile-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var so = {};
+    SOCIAL.forEach(function (x) { so[x[0]] = $("pf-" + x[0]).value.trim(); });
+    api("/api/account/profile", { bio: $("pf-bio").value, skills: $("pf-skills").value, socials: so, private: $("pf-private").checked }).then(function (j) {
+      SOCIAL.forEach(function (x) { $("pf-" + x[0]).value = j.socials[x[0]] || ""; });
+      setStatus("Your profile is saved."); return load();
+    }, fail);
+  });
+  $("pf-card").addEventListener("click", function () { openPop(meAsPerson()); });
+  $("wk-file").addEventListener("change", function () {
+    var f = this.files && this.files[0]; this.value = "";
+    if (!f) return;
+    shrink(f).then(function (r) { wkShot = r; $("wk-photo-btn").firstChild.textContent = "Photo added. Change it"; }, function (e) { wkShot = null; fail(e); });
+  });
+  $("work-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var fd = new FormData();
+    fd.append("title", $("wk-title").value); fd.append("link", $("wk-link").value); fd.append("about", $("wk-about").value);
+    if (wkShot) { fd.append("w", wkShot.w); fd.append("h", wkShot.h); fd.append("file", wkShot.blob, "work.jpg"); }
+    postForm("/api/work", fd).then(function () {
+      $("wk-title").value = ""; $("wk-link").value = ""; $("wk-about").value = ""; wkShot = null; $("wk-photo-btn").firstChild.textContent = "Add a photo";
+      setStatus("Added to your work."); loadMine();
+    }, fail);
+  });
   function renderAccount() {
     $("account-no").textContent = S.me.name;
     $("account-email").textContent = (S.me.username ? "@" + S.me.username + ", " : "") + S.me.email;
     $("account-state").textContent = "Member " + no(S.me.id).toLowerCase() + ". " + (S.me.admin ? "Owner." : (S.me.free ? "Free account, for good." : ""));
+    fillAv($("me-av"), meAsPerson(), "huge");
+    $("av-remove").hidden = !S.me.av;
+    $("pf-level").textContent = S.me.admin ? "Owner" : (LEVEL[S.me.level] || LEVEL[0]);
+    $("follow-counts").textContent = S.me.followers + (S.me.followers === 1 ? " follower, " : " followers, ") + S.me.following + " following." + (S.me.requests ? " " + S.me.requests + (S.me.requests === 1 ? " person asks" : " people ask") + " to follow you." : "");
+    if (!pfFilled) {
+      $("pf-bio").value = S.me.bio; $("pf-skills").value = S.me.skills.join(", "); $("pf-private").checked = S.me.private;
+      SOCIAL.forEach(function (x) { $("pf-" + x[0]).value = S.me.socials[x[0]] || ""; });
+      pfFilled = true;
+    }
     if (!nameFilled) { $("account-name").value = S.me.name; $("account-username").value = S.me.username; $("card-builds").value = S.me.builds; $("card-seeking").value = S.me.seeking; $("card-offering").value = S.me.offering; nameFilled = true; }
   }
   $("card-form").addEventListener("submit", function (ev) {
@@ -1169,6 +1372,7 @@
     try { h = decodeURIComponent((location.hash || "").slice(1)); } catch (e) { h = ""; }
     if (h.indexOf("r/") === 0 && ROOMS[h.slice(2)]) openHomeRoom(h.slice(2));
     else if (h.indexOf("dm/") === 0 && (x = person(Number(h.slice(3)))) && !x.self) openDM(x);
+    else if (h.indexOf("u/") === 0 && h.length > 2) openProfile(h.slice(2));
     else if (h.indexOf("g/") === 0 && (x = team(Number(h.slice(2)))) && x.mine) openGroup(x);
     else if (PAGES[h] && h !== "lesson" && (h !== "members" || S.me.admin)) go(h);
     else if (veryFirst && rank() < 1) openHomeRoom("start");
