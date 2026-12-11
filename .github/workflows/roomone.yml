@@ -1,0 +1,87 @@
+name: Room One online zetten
+
+# Bij elke wijziging in de map roomone wordt Room One op je Cloudflare-account gezet.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "roomone/**"
+      - ".github/workflows/roomone.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roomone-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: roomone
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Geheimen controleren
+        run: |
+          ontbreekt=""
+          [ -z "$CLOUDFLARE_API_TOKEN" ] && ontbreekt="$ontbreekt CLOUDFLARE_API_TOKEN"
+          [ -z "$CLOUDFLARE_ACCOUNT_ID" ] && ontbreekt="$ontbreekt CLOUDFLARE_ACCOUNT_ID"
+          if [ -n "$ontbreekt" ]; then
+            echo "::error::Deze geheimen ontbreken in GitHub (Settings > Secrets and variables > Actions):$ontbreekt"
+            exit 1
+          fi
+
+      - name: Pakketten installeren
+        run: npm install --no-audit --no-fund
+
+      - name: Database klaarzetten
+        run: |
+          zoek_id() {
+            npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const l=JSON.parse(s);const d=l.find(x=>x.name==="roomone-db");process.stdout.write(d?(d.uuid||d.id||""):"")})'
+          }
+          ID=$(zoek_id)
+          if [ -z "$ID" ]; then
+            npx wrangler d1 create roomone-db
+            ID=$(zoek_id)
+          fi
+          if [ -z "$ID" ]; then echo "::error::Kon de database niet aanmaken of vinden"; exit 1; fi
+          sed -i "s/__D1_ID__/$ID/" wrangler.jsonc
+          npx wrangler d1 migrations apply roomone-db --remote
+
+      - name: Online zetten
+        run: |
+          set +e
+          npx wrangler deploy 2>&1 | tee deploy.log
+          code=${PIPESTATUS[0]}
+          set -e
+          if [ "$code" != "0" ]; then
+            grep -v '^\s*$' deploy.log | tail -25 | while IFS= read -r regel; do echo "::error::$regel"; done
+            exit 1
+          fi
+          grep -o 'https://[^ ]*workers.dev[^ ]*' deploy.log | sort -u | sed 's/^/::warning::ADRES /'
+
+      - name: Sleutels doorgeven aan Room One
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          for naam in STRIPE_SECRET_KEY RESEND_API_KEY; do
+            waarde="${!naam}"
+            if [ -n "$waarde" ]; then
+              printf '%s' "$waarde" | npx wrangler secret put "$naam"
+              echo "$naam ingesteld"
+            else
+              echo "::warning::$naam ontbreekt in GitHub; Room One werkt dan zonder dat onderdeel"
+            fi
+          done
