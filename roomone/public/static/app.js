@@ -31,11 +31,15 @@
   };
   /* Pages that are not chats. `space` is the part of the left rail they belong to. */
   var PAGES = {
-    program: { slug: "my-thirty-days", sub: "One path. Thirty days.", space: "home" },
+    program: { slug: "dashboard", sub: "Your day at a glance.", space: "home" },
+    work: { slug: "work", sub: "Tasks and hours.", space: "home" },
+    sport: { slug: "sport", sub: "Minutes per day.", space: "home" },
+    sleep: { slug: "sleep", sub: "Hours per night.", space: "home" },
+    finance: { slug: "finance", sub: "Money in, money out.", space: "home" },
     board: { slug: "the-board", sub: "Every runner, every day.", space: "home" },
     training: { slug: "training", sub: "Read one, do it, mark it done.", space: "home" },
     lesson: { slug: "training", sub: "Read it, do it, mark it done.", space: "home", nav: "training" },
-    code: { slug: "the-code", sub: "Six rules. No more.", space: "home" },
+    code: { slug: "the-code", sub: "Seven rules. No more.", space: "home" },
     members: { slug: "members", sub: "Owner only.", space: "home" },
     teams: { slug: "groups", sub: "Find or start a group.", space: "find" },
     direct: { slug: "people", glyph: "@", sub: "Find a person and write.", space: "dm" },
@@ -43,7 +47,7 @@
   };
   var S = null;
   var chat = { room: null, last: 0, timer: null, msgs: [], polls: 0, busy: false, members: null };
-  var formDay = null;
+  var formDate = null;
   var view = "program", space = "home", current = "view:program", lastHome = { view: "program" };
 
   function setStatus(text) {
@@ -96,7 +100,7 @@
   }
 
   /* ---------- frame: rail, side, bar ---------- */
-  var VIEWS = ["program", "board", "training", "lesson", "code", "chat", "teams", "direct", "account", "members"];
+  var VIEWS = ["program", "work", "sport", "sleep", "finance", "board", "training", "lesson", "code", "chat", "teams", "direct", "account", "members"];
   function setHash(h) { try { history.replaceState(null, "", "#" + h); } catch (e) { /* ignore */ } }
   function setBar(glyph, title, sub) {
     $("bar-glyph").textContent = glyph;
@@ -231,48 +235,122 @@
     else if (b.id === "group-chat") closeNav();
   });
 
-  /* ---------- program ---------- */
+  /* ---------- dashboard and trackers ---------- */
+  function addDays(d, n) { var a = d.split("-"); return new Date(Date.UTC(+a[0], a[1] - 1, +a[2] + n)).toISOString().slice(0, 10); }
+  function lastDates(n) { var out = [], i; for (i = n - 1; i >= 0; i--) out.push(addDays(S.today, -i)); return out; }
+  function dateLabel(d, long) {
+    var a = d.split("-"), dt = new Date(+a[0], a[1] - 1, +a[2]);
+    return dt.toLocaleDateString([], long ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric", month: "short" });
+  }
+  function fmt(n) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
+  function euro(cents) { return (cents / 100).toLocaleString(undefined, { style: "currency", currency: "EUR" }); }
+  function day(d) { return S.track.daily[d] || null; }
+  function pick(d, key) { var r = day(d); return r && r[key] != null ? r[key] : null; }
+  function sum(dates, key) { var t = 0; dates.forEach(function (d) { t += pick(d, key) || 0; }); return t; }
+  function count(dates, test) { var c = 0; dates.forEach(function (d) { var r = day(d); if (r && test(r)) c++; }); return c; }
+  function avg(dates, key) {
+    var t = 0, c = 0;
+    dates.forEach(function (d) { var v = pick(d, key); if (v != null && v > 0) { t += v; c++; } });
+    return c ? t / c : null;
+  }
+  function streak() {
+    var d = S.today, n = 0;
+    if (!(day(d) && day(d).did)) d = addDays(d, -1);
+    while (day(d) && day(d).did && n < 90) { n++; d = addDays(d, -1); }
+    return n;
+  }
+  function tasksDone(dates) { return S.track.tasks.filter(function (t) { return t.done && dates.indexOf(t.done) > -1; }).length; }
+
+  function stats(id, list) {
+    var box = $(id);
+    box.textContent = "";
+    list.forEach(function (x) { box.appendChild(el("div", { class: "stat" }, el("b", { text: x[0] }), el("span", { text: x[1] }))); });
+  }
+  /** One series over the last 14 days. The newest day and the highest day carry their number; the rest show it on hover or focus. */
+  function chart(id, title, key, unit) {
+    var box = $(id), dates = lastDates(14), vals = dates.map(function (d) { return pick(d, key) || 0; }), max = Math.max.apply(null, vals);
+    box.textContent = "";
+    box.hidden = !max;
+    if (!max) return;
+    var bars = el("div", { class: "bars" }), foot = el("div", { class: "bar-days", "aria-hidden": "true" }), peak = vals.indexOf(max);
+    dates.forEach(function (d, i) {
+      var v = vals[i], bar = el("i", { class: "cbar" });
+      bar.style.height = (v ? Math.max(2, v / (max * 1.2) * 100) : 0) + "%";
+      bars.appendChild(el("div", { class: "bar-col" + (d === S.today ? " today" : "") + (v && (i === peak || d === S.today) ? " show" : ""), tabindex: "0", role: "img",
+        "aria-label": dateLabel(d, true) + ": " + (v ? fmt(v) + " " + unit : "nothing logged") },
+        el("span", { class: "bar-val", text: v ? fmt(v) + " " + unit : "–" }), bar));
+      foot.appendChild(el("span", { class: d === S.today ? "today" : "", text: String(+d.slice(8)) }));
+    });
+    box.appendChild(el("div", { class: "chart-head" }, el("span", { class: "label", text: title }), el("span", { class: "label", text: "Last 14 days" })));
+    box.appendChild(bars); box.appendChild(foot);
+  }
+  function pastRows(rowsId, emptyId, dates, line) {
+    var box = $(rowsId), any = false;
+    box.textContent = "";
+    dates.slice().reverse().forEach(function (d) {
+      var r = day(d), text = r ? line(r) : null;
+      if (!text) return;
+      any = true;
+      box.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: d === S.today ? "Today" : dateLabel(d) }), el("span", { text: text }))));
+    });
+    box.hidden = !any;
+    $(emptyId).hidden = any;
+  }
+  function tile(view, label, value, sub, key) {
+    var mini = el("span", { class: "mini", "aria-hidden": "true" }), week = lastDates(7), vals = week.map(function (d) { return key ? pick(d, key) || 0 : 0; }), max = Math.max.apply(null, vals);
+    if (key) vals.forEach(function (v) { var i = el("i", { class: v ? "on" : "" }); i.style.height = (v && max ? Math.max(12, v / max * 100) : 6) + "%"; mini.appendChild(i); });
+    return el("button", { type: "button", class: "tile", onclick: function () { go(view); } },
+      el("span", { class: "label", text: label }), el("b", { text: value }), el("span", { text: sub }), key ? mini : null);
+  }
+
   function renderProgram() {
-    var me = S.me, days = me.days || {}, grid = $("days"), i, cls, logged = 0, missed = 0, up = 0;
+    var me = S.me, days = me.days || {}, grid = $("days"), i, cls, logged = 0, missed = 0, up = 0, d = me.day;
+    var week = lastDates(7), month = lastDates(30), M = S.track.money;
     grid.textContent = "";
     for (i = 1; i <= 30; i++) {
       cls = "";
       if (days[i]) { cls = "done"; logged++; if (days[i].up) up++; }
-      else if (me.path && i < me.day) { cls = "missed"; missed++; }
-      if (me.path && i === me.day) cls += " today";
+      else if (me.path && i < d) { cls = "missed"; missed++; }
+      if (me.path && i === d) cls += " today";
       grid.appendChild(el("span", { class: cls.trim(), text: String(i) }));
     }
-    $("t-day").textContent = String(Math.max(0, Math.min(30, me.day || 0)));
     $("t-logged").textContent = String(logged);
     $("t-missed").textContent = String(missed);
     $("t-up").textContent = String(up);
-    $("run-path").textContent = me.path || "No path set yet.";
-    $("run-goal").textContent = me.path ? "Day 30: " + (me.goal || "") + (me.wake ? " · Up at " + me.wake : "") : "";
-    $("log-up-text").textContent = me.wake ? "I was up at " + me.wake : "I was up on time";
-    var steps = document.querySelectorAll("#ladder div"), lv = rank();
-    for (i = 0; i < steps.length; i++) steps[i].className = Number(steps[i].getAttribute("data-step")) === lv ? "here" : "";
+    $("t-streak").textContent = String(streak());
+    $("dash-date").textContent = dateLabel(S.today, true);
+    $("dash-title").textContent = !me.path ? "Room One" : (d < 1 ? "Day one is " + dateLabel(me.start) : (d <= 30 ? "Day " + d + " of 30" : "Thirty days done"));
+    $("run-path").textContent = me.path ? me.path + (me.goal ? " · Day 30: " + me.goal : "") : "No path set yet.";
+    $("runbar-fill").style.width = Math.max(0, Math.min(100, (d || 0) / 30 * 100)) + "%";
+    $("run-goal").textContent = rank() >= 1 ? "Restricted is open" : "Restricted opens after day 30";
+
+    var sleepAvg = avg(week, "sleep"), sessions = count(week, function (r) { return r.sport > 0; }), net = M.month["in"] - M.month.out;
+    var tiles = $("tiles");
+    tiles.textContent = "";
+    tiles.appendChild(tile("work", "Work", fmt(sum(week, "work")) + " h", tasksDone(week) + " tasks done · 7 days", "work"));
+    tiles.appendChild(tile("sport", "Sport", String(sessions), (sessions === 1 ? "session" : "sessions") + " · " + sum(week, "sport") + " min · 7 days", "sport"));
+    tiles.appendChild(tile("sleep", "Sleep", sleepAvg == null ? "–" : fmt(sleepAvg) + " h", "average · 7 days", "sleep"));
+    tiles.appendChild(tile("finance", "Finance", euro(net), "net this month", null));
 
     $("join-form").hidden = !!me.path;
-    $("log-form").hidden = !me.path;
+    $("day-form").hidden = !me.path;
+    $("day-up-text").textContent = me.wake ? "I was up at " + me.wake : "I was up on time";
     if (!me.path) {
       if (!$("join-start").value) $("join-start").value = S.today;
       $("join-start").min = S.today;
-      return;
     }
-    var d = me.day, open = d >= 1 && d <= 30;
-    $("log-title").textContent = open ? "Log day " + d : (d < 1 ? "Not started yet" : "Thirty days done");
-    $("log-go").disabled = !open;
-    $("log-did").disabled = $("log-num").disabled = !open;
-    if (d < 1) $("log-note").textContent = "Your run starts on " + me.start + ".";
-    else if (d > 30) $("log-note").textContent = "The review is next.";
-    else if (days[d]) $("log-note").textContent = "Saved. You can change today until midnight.";
-    else $("log-note").textContent = "Only today can be logged. A missed day stays missed.";
-    if (open && formDay !== d) {
-      formDay = d;
-      $("log-up").checked = !!(days[d] && days[d].up);
-      $("log-did").value = days[d] ? days[d].did || "" : "";
-      $("log-num").value = days[d] && days[d].num != null ? days[d].num : "";
+    var t = day(S.today);
+    $("day-note").textContent = (t ? "Saved. You can change today until midnight." : "Only today can be logged. A missed day stays missed.")
+      + (me.path && d < 1 ? " Your run starts on " + dateLabel(me.start) + "." : "") + (d > 30 ? " The run is done. Keep logging." : "");
+    if (formDate !== S.today) {
+      formDate = S.today;
+      $("day-up").checked = !!(t && t.up);
+      $("day-did").value = t ? t.did : "";
+      [["day-num", "num"], ["day-sleep", "sleep"], ["day-work", "work"], ["day-sport", "sport"]].forEach(function (x) { $(x[0]).value = t && t[x[1]] != null ? t[x[1]] : ""; });
+      $("day-sport-what").value = t ? t.what : "";
     }
+    if (!$("money-date").value) $("money-date").value = S.today;
+    $("money-date").max = S.today;
   }
   $("join-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -282,12 +360,97 @@
     $("join-go").disabled = true;
     api("/api/path", { path: path, goal: goal, wake: wake, start: start }).then(load, fail).then(function () { $("join-go").disabled = false; });
   });
-  $("log-form").addEventListener("submit", function (ev) {
+  $("day-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    var did = $("log-did").value.trim(), raw = $("log-num").value;
-    if (!did) return;
-    $("log-go").disabled = true;
-    api("/api/log", { did: did, num: raw === "" ? null : Number(raw), up: $("log-up").checked }).then(load, fail).then(function () { $("log-go").disabled = false; });
+    var val = function (id) { var v = $(id).value.trim(); return v === "" ? null : Number(v); };
+    $("day-go").disabled = true;
+    api("/api/day", { up: $("day-up").checked, did: $("day-did").value.trim(), num: val("day-num"), sleep: val("day-sleep"), work: val("day-work"), sport: val("day-sport"), what: $("day-sport-what").value.trim() })
+      .then(function () { setStatus(""); $("day-go").textContent = "Saved"; setTimeout(function () { $("day-go").textContent = "Save the day"; }, 1600); return load(); }, fail)
+      .then(function () { $("day-go").disabled = false; });
+  });
+  /* "Log today" on a tracker page leads to the one check-in form. */
+  document.querySelector(".stage").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button[data-log]");
+    if (!b) return;
+    go("program");
+    var f = $(b.getAttribute("data-log"));
+    if (f && !$("day-form").hidden) { f.scrollIntoView({ block: "center" }); f.focus(); }
+  });
+
+  /* tasks: the same list on the dashboard and on the work page */
+  function renderTasks() {
+    var open = S.track.tasks.filter(function (t) { return !t.done; }), doneToday = S.track.tasks.filter(function (t) { return t.done === S.today; });
+    var boxes = document.querySelectorAll("[data-task-list]");
+    for (var i = 0; i < boxes.length; i++) {
+      var box = boxes[i];
+      box.textContent = "";
+      open.concat(doneToday).forEach(function (t) {
+        var cb = el("input", { type: "checkbox" });
+        cb.checked = !!t.done;
+        cb.addEventListener("change", function () { api("/api/task/done", { id: t.id, done: cb.checked }).then(load, fail); });
+        box.appendChild(el("div", { class: "task" + (t.done ? " done" : "") },
+          el("label", null, cb, el("span", { text: t.text })),
+          el("button", { type: "button", text: "Remove", "aria-label": "Remove task: " + t.text, onclick: function () { api("/api/task/delete", { id: t.id }).then(load, fail); } })));
+      });
+      box.appendChild(el("p", { class: "note", text: open.length || doneToday.length ? open.length + " open · " + doneToday.length + " done today" : "No tasks yet. Add the first one." }));
+    }
+  }
+  (function () {
+    var forms = document.querySelectorAll("[data-task-form]");
+    for (var i = 0; i < forms.length; i++) (function (f) {
+      f.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var input = f.querySelector("input"), text = input.value.trim();
+        if (!text) return;
+        api("/api/task", { text: text }).then(function () { input.value = ""; setStatus(""); return load(); }, fail);
+      });
+    })(forms[i]);
+  })();
+
+  function renderTrackers() {
+    var week = lastDates(7), month = lastDates(30), M = S.track.money;
+    var s7 = avg(week, "sleep"), s30 = avg(month, "sleep");
+    stats("work-stats", [[fmt(sum(week, "work")) + " h", "Worked, 7 days"], [String(tasksDone(week)), "Tasks done, 7 days"], [count(month, function (r) { return !!r.did; }) + " of 30", "Days logged"]]);
+    chart("work-chart", "Hours worked", "work", "h");
+    pastRows("work-rows", "work-empty", month, function (r) { return r.did ? r.did + (r.work != null ? " · " + fmt(r.work) + " h" : "") + (r.num != null ? " · Number: " + fmt(r.num) : "") : null; });
+
+    stats("sport-stats", [[String(count(week, function (r) { return r.sport > 0; })), "Sessions, 7 days"], [sum(week, "sport") + " min", "Moved, 7 days"], [String(count(month, function (r) { return r.sport > 0; })), "Sessions, 30 days"]]);
+    chart("sport-chart", "Minutes of sport", "sport", "min");
+    pastRows("sport-rows", "sport-empty", month, function (r) { return r.sport > 0 ? r.sport + " min" + (r.what ? " · " + r.what : "") : null; });
+
+    stats("sleep-stats", [[s7 == null ? "–" : fmt(s7) + " h", "Average, 7 days"], [s30 == null ? "–" : fmt(s30) + " h", "Average, 30 days"], [count(week, function (r) { return r.up; }) + " of 7", "Up on time, 7 days"]]);
+    chart("sleep-chart", "Hours of sleep", "sleep", "h");
+    pastRows("sleep-rows", "sleep-empty", month, function (r) { return r.sleep != null || r.up ? (r.sleep != null ? fmt(r.sleep) + " h" : "No hours logged") + (r.up ? " · Up on time" : "") : null; });
+
+    var inn = M.month["in"], out = M.month.out, split = $("money-split"), box = $("money-rows");
+    stats("money-stats", [[euro(inn), "In, this month"], [euro(out), "Out, this month"], [euro(inn - out), "Net, this month"], [euro(M.last["in"] - M.last.out), "Net, last month"]]);
+    split.hidden = !(inn + out);
+    split.textContent = "";
+    if (inn + out) {
+      var a = el("i", { class: "in" }), b = el("i", { class: "out" });
+      a.style.flexGrow = String(inn); b.style.flexGrow = String(out);
+      split.setAttribute("role", "img");
+      split.setAttribute("aria-label", "In " + euro(inn) + ", out " + euro(out));
+      split.appendChild(el("div", { class: "split-bar" }, inn ? a : null, out ? b : null));
+      split.appendChild(el("div", { class: "split-key" }, el("span", null, el("i", { class: "in" }), "In " + euro(inn)), el("span", null, el("i", { class: "out" }), "Out " + euro(out))));
+    }
+    box.textContent = "";
+    M.entries.forEach(function (e) {
+      box.appendChild(el("div", { class: "row" },
+        el("div", null, el("b", { text: e.note || (e.kind === "in" ? "Money in" : "Money out") }), el("span", { text: dateLabel(e.date) })),
+        el("div", { class: "acts" }, el("span", { class: "amt", text: (e.kind === "in" ? "+ " : "− ") + euro(e.cents) }),
+          el("button", { type: "button", class: "link", text: "Remove", "aria-label": "Remove line: " + (e.note || e.kind) + " " + euro(e.cents), onclick: function () { api("/api/money/delete", { id: e.id }).then(load, fail); } }))));
+    });
+    box.hidden = !M.entries.length;
+    $("money-empty").hidden = M.entries.length > 0;
+  }
+  $("money-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    $("money-go").disabled = true;
+    api("/api/money", { kind: $("money-kind").value, amount: $("money-amount").value, note: $("money-note").value.trim(), date: $("money-date").value }).then(function () {
+      $("money-amount").value = ""; $("money-note").value = ""; setStatus("");
+      return load();
+    }, fail).then(function () { $("money-go").disabled = false; });
   });
 
   /* ---------- board ---------- */
@@ -755,7 +918,7 @@
   function renderAll() {
     var me = S.me;
     if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
-    renderProgram(); renderBoard(); renderTraining(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
+    renderProgram(); renderTasks(); renderTrackers(); renderBoard(); renderTraining(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
     var av = $("me-av");
     av.textContent = initial(me.name);
     av.className = "av" + (me.admin ? " own" : "");
