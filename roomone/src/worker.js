@@ -306,8 +306,10 @@ function authPage(title, label, inner, m) {
 </main>
 ${footer()}`, { noindex: true, video: true });
 }
-const field = (label, name, type, extra = "") =>
-  `<label class="field"><span class="label">${label}</span><input id="f-${name}" name="${name}" type="${type}" required ${extra}></label>`;
+const field = (label, name, type, extra = "", help = "") =>
+  `<label class="field"><span class="label">${label}</span><input id="f-${name}" name="${name}" type="${type}" required ${extra}>${help ? `<small class="help">${help}</small>` : ""}</label>`;
+/** The three steps of signing up, with the one you are on marked. */
+const joinSteps = (on) => `<ol class="steps" aria-label="Three steps">${["Your email", "Four questions", "Your account"].map((t, i) => `<li${i + 1 === on ? ' class="on" aria-current="step"' : i + 1 < on ? ' class="past"' : ""}><span>${i + 1}</span>${t}</li>`).join("")}</ol>`;
 
 const hidden = (v, names) => names.map((n) => `<input type="hidden" name="${n}" value="${esc(v[n])}">`).join("");
 const errLine = (error) => (error ? `<p class="err" role="alert">${esc(error)}</p>` : "");
@@ -315,52 +317,55 @@ const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join b
 
 /** Step 1 of 3: the email. */
 function joinEmailPage(error, v, until, free) {
-  return authPage("Your email", "Step 1 of 3", `<p class="lead">${priceLine(free, until)}</p>
+  return authPage("What is your email?", "Step 1 of 3", `${joinSteps(1)}
+  <p class="lead">${priceLine(free, until)}</p>
   ${errLine(error)}
   <form method="post" action="/join">
     <input type="hidden" name="step" value="1">
-    ${field("Email", "email", "email", `maxlength="120" autocomplete="email" value="${esc(v.email)}"`)}
+    ${field("Your email", "email", "email", `maxlength="120" autocomplete="email" placeholder="Example: name@gmail.com" value="${esc(v.email)}"`, "We send one mail to this address, to check it is yours.")}
     <button class="btn big" type="submit">Next</button>
   </form>
-  <p class="alt">Already a member? <a href="/login">Log in</a>.</p>`);
+  <p class="alt">Do you have an account already? <a href="/login">Log in here</a>.</p>`);
 }
 /** Step 2 of 3: the four questions. */
 function joinQuestionsPage(error, v, td) {
-  return authPage("Four questions", "Step 2 of 3", `<p class="lead">Pick one path and stay on it for thirty days.</p>
+  return authPage("Four questions", "Step 2 of 3", `${joinSteps(2)}
+  <p class="lead">Short answers are fine. Think about question 1: you can not change it later.</p>
   ${errLine(error)}
   <form method="post" action="/join">
     <input type="hidden" name="step" value="2">
     ${hidden(v, ["email"])}
-    ${field("1. What is your path?", "path", "text", `maxlength="80" placeholder="What you will do for thirty days" value="${esc(v.path)}"`)}
-    ${field("2. What is success for you on day 30?", "goal", "text", `maxlength="200" placeholder="One clear line" value="${esc(v.goal)}"`)}
-    ${field("3. What time do you get up?", "wake", "time", `value="${esc(v.wake || "06:00")}"`)}
-    ${field("4. When is day one?", "start", "date", `min="${esc(td)}" value="${esc(v.start || td)}"`)}
+    ${field("1. What will you work on for 30 days?", "path", "text", `maxlength="80" placeholder="Example: sell one product in my own webshop" value="${esc(v.path)}"`, "Pick one thing. This is your path.")}
+    ${field("2. What do you want to have on day 30?", "goal", "text", `maxlength="200" placeholder="Example: my first 10 orders" value="${esc(v.goal)}"`, "One clear goal you can count.")}
+    ${field("3. What time will you get up every day?", "wake", "time", `value="${esc(v.wake || "06:00")}"`, "Every day you say GM in the chat at this time.")}
+    ${field("4. What day do you start?", "start", "date", `min="${esc(td)}" value="${esc(v.start || td)}"`, "This is day 1 of your 30 days. Today is fine.")}
     <button class="btn big" type="submit">Next</button>
   </form>`);
 }
 /** Step 3 of 3: name and password. */
 function joinAccountPage(error, v, until, free) {
-  return authPage("Make your account", "Step 3 of 3", `<p class="lead">${priceLine(free, until)}</p>
+  return authPage("Make your account", "Step 3 of 3", `${joinSteps(3)}
+  <p class="lead">${priceLine(free, until)}</p>
   ${errLine(error)}
   <form method="post" action="/join">
     <input type="hidden" name="step" value="3">
     ${hidden(v, ["email", "path", "goal", "wake", "start"])}
-    ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" value="${esc(v.name)}"`)}
-    ${field("Username", "username", "text", `maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="letters, numbers, _" value="${esc(v.username)}"`)}
-    ${field("Password", "password", "password", 'minlength="8" maxlength="200" autocomplete="new-password"')}
+    ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" placeholder="Example: Damien" value="${esc(v.name)}"`, "Other members see this name.")}
+    ${field("A username", "username", "text", `maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Example: damien_h" value="${esc(v.username)}"`, "Short, no spaces. Only letters, numbers and _. Others find you with it.")}
+    ${field("A password", "password", "password", 'minlength="8" maxlength="200" autocomplete="new-password"', "At least 8 characters. You need it to log in.")}
     <button class="btn big" type="submit">Make my account</button>
   </form>
-  <p class="alt">By joining you agree to the <a href="/terms">terms</a> and the <a href="/privacy">privacy note</a>.</p>`);
+  <p class="alt">By making an account you agree to the <a href="/terms">terms</a> and the <a href="/privacy">privacy note</a>.</p>`);
 }
 function loginPage(error, email = "") {
-  return authPage("Welcome back", "Log in", `${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
+  return authPage("Log in", "Welcome back", `${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
   <form method="post" action="/login">
-    ${field("Email", "email", "email", `maxlength="120" autocomplete="email" value="${esc(email)}"`)}
-    ${field("Password", "password", "password", 'maxlength="200" autocomplete="current-password"')}
-    <button class="btn big" type="submit">Enter</button>
+    ${field("Your email", "email", "email", `maxlength="120" autocomplete="email" value="${esc(email)}"`)}
+    ${field("Your password", "password", "password", 'maxlength="200" autocomplete="current-password"')}
+    <button class="btn big" type="submit">Log in</button>
   </form>
-  <p class="alt"><a href="/forgot">Forgot your password?</a></p>
-  <p class="alt">No account yet? <a href="/join">Take your seat</a>.</p>`);
+  <p class="alt"><a href="/forgot">I forgot my password</a></p>
+  <p class="alt">No account yet? <a href="/join">Make one here</a>.</p>`);
 }
 function forgotPage(done, canMail) {
   const body = done
@@ -377,10 +382,14 @@ function resetPage(token, error) {
   </form>`);
 }
 function verifyPage(m, note, devLink) {
-  return authPage("Confirm your email", no(m.id), `<p class="lead">We sent a link to ${esc(m.email)}. Open it to confirm your seat.</p>
+  return authPage("Check your mail", "One last step", `<ol class="plainsteps">
+    <li>We sent a mail to <b>${esc(m.email)}</b>.</li>
+    <li>Open that mail. Look in spam too.</li>
+    <li>Press the link in it. Then you are in.</li>
+  </ol>
   ${note ? `<p class="err" role="status">${esc(note)}</p>` : ""}
   ${devLink ? `<p class="alt">Test link: <a href="${esc(devLink)}">${esc(devLink)}</a></p>` : ""}
-  <form method="post" action="/verify/send"><button class="btn ghost" type="submit">Send it again</button></form>
+  <form method="post" action="/verify/send"><button class="btn ghost" type="submit">Send the mail again</button></form>
   <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
 }
 function payPage(m, note) {
@@ -532,48 +541,52 @@ function appPage(m) {
       <div class="runbar" aria-hidden="true"><i id="runbar-fill"></i><span class="tick" style="left:23.333%"></span><span class="tick" style="left:46.667%"></span><span class="tick" style="left:70%"></span></div>
       <p class="runbar-ends"><span id="run-from">Day one</span><span class="at" style="left:23.333%">Day 7</span><span class="at" style="left:46.667%">Day 14</span><span class="at" style="left:70%">Day 21</span><span id="run-goal">Room One opens after day 30</span></p>
 
-      <div class="tiles" id="tiles"></div>
+      <section class="card today" id="today-card" hidden>
+        <div class="today-head"><h2>Today, do these four things</h2><span class="note" id="steps-count"></span></div>
+        <ol class="todo">
+          <li id="st-gm"><span class="num" aria-hidden="true">1</span><div><b>Say GM</b><span id="st-gm-sub"></span></div><button class="btn small" id="gm-go" type="button">Say GM</button></li>
+          <li id="st-task"><span class="num" aria-hidden="true">2</span><div><b>Do one training task</b><span id="st-task-sub"></span></div><button class="btn small" id="next-go" type="button">Open the task</button></li>
+          <li id="st-show"><span class="num" aria-hidden="true">3</span><div><b>Show your work in the chat</b><span id="st-show-sub"></span></div><button class="btn small" id="show-go" type="button">Open the chat</button></li>
+          <li id="st-log"><span class="num" aria-hidden="true">4</span><div><b>Fill in your day</b><span id="st-log-sub"></span></div><button class="btn small" id="log-jump" type="button">Go to the questions</button></li>
+        </ol>
+      </section>
 
       <div class="cols">
         <form class="card" id="join-form" hidden>
           <h2>First, four questions</h2>
-          <p class="lead" style="margin:0">Pick one path and stay on it for thirty days.</p>
-          <label class="field"><span class="label">1. What is your path?</span><input id="join-path" maxlength="80" placeholder="What you will do for thirty days" required></label>
-          <label class="field"><span class="label">2. What is success for you on day 30?</span><input id="join-goal" maxlength="200" placeholder="One clear line" required></label>
-          <label class="field"><span class="label">3. What time do you get up?</span><input id="join-wake" type="time" value="06:00" required></label>
-          <label class="field"><span class="label">4. When is day one?</span><input id="join-start" type="date" required></label>
-          <button class="btn" id="join-go" type="submit">Begin</button>
+          <p class="lead" style="margin:0">Short answers are fine. You can not change question 1 later.</p>
+          <label class="field"><span class="label">1. What will you work on for 30 days?</span><input id="join-path" maxlength="80" placeholder="Example: sell one product in my own webshop" required><small class="help">Pick one thing. This is your path.</small></label>
+          <label class="field"><span class="label">2. What do you want to have on day 30?</span><input id="join-goal" maxlength="200" placeholder="Example: my first 10 orders" required></label>
+          <label class="field"><span class="label">3. What time will you get up every day?</span><input id="join-wake" type="time" value="06:00" required><small class="help">Every day you say GM in the chat at this time.</small></label>
+          <label class="field"><span class="label">4. What day do you start?</span><input id="join-start" type="date" required></label>
+          <button class="btn" id="join-go" type="submit">Start my 30 days</button>
         </form>
         <form class="card" id="day-form" hidden>
-          <h2 id="day-title">Today</h2>
-          <div class="gm"><div><b id="gm-state">No GM yet today.</b><span id="gm-note"></span><span id="gm-roll"></span></div><button class="btn ghost small" id="gm-go" type="button">Say GM</button></div>
+          <h2 id="day-title">Fill in your day</h2>
+          <label class="field"><span class="label">What did you do today?</span><textarea id="day-did" maxlength="600" placeholder="Example: I made my product page and sent 5 messages."></textarea><small class="help">Write at least one line. Without it, today does not count.</small></label>
+          <label class="field"><span class="label">Your result today, in one number</span><input id="day-num" type="number" step="any" inputmode="decimal" placeholder="Example: 3"><small class="help">Orders, sales or euros. Only the number. Nothing yet? Fill in 0.</small></label>
           <div class="pair">
-            <label class="field"><span class="label">Sleep, hours</span><input id="day-sleep" type="number" min="0" max="24" step="0.25" inputmode="decimal" placeholder="7.5"></label>
-            <label class="field"><span class="label">Work, hours</span><input id="day-work" type="number" min="0" max="24" step="0.25" inputmode="decimal" placeholder="6"></label>
+            <label class="field"><span class="label">Hours you worked</span><input id="day-work" type="number" min="0" max="24" step="0.25" inputmode="decimal" placeholder="Example: 6"></label>
+            <label class="field"><span class="label">Hours you slept</span><input id="day-sleep" type="number" min="0" max="24" step="0.25" inputmode="decimal" placeholder="Example: 7.5"></label>
           </div>
-          <label class="field"><span class="label">What you did</span><textarea id="day-did" maxlength="600" placeholder="Short. What got done."></textarea></label>
-          <label class="field"><span class="label">Your number today</span><input id="day-num" type="number" step="any" inputmode="decimal" placeholder="Orders, sales, euros. One number."></label>
           <div class="pair">
-            <label class="field"><span class="label">Sport, minutes</span><input id="day-sport" type="number" min="0" max="1440" step="1" inputmode="numeric" placeholder="45"></label>
-            <label class="field"><span class="label">What sport</span><input id="day-sport-what" maxlength="60" placeholder="Gym, run, walk"></label>
+            <label class="field"><span class="label">Minutes of sport</span><input id="day-sport" type="number" min="0" max="1440" step="1" inputmode="numeric" placeholder="Example: 45"></label>
+            <label class="field"><span class="label">Which sport</span><input id="day-sport-what" maxlength="60" placeholder="Example: gym"></label>
           </div>
-          <button class="btn" id="day-go" type="submit">Save the day</button>
+          <small class="help">No sport today? Fill in 0.</small>
+          <button class="btn" id="day-go" type="submit">Save my day</button>
           <span class="note" id="day-note"></span>
         </form>
         <div class="stack">
-          <div class="card" id="next-card">
-            <h2>Your next task</h2>
-            <div><b id="next-title"></b><span class="note" id="next-note"></span></div>
-            <button class="btn ghost small" id="next-go" type="button">Open the task</button>
-          </div>
           <div class="card" id="task-card">
-            <h2>Work today</h2>
-            <form class="addrow" data-task-form><input maxlength="140" placeholder="Add a task" aria-label="New task"><button class="btn" type="submit">Add</button></form>
+            <h2>My own to-do list</h2>
+            <p class="note" style="margin-top:-8px">For you only. Write down what you want to get done and tick it off.</p>
+            <form class="addrow" data-task-form><input maxlength="140" placeholder="Example: call the supplier" aria-label="Something to do"><button class="btn" type="submit">Add</button></form>
             <div class="tasks" data-task-list></div>
           </div>
           <div class="card" id="after-card" hidden>
-            <h2>After day 30</h2>
-            <p class="note">We look at the days you logged and your GMs. When you made it, Room One opens:</p>
+            <h2>What you get after day 30</h2>
+            <p class="note">We look at the days you filled in and your GMs. When you made it, Room One opens:</p>
             <ul class="plain">
               <li>One room with everyone who finished</li>
               <li>A place for wins</li>
@@ -585,11 +598,16 @@ function appPage(m) {
       </div>
 
       <div class="block">
-        <span class="label">Thirty days</span>
+        <span class="label">Your numbers this week. Press one to see more.</span>
+        <div class="tiles" id="tiles"></div>
+      </div>
+
+      <div class="block">
+        <span class="label">Your thirty days. A white square is a day you filled in.</span>
         <div class="tally">
-          <div><b id="t-logged">0</b><span>Days logged</span></div>
+          <div><b id="t-logged">0</b><span>Days filled in</span></div>
           <div><b id="t-left">0</b><span>Days to go</span></div>
-          <div><b id="t-up">0</b><span>Up on time</span></div>
+          <div><b id="t-up">0</b><span>GM on time</span></div>
         </div>
         <div class="days" id="days" aria-label="Thirty days"></div>
       </div>
@@ -1019,6 +1037,13 @@ async function apiState(env, m) {
     today: td,
     me: { id: m.id, name: m.name, level: lvl, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
     track,
+    todo: await (async () => {
+      const [task, msgs] = await Promise.all([
+        DB.prepare("SELECT ts FROM lesson_done WHERE member = ? ORDER BY ts DESC LIMIT 1").bind(m.id).first(),
+        DB.prepare("SELECT ts, text FROM messages WHERE member = ? AND room IN ('start', 'roomone', 'wins') ORDER BY id DESC LIMIT 30").bind(m.id).all(),
+      ]);
+      return { task: !!task && dateOf(task.ts) === td, shown: msgs.results.some((r) => dateOf(r.ts) === td && !/^gm\b/i.test(r.text)) };
+    })(),
     gmToday: await DB.prepare("SELECT (SELECT COUNT(*) FROM daily d JOIN members mm ON mm.id = d.member WHERE d.date = ?1 AND d.gm IS NOT NULL AND mm.status = 'active') AS said, (SELECT COUNT(*) FROM members WHERE status = 'active' AND verified = 1) AS total").bind(td).first(),
     levels: LEVEL_NAMES.slice(0, lvl >= 2 ? 3 : 2),
     rooms: lvl >= 2 ? TOP_ROOMS : {},
