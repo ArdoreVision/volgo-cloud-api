@@ -338,6 +338,7 @@ const LOGO = '<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path cla
 const ICONS = {
   dash: '<rect x="2" y="2" width="5" height="5" rx="1.4"/><rect x="9" y="2" width="5" height="5" rx="1.4"/><rect x="2" y="9" width="5" height="5" rx="1.4"/><rect x="9" y="9" width="5" height="5" rx="1.4"/>',
   work: '<rect x="2" y="2" width="12" height="12" rx="3.2"/><path d="M5.3 8.3l1.9 1.9 3.5-4"/>',
+  hash: '<path d="M6.3 2.5L5 13.5M11.2 2.5L9.9 13.5M2.8 6h11M2.2 10h11"/>',
   sport: '<path d="M1.5 8.2h2.8l1.9-4.7 3.1 9 2-4.3h3.2"/>',
   sleep: '<path d="M13.4 9.7A5.7 5.7 0 0 1 6.3 2.6a5.7 5.7 0 1 0 7.1 7.1z"/>',
   money: '<path d="M3 13.2V9.4M8 13.2V2.8M13 13.2V6.4"/>',
@@ -787,6 +788,13 @@ function appPage(m, env) {
       <button type="button" class="bar-btn bar-dm" id="bar-dm" aria-label="Messages"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<span>Messages</span><b class="badge" id="bar-dm-n" hidden></b></button>
       <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>
     </header>
+    <nav class="mtabs" id="tabs" aria-label="Main">
+      <button type="button" class="mtab" data-tab="training">${icon("work")}<span>My work</span></button>
+      <button type="button" class="mtab" data-tab="chat">${icon("hash")}<span>Chat</span><i class="dot" id="tab-chat-dot" hidden></i></button>
+      <button type="button" class="mtab" data-tab="dm"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<span>Messages</span><b class="badge" id="tab-dm-n" hidden></b></button>
+      <button type="button" class="mtab" data-tab="profile">${icon("user")}<span>Profile</span></button>
+      <button type="button" class="mtab" data-tab="affiliate">${icon("link")}<span>Affiliate</span></button>
+    </nav>
     <div class="preview" id="preview-bar" hidden><span>You see Room One as a new member in The Big 30. Locked rooms are locked for you now too.</span><button class="btn small" id="preview-stop" type="button">Stop</button></div>
     <div class="status" id="status" role="status" hidden></div>
     <div class="body">

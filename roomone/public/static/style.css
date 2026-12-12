@@ -1055,3 +1055,18 @@ html.in body{font-size:15px;line-height:1.45}
 .bar-dm .badge{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--brand);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
 .bar-dm:not([hidden])~#toggle-people{margin-left:0}
 @media (max-width:420px){.bar-dm span{display:none}}
+/* tabs on a phone: the five places you use most, always one tap away */
+.mtabs{display:none}
+@media (max-width:760px){
+  .bar{padding:0 12px;height:52px}
+  .bar-dm{display:none!important}
+  .mtabs{flex:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));border-bottom:1px solid var(--line);background:rgba(0,0,0,.55);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  .mtab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:56px;padding:6px 2px 8px;background:none;border:0;border-bottom:2px solid transparent;color:var(--soft);font:inherit;font-size:11px;font-weight:500;letter-spacing:.01em;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .mtab[hidden]{display:none}
+  .mtab svg,.mtab .ic{width:20px;height:20px}
+  .mtab[aria-current="page"]{color:var(--ink);border-bottom-color:var(--brand)}
+  .mtab[aria-current="page"] svg{color:var(--brand2)}
+  .mtab:active{background:rgba(255,255,255,.04)}
+  .mtab .badge{position:absolute;top:5px;left:calc(50% + 6px);min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--brand);color:#fff;font-size:10px;font-weight:700;line-height:17px;text-align:center}
+  .mtab .dot{position:absolute;top:9px;left:calc(50% + 9px);width:8px;height:8px;border-radius:50%;background:var(--brand2)}
+}

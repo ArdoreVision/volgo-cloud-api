@@ -153,6 +153,12 @@
     for (i = 0; i < list.length; i++) { if ("g:" + list[i].getAttribute("data-group") === space) list[i].setAttribute("aria-current", "true"); else list[i].removeAttribute("aria-current"); }
     list = document.querySelectorAll("#dm-list .ch");
     for (i = 0; i < list.length; i++) { if ("dm:" + list[i].getAttribute("data-person") === current) list[i].setAttribute("aria-current", "true"); else list[i].removeAttribute("aria-current"); }
+    // the tabs on a phone
+    var on = current.indexOf("dm:") === 0 ? "dm" : current.indexOf("room:") === 0 || current.indexOf("team:") === 0 || current === "view:teams" ? "chat"
+      : current === "view:training" ? "training" : current === "view:affiliate" ? "affiliate"
+      : (current === "view:profile" || current === "profile:" + (S && S.me ? S.me.id : "")) ? "profile" : "";
+    list = document.querySelectorAll("#tabs .mtab");
+    for (i = 0; i < list.length; i++) { if (list[i].getAttribute("data-tab") === on) list[i].setAttribute("aria-current", "page"); else list[i].removeAttribute("aria-current"); }
   }
   function showView(v) {
     view = v;
@@ -1464,6 +1470,8 @@
     $("dm-dot").hidden = !any;
     var dmN = 0; for (var d in S.latest) if (d.indexOf("dm:") === 0 && unread(d)) dmN++;
     $("bar-dm-n").hidden = !dmN; $("bar-dm-n").textContent = String(dmN);
+    $("tab-dm-n").hidden = !dmN; $("tab-dm-n").textContent = String(dmN);
+    $("tab-chat-dot").hidden = !(home || group);
     $("bar-dm").setAttribute("aria-label", dmN ? "Messages, " + dmN + " new" : "Messages");
     $("home-dot").hidden = !home || space === "home";
     var tm = document.querySelector('#pane-home .ch[data-view="teams"]');
@@ -1478,6 +1486,21 @@
     renderDmList(); renderDirect();
   }
   $("dm-search").addEventListener("input", function () { filterPeople($("dm-search").value); });
+  $("tabs").addEventListener("click", function (e) {
+    var b = e.target.closest(".mtab"); if (!b) return;
+    var t = b.getAttribute("data-tab");
+    closeNav();
+    if (t === "training") go("training");
+    else if (t === "chat") openHomeRoom(rank() >= 1 ? "roomone" : "start");
+    else if (t === "dm") {
+      setSpace("dm"); openNav();
+      var first = document.querySelector("#dm-list .ch.unread");
+      if (first) first.click(); else $("dm-search").focus();
+    }
+    else if (t === "profile") go("profile");
+    else if (t === "affiliate") go("affiliate");
+    window.scrollTo(0, 0);
+  });
   $("bar-dm").addEventListener("click", function () {
     setSpace("dm");
     if (window.matchMedia("(max-width: 760px)").matches) openNav();
