@@ -8,9 +8,9 @@
   "assets": { "directory": "./public" },
   "workers_dev": true,
   "vars": {
-    // Room One is paid: €100 a month from day one. Members who joined while it was free keep a free account
-    // (migration 0019). FREE_UNTIL "YYYY-MM-DD" would make it free again until that day; FREE_NOW "1" free without an end.
-    "FREE_UNTIL": "",
+    // Free until this day (not including it): everyone who joins before it keeps a free account for good.
+    // From this day new members pay €100 a month. Empty FREE_UNTIL makes it paid now; FREE_NOW "1" free without an end.
+    "FREE_UNTIL": "2027-01-01",
     "FREE_NOW": "0",
     // Commission on payments through a member's link counts from this day.
     "AFFILIATE_FROM": "2026-12-12",
