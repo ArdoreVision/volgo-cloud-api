@@ -612,6 +612,45 @@ function appPage(m, env) {
       <div class="runbar" aria-hidden="true"><i id="runbar-fill"></i><span class="tick" style="left:23.333%"></span><span class="tick" style="left:46.667%"></span><span class="tick" style="left:70%"></span></div>
       <p class="runbar-ends"><span id="run-from">Day one</span><span class="at" style="left:23.333%">Day 7</span><span class="at" style="left:46.667%">Day 14</span><span class="at" style="left:70%">Day 21</span><span id="run-goal">Room One opens after day 30</span></p>
 
+      <form class="card" id="join-form" hidden>
+          <h2>First, four questions</h2>
+          <p class="lead" style="margin:0">Short answers are fine. You can not change question 1 later.</p>
+          <label class="field"><span class="label">1. What will you work on for 30 days?</span><input id="join-path" maxlength="80" placeholder="Example: sell one product in my own webshop" required><small class="help">Pick one thing. This is your path.</small></label>
+          <label class="field"><span class="label">2. What do you want to have on day 30?</span><input id="join-goal" maxlength="200" placeholder="Example: my first 10 orders" required></label>
+          <label class="field"><span class="label">3. What time will you get up every day?</span><input id="join-wake" type="time" value="06:00" required><small class="help">Every day you say GM in the chat at this time.</small></label>
+          <label class="field"><span class="label">4. What day do you start?</span><input id="join-start" type="date" required></label>
+          <button class="btn" id="join-go" type="submit">Start my 30 days</button>
+        </form>
+
+      <section class="card dcard" id="d-tasks">
+        <div class="today-head"><h2 id="d-tasks-title">Your tasks</h2><span class="note" id="d-tasks-count"></span></div>
+        <form class="addrow d-add" data-task-form><input maxlength="140" placeholder="Add a task to level up this week" aria-label="New task"><button class="btn" type="submit">Add</button></form>
+        <div class="plist" id="d-task-list"></div>
+        <button type="button" class="linkbtn" data-open-work>See everything in My work</button>
+      </section>
+
+      <section class="card dcard" id="d-reached">
+        <h2>What you reached</h2>
+        <div class="reach" id="d-reach"></div>
+      </section>
+
+      <section class="card dcard" id="d-balance">
+        <div class="today-head"><h2>Your balance</h2><button type="button" class="btn small ghost" id="d-money-go">Add money in or out</button></div>
+        <div class="reach" id="d-money"></div>
+      </section>
+
+      <div class="cols d-two">
+        <section class="card dcard" id="d-teams">
+          <h2>Your teams</h2>
+          <div class="wait" id="d-team-list"></div>
+        </section>
+        <section class="card dcard" id="wait-card">
+          <div class="today-head"><h2>Messages</h2><span class="note" id="wait-count"></span></div>
+          <div class="wait" id="wait-list"></div>
+        </section>
+      </div>
+
+      <div hidden aria-hidden="true">
       <section class="card today" id="today-card" hidden>
         <div class="today-head"><h2>Today, do these four things</h2><span class="note" id="steps-count"></span></div>
         <ol class="todo">
@@ -630,10 +669,6 @@ function appPage(m, env) {
       </div>
 
       <div class="cols3">
-        <section class="card" id="wait-card">
-          <div class="today-head"><h2>Waiting for you</h2><span class="note" id="wait-count"></span></div>
-          <div class="wait" id="wait-list"></div>
-        </section>
         <section class="card" id="match-card">
           <h2>People for you</h2>
           <div class="match" id="match-list"></div>
@@ -647,15 +682,6 @@ function appPage(m, env) {
       </div>
 
       <div class="cols">
-        <form class="card" id="join-form" hidden>
-          <h2>First, four questions</h2>
-          <p class="lead" style="margin:0">Short answers are fine. You can not change question 1 later.</p>
-          <label class="field"><span class="label">1. What will you work on for 30 days?</span><input id="join-path" maxlength="80" placeholder="Example: sell one product in my own webshop" required><small class="help">Pick one thing. This is your path.</small></label>
-          <label class="field"><span class="label">2. What do you want to have on day 30?</span><input id="join-goal" maxlength="200" placeholder="Example: my first 10 orders" required></label>
-          <label class="field"><span class="label">3. What time will you get up every day?</span><input id="join-wake" type="time" value="06:00" required><small class="help">Every day you say GM in the chat at this time.</small></label>
-          <label class="field"><span class="label">4. What day do you start?</span><input id="join-start" type="date" required></label>
-          <button class="btn" id="join-go" type="submit">Start my 30 days</button>
-        </form>
         <form class="card" id="day-form" hidden>
           <h2 id="day-title">Fill in your day</h2>
           <label class="field"><span class="label">What did you do today?</span><textarea id="day-did" maxlength="600" placeholder="Example: I made my product page and sent 5 messages."></textarea><small class="help">Write at least one line. Without it, today does not count.</small></label>
@@ -704,6 +730,7 @@ function appPage(m, env) {
           <div><b id="t-up">0</b><span>GM on time</span></div>
         </div>
         <div class="days" id="days" aria-label="Thirty days"></div>
+      </div>
       </div>
     </section>
 
@@ -1405,6 +1432,7 @@ async function apiState(env, m) {
   out.me.bio = m.bio || ""; out.me.skills = listOf(m.skills); out.me.socials = objOf(m.socials); out.me.av = m.avatar || 0; out.me.private = !!m.private;
   out.me.followers = followers; out.me.following = following; out.me.requests = requests; out.me.followerIds = followerIds;
   out.me.work = (await DB.prepare("SELECT COUNT(*) AS c FROM work WHERE member = ?").bind(m.id).first()).c;
+  out.me.helped = (await DB.prepare("SELECT COUNT(*) AS c FROM task_people tp JOIN tasks t ON t.id = tp.task WHERE tp.member = ? AND tp.status = 'ok' AND t.result = 1").bind(m.id).first()).c;
   out.tags = TAGS;
   if (m.admin) out.allLessons = (await DB.prepare("SELECT id, topic, title, mins FROM lessons ORDER BY COALESCE(pos, 1000), id LIMIT 500").all()).results;
   out.affiliate = affiliateOpen(env, m) ? "open" : (rank(m) >= 2 ? affDate(env) : "");
@@ -1788,6 +1816,12 @@ async function handleApi(req, env, url, m) {
     const ok = path === "/api/task/done" ? (b.done ? 1 : null) : (b.ok === true || b.ok === 1 ? 1 : (b.ok === false || b.ok === 0 ? 0 : null));
     const date = b.date || today();
     if (!isDate(date) || date > today()) return json({ error: "Pick a day that has come." }, 400);
+    // A task done on a day of the thirty days counts as work shown on that day.
+    const runDay = dayNumber(m.start, date);
+    if (ok === 1 && m.path && runDay >= 1 && runDay <= 30) {
+      await DB.prepare("INSERT INTO logs (member, day, did, num, up, ts) VALUES (?, ?, ?, NULL, 0, ?) ON CONFLICT(member, day) DO UPDATE SET did = substr(logs.did || '; ' || excluded.did, 1, 600), ts = excluded.ts")
+        .bind(m.id, runDay, "Done: " + t.text, Date.now()).run();
+    }
     if (t.repeat) {
       if (ok === null) await DB.prepare("DELETE FROM task_checks WHERE task = ? AND date = ?").bind(t.id, date).run();
       else await DB.prepare("INSERT INTO task_checks (task, date, ok) VALUES (?, ?, ?) ON CONFLICT(task, date) DO UPDATE SET ok = excluded.ok").bind(t.id, date, ok).run();
