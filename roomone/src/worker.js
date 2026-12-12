@@ -1049,7 +1049,7 @@ function appPage(m, env) {
         </fieldset>
         <label class="check"><input type="checkbox" id="pf-private"><span><b>Private account.</b> Only people you accept see your bio, skills, links and work. Everyone still sees your name, photo and level.</span></label>
         <p class="note">Your level: <b id="pf-level"></b>. Your level goes up when you finish The Big 30. You cannot set it yourself.</p>
-        <div class="acts"><button class="btn" type="submit">Save my profile</button><button type="button" class="btn ghost" id="pf-card">See my card</button></div>
+        <div class="acts"><button class="btn" type="submit">Save my profile</button><button type="button" class="btn ghost" id="pf-card">See my card</button><button type="button" class="btn ghost" data-qr>My QR code</button></div>
       </form>
       <div class="cols">
         <div class="card" id="work-card">
@@ -1126,6 +1126,14 @@ function appPage(m, env) {
     </div>
   </div>
   <div class="shade" id="shade" hidden></div>
+  <div class="pop qrsheet" id="qrsheet" role="dialog" aria-modal="true" aria-labelledby="qr-name" hidden>
+    <div class="qr-box" id="qr-box"></div>
+    <b id="qr-name"></b>
+    <span class="pop-line" id="qr-handle"></span>
+    <p class="note qr-line">Scan to join Room One and follow me.</p>
+    <span class="qr-link" id="qr-link"></span>
+    <div class="acts"><button class="btn" id="qr-copy" type="button">Copy link</button><button class="btn ghost" id="qr-save" type="button">Save image</button><button class="btn ghost" id="qr-close" type="button">Close</button></div>
+  </div>
   <div class="pop tsheet" id="tsheet" role="dialog" aria-modal="true" aria-labelledby="ts-head" hidden>
     <div class="ts-top"><b id="ts-head">Task</b><button type="button" class="btn ghost small" id="ts-close">Close</button></div>
     <div id="ts-body"></div>
@@ -1160,6 +1168,7 @@ function appPage(m, env) {
   </div>
 </div>
 </div>
+<script src="/static/qr.js" defer></script>
 <script src="/static/app.js" defer></script>`, { app: true, noindex: true });
 }
 
@@ -1241,6 +1250,11 @@ async function handleJoin(req, env, url) {
   const r = await env.DB.prepare("INSERT INTO members (email, name, username, pass, path, goal, wake, start, created, referred_by, level) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
     .bind(v.email, v.name, v.username, await hashPassword(password), v.path, v.goal, v.wake, v.start, Date.now(), referrer && referrer.username !== v.username ? referrer.id : null).run();
   const m = { id: r.meta.last_row_id, email: v.email, name: v.name, verified: 0 };
+  // Joined through someone's link or QR code: you follow them right away (a private account gets a request).
+  if (referrer && referrer.username !== v.username) {
+    const p = await env.DB.prepare("SELECT private FROM members WHERE id = ?").bind(referrer.id).first();
+    await env.DB.prepare("INSERT OR IGNORE INTO follows (follower, followed, ok, ts) VALUES (?, ?, ?, ?)").bind(m.id, referrer.id, p && p.private ? 0 : 1, Date.now()).run();
+  }
   const setCookie = await startSession(env, m.id);
   if (!canMail) {
     // No mail provider: nothing to confirm with, so the account counts as confirmed.
@@ -2302,7 +2316,11 @@ async function route(req, env) {
   const refOf = async () => { const r = await findReferrer(env, url.searchParams.get("ref")); return r ? r.username : ""; };
   if (path === "/") return html(landingPage(m, await refOf(), freeNow(env) && freeUntilText(env) ? `Free for good if you join before ${freeUntilText(env)}.` : ""));
   const refPath = /^\/r\/([A-Za-z0-9_]{3,20})\/?$/.exec(path);
-  if (refPath) { const r = await findReferrer(env, refPath[1]); return redirect(r ? `/?ref=${r.username}` : "/"); }
+  if (refPath) {
+    // Someone with an account scans a link or QR code: open that person's profile in the app.
+    if (m) return redirect(`/app#u/${refPath[1].toLowerCase()}`);
+    const r = await findReferrer(env, refPath[1]); return redirect(r ? `/?ref=${r.username}` : "/");
+  }
   if (path === "/what") return html(whatPage(m, freeNow(env), freeUntilText(env), await refOf()));
   if (path === "/how") return redirect("/what");
   if (path === "/terms") return html(termsPage(m, freeNow(env), freeUntilText(env), env));

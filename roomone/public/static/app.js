@@ -186,7 +186,7 @@
   function narrow() { return window.matchMedia("(max-width:1100px)").matches; }
   function navOpen() { return $("app").classList.contains("nav-open"); }
   function syncShade() {
-    $("shade").hidden = !(navOpen() || !$("pop").hidden || !$("tsheet").hidden || (narrow() && !$("people").hidden));
+    $("shade").hidden = !(navOpen() || !$("pop").hidden || !$("tsheet").hidden || !$("qrsheet").hidden || (narrow() && !$("people").hidden));
   }
   function openNav() { $("app").classList.add("nav-open"); $("open-nav").setAttribute("aria-expanded", "true"); syncShade(); }
   function closeNav() { $("app").classList.remove("nav-open"); $("open-nav").setAttribute("aria-expanded", "false"); syncShade(); }
@@ -264,7 +264,7 @@
     });
     if (!so.childNodes.length) so.appendChild(el("span", { class: "vc-mark", text: "Room One" }));
     var f = $("pop-follow");
-    if (p.self) { f.textContent = "Edit my card"; f.onclick = function () { closePop(true); go("account"); }; f.className = "btn vc-follow"; }
+    if (p.self) { f.textContent = "Show my QR code"; f.onclick = openQr; f.className = "btn vc-follow"; }
     else {
       f.textContent = cardText(p); f.className = "btn vc-follow" + (p.follow ? " done" : "");
       f.onclick = function () { doFollow(p, function () { f.textContent = cardText(p); f.className = "btn vc-follow" + (p.follow ? " done" : ""); fillCounts(p); }); };
@@ -300,10 +300,11 @@
     popBack = null;
   }
   $("pop-close").addEventListener("click", function () { closePop(); });
-  $("shade").addEventListener("click", function () { closeSheet(); closePop(); closeNav(); if (narrow()) { peopleDrawer = false; syncPeople(); } });
+  $("shade").addEventListener("click", function () { closeQr(); closeSheet(); closePop(); closeNav(); if (narrow()) { peopleDrawer = false; syncPeople(); } });
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape") return;
-    if (!$("tsheet").hidden) closeSheet();
+    if (!$("qrsheet").hidden) closeQr();
+    else if (!$("tsheet").hidden) closeSheet();
     else if (!$("pop").hidden) closePop();
     else if (navOpen()) closeNav();
     else if (narrow() && !$("people").hidden) { peopleDrawer = false; syncPeople(); }
@@ -1902,6 +1903,48 @@
     for (var i = 0; i < bs.length; i++) (function (b) { b.addEventListener("click", function () { copyText($(b.getAttribute("data-copy")).value, b); }); })(bs[i]);
   })();
 
+  /* ---------- your QR code: scan it to join and follow you ---------- */
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function myLink() { return location.origin + "/r/" + S.me.username; }
+  function qrSvg(text) {
+    var q = qrcode(0, "M"); q.addData(text); q.make();
+    var n = q.getModuleCount(), pad = 4, size = n + pad * 2, svg = document.createElementNS(SVGNS, "svg"), d = "";
+    svg.setAttribute("viewBox", "0 0 " + size + " " + size); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "QR code for " + text);
+    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) d += "M" + (c + pad) + " " + (r + pad) + "h1v1h-1z";
+    var bg = document.createElementNS(SVGNS, "rect"); bg.setAttribute("width", size); bg.setAttribute("height", size); bg.setAttribute("fill", "#fff");
+    var path = document.createElementNS(SVGNS, "path"); path.setAttribute("d", d); path.setAttribute("fill", "#000");
+    svg.appendChild(bg); svg.appendChild(path);
+    return svg;
+  }
+  var qrBack = null;
+  function openQr() {
+    if (!S.me.username) { setStatus("Pick a username first, under Account."); go("account"); return; }
+    if (typeof qrcode !== "function") { setStatus("The QR code could not load. Reload the page."); return; }
+    qrBack = document.activeElement; closePop(true);
+    var link = myLink(), box = $("qr-box"); box.textContent = ""; box.appendChild(qrSvg(link));
+    $("qr-name").textContent = S.me.name; $("qr-handle").textContent = "@" + S.me.username + (S.me.lv ? ", level " + S.me.lv : ""); $("qr-link").textContent = link.replace(/^https?:\/\//, "");
+    $("qrsheet").hidden = false; syncShade(); $("qr-copy").focus();
+  }
+  function closeQr() { if ($("qrsheet").hidden) return; $("qrsheet").hidden = true; syncShade(); if (qrBack && qrBack.focus && document.contains(qrBack)) qrBack.focus(); }
+  $("qr-close").addEventListener("click", closeQr);
+  $("qr-copy").addEventListener("click", function () { copyText(myLink(), $("qr-copy")); });
+  $("qr-save").addEventListener("click", function () {
+    // Draw the QR code with your name on a white card and save it as a picture.
+    var q = qrcode(0, "M"); q.addData(myLink()); q.make();
+    var n = q.getModuleCount(), cell = 12, pad = 4 * cell, w = n * cell + pad * 2, h = w + 120, cv = document.createElement("canvas");
+    cv.width = w; cv.height = h; var g = cv.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.fillStyle = "#000";
+    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(pad + c * cell, pad + r * cell, cell, cell);
+    g.textAlign = "center"; g.font = "600 30px sans-serif"; g.fillText(S.me.name, w / 2, w + 30);
+    g.font = "22px sans-serif"; g.fillStyle = "#444"; g.fillText("@" + S.me.username + "  \u00b7  Room One", w / 2, w + 70);
+    cv.toBlob(function (b) {
+      if (!b) return;
+      var a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "room-one-" + S.me.username + ".png";
+      document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }, "image/png");
+  });
+  document.addEventListener("click", function (ev) { var b = ev.target.closest && ev.target.closest("[data-qr]"); if (b) openQr(); });
+
   /* ---------- profile page ---------- */
   var profileFor = "";
   function section(title, kids) { return el("div", { class: "pv-sec" }, el("h2", { text: title }), kids); }
@@ -1943,7 +1986,7 @@
     $("pv-counts").textContent = P.followers + (P.followers === 1 ? " follower, " : " followers, ") + P.following + " following" + (P.followsYou ? ". Follows you." : "");
     setBar("@", P.username || P.name, P.self ? "This is you." : "");
     var acts = $("pv-acts"); acts.textContent = "";
-    if (P.self) acts.appendChild(el("button", { type: "button", class: "btn", text: "Edit my profile", onclick: function () { go("account"); } }));
+    if (P.self) { acts.appendChild(el("button", { type: "button", class: "btn", text: "My QR code", onclick: openQr })); acts.appendChild(el("button", { type: "button", class: "btn ghost", text: "Edit my profile", onclick: function () { go("account"); } })); }
     else {
       var fb = el("button", { type: "button", class: "btn" + (P.follow ? " ghost" : ""), text: followText(P) });
       fb.addEventListener("click", function () { doFollow(P, function () { openProfile(profileFor); }); });
