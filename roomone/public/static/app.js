@@ -215,6 +215,11 @@
       if (u) box.appendChild(el("a", { href: u, target: "_blank", rel: "noopener noreferrer nofollow", title: shortLink(u) }, el("b", { text: x[1] }), el("span", { text: shortLink(u) })));
     });
   }
+  /** On the back of the card: accepting a card is following that person. */
+  function cardText(p) { return p.follow === "ok" ? "Card accepted" : (p.follow === "asked" ? "Asked. Tap to cancel." : "Accept card"); }
+  function fillCounts(p) {
+    $("pop-counts").textContent = p.self ? "This is your card." : (p.follow === "ok" ? "You follow " + handleOf(p) + "." : (p.follow === "asked" ? handleOf(p) + " decides." : "Accepting it means you follow " + handleOf(p) + ".")) + (p.followsYou ? " " + p.name.split(" ")[0] + " has your card." : "");
+  }
   function followText(p) { return p.follow === "ok" ? "Following " + handleOf(p) : (p.follow === "asked" ? "Requested. Tap to cancel." : "Follow " + handleOf(p)); }
   function doFollow(p, done) {
     var on = !p.follow;
@@ -240,23 +245,28 @@
     $("pop-name").textContent = p.name;
     $("pop-handle").textContent = (p.username ? "@" + p.username : "") + (p.private ? (p.username ? ", " : "") + "private account" : "");
     $("pop-level").textContent = levelOf(p);
+    /* The front is the status: what they build, or their bio. */
     var locked = p.private && !p.self && p.open === false, bio = $("pop-bio");
-    bio.textContent = locked ? "This account is private. Turn the card over and follow to see more." : (p.bio || (p.self ? "Your card is still empty. Fill it in under My profile." : ""));
-    bio.hidden = !bio.textContent; bio.classList.toggle("muted", locked || !p.bio);
+    bio.textContent = locked ? "Private card. Turn it over and accept it to see more." : (p.builds ? "Builds " + p.builds.replace(/^builds\s+/i, "") : (p.bio || (p.self ? "Your card is still empty. Fill it in under My profile." : "")));
+    bio.classList.toggle("muted", locked || (!p.bio && !p.builds));
+    $("pop-look").textContent = !locked && p.seeking ? "Looks for: " + p.seeking : (!locked && p.offering ? "Can help with: " + p.offering : "");
+    $("pop-look").hidden = !$("pop-look").textContent;
     var sk = $("pop-skills"); sk.textContent = "";
-    (p.skills || []).forEach(function (x) { sk.appendChild(el("span", { class: "chip", text: x })); });
-    var card = $("pop-card"); card.textContent = "";
-    [["Builds", p.builds], ["Looks for", p.seeking], ["Can help with", p.offering]].forEach(function (x) {
-      if (x[1]) card.appendChild(el("div", null, el("span", { class: "k", text: x[0] }), el("span", { text: x[1] })));
+    (p.skills || []).slice(0, 4).forEach(function (x) { sk.appendChild(el("span", { class: "chip", text: x })); });
+    sk.hidden = !sk.childNodes.length;
+    var so = $("pop-social"); so.textContent = "";
+    SOCIAL.forEach(function (x) {
+      var u = p.socials && p.socials[x[0]];
+      if (u) so.appendChild(el("a", { href: u, target: "_blank", rel: "noopener noreferrer nofollow", title: shortLink(u), text: x[1] }));
     });
-    socialLinks($("pop-social"), p.socials);
+    if (!so.childNodes.length) so.appendChild(el("span", { class: "vc-mark", text: "Room One" }));
     var f = $("pop-follow");
-    if (p.self) { f.textContent = "Edit my profile"; f.onclick = function () { closePop(true); go("account"); }; f.className = "btn vc-follow"; }
+    if (p.self) { f.textContent = "Edit my card"; f.onclick = function () { closePop(true); go("account"); }; f.className = "btn vc-follow"; }
     else {
-      f.textContent = followText(p); f.className = "btn vc-follow" + (p.follow ? " done" : "");
-      f.onclick = function () { doFollow(p, function () { f.textContent = followText(p); f.className = "btn vc-follow" + (p.follow ? " done" : ""); }); };
+      f.textContent = cardText(p); f.className = "btn vc-follow" + (p.follow ? " done" : "");
+      f.onclick = function () { doFollow(p, function () { f.textContent = cardText(p); f.className = "btn vc-follow" + (p.follow ? " done" : ""); fillCounts(p); }); };
     }
-    $("pop-counts").textContent = p.followers === undefined ? "" : p.followers + (p.followers === 1 ? " follower, " : " followers, ") + p.following + " following" + (p.followsYou ? ". Follows you." : "");
+    fillCounts(p);
     $("pop-msg").hidden = !!p.self || rank() < 1 || !(p.level >= 1 || p.owner);
     $("pop-msg").onclick = function () {
       closePop(true); closeNav(); peopleDrawer = false; openDM(p);
@@ -376,12 +386,96 @@
     box.hidden = !any;
     $(emptyId).hidden = any;
   }
-  function tile(view, label, value, sub, key) {
+  function tile(view, label, value, sub, key, change) {
     var mini = el("span", { class: "mini", "aria-hidden": "true" }), week = lastDates(7), vals = week.map(function (d) { return key ? pick(d, key) || 0 : 0; }), max = Math.max.apply(null, vals);
     if (key) vals.forEach(function (v) { var i = el("i", { class: v ? "on" : "" }); i.style.height = (v && max ? Math.max(12, v / max * 100) : 6) + "%"; mini.appendChild(i); });
     return el("button", { type: "button", class: "tile", onclick: function () { go(view); } },
-      el("span", { class: "label", text: label }), el("b", { text: value }), el("span", { text: sub }), key ? mini : null);
+      el("span", { class: "label", text: label }), el("b", { text: value }), el("span", { text: sub }), change ? el("small", { class: "chg", text: change }) : null, key ? mini : null);
   }
+
+  /* ---------- dashboard: what waits, who can help, how full your card is ---------- */
+  var STOP = "with that this from have your what about some more need help someone want would like they them their make made just only also into over very good best then than when where which while been were will shall could should does doing done".split(" ");
+  function words(t) {
+    var out = {};
+    String(t || "").toLowerCase().split(/[^a-z0-9À-ɏ]+/).forEach(function (w) {
+      if (w.length < 3 || STOP.indexOf(w) > -1) return;
+      out[w.length > 5 ? w.slice(0, 5) : w] = 1; // "photos" and "photo" match
+    });
+    return out;
+  }
+  function overlap(a, b) { var n = 0, k; for (k in a) if (b[k]) n++; return n; }
+  function gives(p) { return [p.offering, (p.skills || []).join(" "), p.builds].join(" "); }
+  function waitRow(box, label, sub, btn, fn, dot) {
+    box.appendChild(el("div", { class: "wrow" }, dot ? el("i", { class: "wdot", "aria-hidden": "true" }) : null,
+      el("span", { class: "wtxt" }, el("b", { text: label }), sub ? el("small", { text: sub }) : null),
+      el("button", { type: "button", class: "btn small ghost", text: btn, onclick: fn })));
+  }
+  function renderHelpers() {
+    var me = S.me, box = $("wait-list"), n = 0, k;
+    box.textContent = "";
+    for (k in S.latest) {
+      if (!unread(k)) continue;
+      if (k.indexOf("dm:") === 0) {
+        var who = person(Number(k.slice(3)));
+        if (who) { waitRow(box, who.name, "New direct message", "Open", (function (w) { return function () { openDM(w); }; })(who), true); n++; }
+      } else if (k.indexOf("team:") === 0) {
+        var tm = team(Number(k.slice(5)));
+        if (tm) { waitRow(box, tm.name, "New in your team", "Open", (function (t) { return function () { openGroup(t); }; })(tm), true); n++; }
+      } else if (ROOMS[k] && rank() >= (ROOMS[k].min || 0)) {
+        waitRow(box, "#" + ROOMS[k].slug, "New messages", "Open", (function (r) { return function () { openHomeRoom(r); }; })(k), true); n++;
+      }
+    }
+    if (me.requests) { waitRow(box, me.requests + (me.requests === 1 ? " person wants" : " people want") + " to follow you", "Accept or decline", "See", function () { go("account"); }, true); n++; }
+    S.teams.filter(function (t) { return t.invited && !t.mine; }).forEach(function (t) { waitRow(box, "Invite: " + t.name, "A team wants you in", "See", function () { go("teams"); }, true); n++; });
+    if (!n) box.appendChild(el("p", { class: "note", text: "Nothing waiting. You are up to date." }));
+    $("wait-count").textContent = n ? String(n) : "";
+
+    /* people who can help you, and people you can help, matched on words */
+    var mb = $("match-list"), mine = words(me.seeking), myGive = words(gives(me)), they = S.people.filter(function (p) { return !p.private || p.follow === "ok"; });
+    mb.textContent = "";
+    var canHelp = they.map(function (p) { return { p: p, s: overlap(mine, words(gives(p))) }; }).filter(function (x) { return x.s; }).sort(function (a, b) { return b.s - a.s; }).slice(0, 3);
+    var youHelp = they.map(function (p) { return { p: p, s: overlap(words(p.seeking), myGive) }; }).filter(function (x) { return x.s; }).sort(function (a, b) { return b.s - a.s; }).slice(0, 3);
+    function personRow(p, line) {
+      mb.appendChild(el("button", { type: "button", class: "mrow", onclick: function () { openPop(p); } }, avatar(p, "sm"), el("span", { class: "wtxt" }, el("b", { text: p.name }), el("small", { text: line }))));
+    }
+    if (!me.seeking && !me.offering && !(me.skills || []).length) {
+      mb.appendChild(el("p", { class: "note", text: "Say what you look for and what you can do. Then we show who fits you." }));
+      mb.appendChild(el("button", { type: "button", class: "btn small", text: "Fill in my card", onclick: function () { go("account"); } }));
+    } else {
+      if (canHelp.length) { mb.appendChild(el("span", { class: "label", text: "Can help you" })); canHelp.forEach(function (x) { personRow(x.p, x.p.offering || (x.p.skills || []).join(", ")); }); }
+      if (youHelp.length) { mb.appendChild(el("span", { class: "label", text: "You can help" })); youHelp.forEach(function (x) { personRow(x.p, "Looks for: " + x.p.seeking); }); }
+      if (!canHelp.length && !youHelp.length) mb.appendChild(el("p", { class: "note", text: "No match yet. Ask in the chat with #Question, or look around." }));
+      mb.appendChild(el("button", { type: "button", class: "btn small ghost", text: "Ask for help in the chat", onclick: askHelp }));
+    }
+
+    /* how full your card is */
+    var checks = [[!!me.av, "Add a photo"], [!!me.bio, "Write your bio"], [(me.skills || []).length > 0, "Add your skills"], [!!me.seeking, "Say what you look for"],
+      [!!me.offering, "Say what you can help with"], [me.work > 0, "Show one piece of work"]];
+    var done = checks.filter(function (c) { return c[0]; }).length, sl = $("strength-list");
+    $("strength-count").textContent = done + " of " + checks.length;
+    $("strength-fill").style.width = (done / checks.length * 100) + "%";
+    sl.textContent = "";
+    checks.filter(function (c) { return !c[0]; }).slice(0, 3).forEach(function (c) { waitRow(sl, c[1], "", "Do it", function () { go("account"); }); });
+    $("strength-why").textContent = done === checks.length ? "Your card is full. People can find you and see what you do." : "A full card gets you found. People help who they can see.";
+    if (done === checks.length) sl.appendChild(el("button", { type: "button", class: "btn small ghost", text: "See my card", onclick: function () { openPop(meAsPerson()); } }));
+    $("quick").hidden = false;
+  }
+  function askHelp() {
+    openHomeRoom(rank() >= 1 ? "roomone" : "start");
+    pickTag = "Question"; renderTagRows();
+    $("compose-text").value = "I need help with: "; grow(); $("compose-text").focus();
+  }
+  $("qa-help").addEventListener("click", askHelp);
+  $("qa-win").addEventListener("click", function () {
+    openHomeRoom(rank() >= 1 ? "wins" : "start");
+    if (rank() < 1) { pickTag = "Win"; renderTagRows(); }
+    $("compose-text").value = "Win: "; grow(); $("compose-text").focus();
+  });
+  $("qa-photo").addEventListener("click", function () { openHomeRoom(rank() >= 1 ? "roomone" : "start"); $("compose-file").click(); });
+  $("qa-people").addEventListener("click", function () {
+    if (rank() >= 1) { go("direct"); setTimeout(function () { $("people-search").focus(); }, 50); }
+    else { openHomeRoom("start"); peopleDrawer = true; peopleWide = true; syncPeople(); }
+  });
 
   function renderProgram() {
     var me = S.me, days = me.days || {}, grid = $("days"), i, cls, logged = 0, missed = 0, up = 0, d = me.day;
@@ -414,9 +508,17 @@
     var sleepAvg = avg(week, "sleep"), sessions = count(week, function (r) { return r.sport > 0; }), net = M.month["in"] - M.month.out;
     var tiles = $("tiles");
     tiles.textContent = "";
-    tiles.appendChild(tile("work", "Work", fmt(sum(week, "work")) + " h", tasksDone(week) + (tasksDone(week) === 1 ? " task" : " tasks") + " done this week", "work"));
-    tiles.appendChild(tile("sport", "Sport", String(sessions), (sessions === 1 ? "session, " : "sessions, ") + sum(week, "sport") + " min this week", "sport"));
-    tiles.appendChild(tile("sleep", "Sleep", sleepAvg == null ? "–" : fmt(sleepAvg) + " h", "a night, this week", "sleep"));
+    var prev = lastDates(14).slice(0, 7);
+    function vs(now, then, unit) {
+      if (!now && !then) return "";
+      var d = now - then;
+      if (Math.abs(d) < 0.01) return "Same as last week";
+      return (d > 0 ? "\u2191 " : "\u2193 ") + fmt(Math.abs(d)) + unit + (d > 0 ? " more" : " less") + " than last week";
+    }
+    var sAvgPrev = avg(prev, "sleep");
+    tiles.appendChild(tile("work", "Work", fmt(sum(week, "work")) + " h", tasksDone(week) + (tasksDone(week) === 1 ? " task" : " tasks") + " done this week", "work", vs(sum(week, "work"), sum(prev, "work"), " h")));
+    tiles.appendChild(tile("sport", "Sport", String(sessions), (sessions === 1 ? "session, " : "sessions, ") + sum(week, "sport") + " min this week", "sport", vs(sum(week, "sport"), sum(prev, "sport"), " min")));
+    tiles.appendChild(tile("sleep", "Sleep", sleepAvg == null ? "–" : fmt(sleepAvg) + " h", "a night, this week", "sleep", sleepAvg == null || sAvgPrev == null ? "" : vs(sleepAvg, sAvgPrev, " h")));
     tiles.appendChild(tile("finance", "Finance", euro(net), "net this month", null));
 
     $("join-form").hidden = !!me.path;
@@ -458,6 +560,7 @@
     var all = [gmDone, showDone, logDone].concat(S.lessons.length ? [taskDone] : []), n = all.filter(Boolean).length;
     $("steps-count").textContent = n === all.length ? "All done today." : n + " of " + all.length + " done";
     $("today-card").hidden = !me.path;
+    renderHelpers();
     $("after-card").hidden = rank() >= 1;
     if (!$("money-date").value) $("money-date").value = S.today;
     $("money-date").max = S.today;
@@ -1258,7 +1361,7 @@
     $("account-no").textContent = S.me.name;
     $("account-email").textContent = (S.me.username ? "@" + S.me.username + ", " : "") + S.me.email;
     $("account-state").textContent = "Member " + no(S.me.id).toLowerCase() + ". " + (S.me.admin ? "Owner." : (S.me.free ? "Free account, for good." : ""));
-    fillAv($("me-av"), meAsPerson(), "huge");
+    fillAv($("pf-av"), meAsPerson(), "huge");
     $("av-remove").hidden = !S.me.av;
     $("pf-level").textContent = S.me.admin ? "Owner" : (LEVEL[S.me.level] || LEVEL[0]);
     $("follow-counts").textContent = S.me.followers + (S.me.followers === 1 ? " follower, " : " followers, ") + S.me.following + " following." + (S.me.requests ? " " + S.me.requests + (S.me.requests === 1 ? " person asks" : " people ask") + " to follow you." : "");
@@ -1326,9 +1429,7 @@
     var me = S.me;
     if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
     renderProgram(); renderTasks(); renderTrackers(); renderTraining(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
-    var av = $("me-av");
-    av.textContent = initial(me.name);
-    av.className = "av" + (me.admin ? " own" : "");
+    fillAv($("me-av"), meAsPerson());
     $("me-name").textContent = me.name;
     $("me-level").textContent = me.username ? "@" + me.username : (me.admin ? "Owner" : LEVEL[me.level]);
     $("me-billing").hidden = !me.sub;
