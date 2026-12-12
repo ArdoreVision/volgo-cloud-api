@@ -946,6 +946,11 @@ function appPage(m, env) {
           <div class="runbar" aria-hidden="true"><i id="b30-fill"></i></div>
           <div class="b30-acts"><button type="button" class="btn small" id="b30-start">Open #start</button><span class="note" id="b30-streak"></span></div>
         </div>
+        <div class="card lvl-card" id="lvl-card">
+          <div class="lvl-top"><b class="lvl-n" id="lvl-n">Level 1</b><span class="note" id="lvl-sub"></span></div>
+          <div class="meter lvl-meter" aria-hidden="true"><i id="lvl-fill"></i></div>
+          <details class="lvl-how"><summary>How you level up</summary><ul class="plain" id="lvl-rules"></ul><p class="note" id="lvl-top"></p></details>
+        </div>
         <div class="card plan-sum" id="plan-card" hidden></div>
         <div class="plan-head">
           <h1>My work</h1>
@@ -1357,8 +1362,35 @@ async function roomFor(env, m, raw) {
   return null;
 }
 
+/* ---------- points and levels ---------- */
+/** What each thing is worth. A level is every LEVEL_POINTS points. Level TOP_LEVEL opens the top room by itself. */
+const POINTS = { task: 10, gm: 15, day: 5, message: 2, messageCap: 10, goal: 25, job: 50, follower: 5, referral: 50 };
+const LEVEL_POINTS = 250, TOP_LEVEL = 100;
+const levelOf = (xp) => Math.floor(Math.max(0, xp) / LEVEL_POINTS) + 1;
+async function countPoints(env, m) {
+  const r = await env.DB.prepare(`SELECT
+      (SELECT COUNT(*) FROM tasks WHERE member = ?1 AND repeat IS NULL AND result = 1) +
+      (SELECT COUNT(*) FROM task_checks c JOIN tasks t ON t.id = c.task WHERE t.member = ?1 AND c.ok = 1) AS tasks,
+      (SELECT COUNT(*) FROM daily WHERE member = ?1 AND up = 1 AND gm IS NOT NULL) AS gm,
+      (SELECT COUNT(*) FROM member_days WHERE member = ?1) AS days,
+      (SELECT COALESCE(SUM(MIN(c, ?2)), 0) FROM (SELECT COUNT(*) AS c FROM messages WHERE member = ?1 GROUP BY ts / 86400000)) AS messages,
+      (SELECT COUNT(*) FROM goals WHERE member = ?1 AND done = 1) AS goals,
+      (SELECT COUNT(*) FROM task_people tp JOIN tasks t ON t.id = tp.task WHERE tp.member = ?1 AND tp.status = 'ok' AND t.result = 1) AS jobs,
+      (SELECT COUNT(*) FROM follows WHERE followed = ?1 AND ok = 1) AS followers,
+      (SELECT COUNT(*) FROM members WHERE referred_by = ?1 AND verified = 1) AS referrals`).bind(m.id, POINTS.messageCap).first();
+  const parts = { tasks: r.tasks * POINTS.task, gm: r.gm * POINTS.gm, days: r.days * POINTS.day, messages: r.messages * POINTS.message,
+    goals: r.goals * POINTS.goal, jobs: r.jobs * POINTS.job, followers: r.followers * POINTS.follower, referrals: r.referrals * POINTS.referral };
+  return { xp: Object.values(parts).reduce((a, b) => a + b, 0), parts };
+}
+
 async function apiState(env, m) {
-  const DB = env.DB, td = today(), lvl = rank(m);
+  const DB = env.DB, td = today();
+  // Being here today counts. Then count the points, keep them for others to see, and open the top room at the top level.
+  await DB.prepare("INSERT OR IGNORE INTO member_days (member, date) VALUES (?, ?)").bind(m.id, td).run();
+  const pts = await countPoints(env, m), myLevel = levelOf(pts.xp);
+  if (pts.xp !== m.xp) await DB.prepare("UPDATE members SET xp = ? WHERE id = ?").bind(pts.xp, m.id).run();
+  if (!m.admin && m.level === 1 && myLevel >= TOP_LEVEL) { await DB.prepare("UPDATE members SET level = 2 WHERE id = ? AND level = 1").bind(m.id).run(); m.level = 2; }
+  const lvl = rank(m);
   const [mine, teams, people, fl] = await Promise.all([
     DB.prepare("SELECT day, did, num, up FROM logs WHERE member = ?").bind(m.id).all(),
     lvl < 1 ? Promise.resolve({ results: [] }) : DB.prepare(`SELECT t.id, t.name, t.about, t.open,
@@ -1368,7 +1400,7 @@ async function apiState(env, m) {
       FROM teams t
       WHERE t.open = 1 OR EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?1) OR EXISTS(SELECT 1 FROM team_invites i WHERE i.team = t.id AND i.member = ?1)
       ORDER BY t.id DESC LIMIT 300`).bind(m.id).all(),
-    DB.prepare("SELECT id, name, username, email, level, verified, path, builds, seeking, offering, skills, avatar, private FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
+    DB.prepare("SELECT id, name, username, email, level, verified, path, builds, seeking, offering, skills, avatar, private, xp FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
     DB.prepare("SELECT follower, followed, ok FROM follows WHERE follower = ? OR followed = ?").bind(m.id, m.id).all(),
   ]);
   // Newest message per room this member can read, so the client can mark unread rooms.
@@ -1445,7 +1477,7 @@ async function apiState(env, m) {
       const open = !p.private || m.admin || followOk.has(p.id);
       return { id: p.id, name: p.name, username: p.username || "", level: Math.min(p.level, lvl >= 2 ? 2 : 1), path: open ? p.path : null,
         builds: open ? p.builds || "" : "", seeking: open ? p.seeking || "" : "", offering: open ? p.offering || "" : "", skills: open ? listOf(p.skills) : [],
-        av: p.avatar || 0, private: !!p.private, follow: followOk.has(p.id) ? "ok" : (followAsked.has(p.id) ? "asked" : ""), owner: isAdmin(env, p.email) && !!p.verified };
+        av: p.avatar || 0, private: !!p.private, lv: levelOf(p.xp || 0), follow: followOk.has(p.id) ? "ok" : (followAsked.has(p.id) ? "asked" : ""), owner: isAdmin(env, p.email) && !!p.verified };
     }),
     latest,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
@@ -1461,6 +1493,8 @@ async function apiState(env, m) {
   out.me.door = DOORS[m.door] ? m.door : "";
   out.me.plan = m.plan ? objOf(m.plan) : null;
   out.me.setup = !!m.setup;
+  out.me.xp = pts.xp; out.me.lv = myLevel; out.me.points = pts.parts;
+  out.rules = { points: POINTS, per: LEVEL_POINTS, top: TOP_LEVEL };
   // Everyone who has an account before the free period ends keeps it free for good.
   out.me.freeForever = isDate(env.FREE_UNTIL) && Number.isFinite(m.created) && dateOf(m.created) < env.FREE_UNTIL;
   out.me.until = freeUntilText(env);
@@ -1573,7 +1607,7 @@ async function getProfile(env, m, raw) {
   ]);
   const open = self || m.admin || !t.private || !!(fol && fol.ok);
   const level = owner ? 2 : Math.min(t.level, lvl >= 2 ? 2 : 1);
-  const out = { id: t.id, name: t.name, username: t.username || "", level, owner, av: t.avatar || 0, private: !!t.private, self, open,
+  const out = { id: t.id, name: t.name, username: t.username || "", level, owner, av: t.avatar || 0, private: !!t.private, self, open, lv: levelOf(t.xp || 0),
     follow: fol ? (fol.ok ? "ok" : "asked") : "", followsYou: !!(mine && mine.ok), followers: counts.followers, following: counts.following,
     canMessage: !self && lvl >= 1 && level >= 1 };
   if (!open) return json(out);
