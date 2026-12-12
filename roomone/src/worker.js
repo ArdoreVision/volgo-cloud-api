@@ -449,11 +449,6 @@ function landingPage(m, ref, members, env) {
     </div>
   </section>
 
-  <section class="lp-sec lp-narrow">
-    <h2>Who leads it</h2>
-    <p>Room One is built and led by <b>Damien Hanssens</b>. He builds webshops, websites and apps, and he built Room One for the people he wanted to work with.</p>
-  </section>
-
   <section class="lp-sec lp-narrow" id="faq">
     <h2>Questions</h2>
     <div class="lp-faq">
