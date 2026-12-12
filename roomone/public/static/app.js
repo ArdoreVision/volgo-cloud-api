@@ -85,7 +85,7 @@
     return box;
   }
   function avatar(p, size) { return fillAv(el("span", { "aria-hidden": "true" }), p, size); }
-  function meAsPerson() { var me = S.me; return { id: me.id, name: me.name, username: me.username, level: me.level, path: me.path, owner: me.admin, self: true, builds: me.builds, seeking: me.seeking, offering: me.offering, skills: me.skills, bio: me.bio, av: me.av, private: me.private }; }
+  function meAsPerson() { var me = S.me; return { id: me.id, name: me.name, username: me.username, level: me.level, path: me.path, owner: me.admin, self: true, builds: me.builds, seeking: me.seeking, offering: me.offering, skills: me.skills, bio: me.bio, av: me.av, private: me.private, lv: me.lv }; }
   /** The words a search matches: name, username, skills and the member's card. */
   function haystack(p) { return [p.name, p.username, p.builds, p.seeking, p.offering, (p.skills || []).join(" ")].join(" ").toLowerCase(); }
   function person(id) {
@@ -246,8 +246,8 @@
   function fillCard(p) {
     fillAv($("pop-av"), p, "big");
     $("pop-name").textContent = p.name;
-    $("pop-handle").textContent = (p.username ? "@" + p.username : "") + (p.private ? (p.username ? ", " : "") + "private account" : "");
-    $("pop-level").textContent = levelOf(p);
+    $("pop-handle").textContent = [p.username ? "@" + p.username : "", p.lv ? levelOf(p) : "", p.private ? "private account" : ""].filter(Boolean).join(", ");
+    $("pop-level").textContent = p.lv ? "Level " + p.lv : levelOf(p);
     /* The front is the status: what they build, or their bio. */
     var locked = p.private && !p.self && p.open === false, bio = $("pop-bio");
     bio.textContent = locked ? "Private card. Turn it over and accept it to see more." : (p.builds ? "Builds " + p.builds.replace(/^builds\s+/i, "") : (p.bio || (p.self ? "Your card is still empty. Fill it in under My profile." : "")));
@@ -769,9 +769,20 @@
     jf.hidden = !!me.path;
     $("b30-day").textContent = !me.path && !inRoom ? "Start: answer four questions." : $("b30-day").textContent;
   }
+  function renderLevel() {
+    var me = S.me, R = S.rules, per = R.per, into = me.xp % per, next = per - into;
+    $("lvl-n").textContent = "Level " + me.lv;
+    $("lvl-sub").textContent = me.xp.toLocaleString() + " points. " + next + " more to level " + (me.lv + 1) + ".";
+    $("lvl-fill").style.width = (into / per * 100) + "%";
+    var P = R.points, ul = $("lvl-rules"); ul.textContent = "";
+    [["A task done", P.task], ["GM on time", P.gm], ["A day you are here", P.day], ["A message in a chat, up to " + P.messageCap + " a day", P.message], ["A goal reached", P.goal],
+      ["A job done for someone", P.job], ["Someone follows you", P.follower], ["Someone joins through your link", P.referral]]
+      .forEach(function (x) { ul.appendChild(el("li", null, el("b", { text: "+" + x[1] }), " " + x[0])); });
+    $("lvl-top").textContent = "Every " + per + " points is a level. " + (rank() >= 2 ? "You are in the top room." : "At level " + R.top + ", members in Room One get into the next room by themselves, with the others who made it there.");
+  }
   function renderPlan() {
     if (!S || !$("plan-body")) return;
-    renderBig30();
+    renderBig30(); renderLevel();
     var pc = $("plan-card"), P = S.me.plan;
     pc.hidden = !P; pc.textContent = "";
     if (P) {
@@ -1928,7 +1939,7 @@
     markNav();
     fillAv($("pv-av"), P, "huge");
     $("pv-name").textContent = P.name;
-    $("pv-handle").textContent = [P.username ? "@" + P.username : "", levelOf(P), P.private ? "Private account" : ""].filter(Boolean).join(", ");
+    $("pv-handle").textContent = [P.username ? "@" + P.username : "", P.lv ? "Level " + P.lv : "", levelOf(P), P.private ? "Private account" : ""].filter(Boolean).join(", ");
     $("pv-counts").textContent = P.followers + (P.followers === 1 ? " follower, " : " followers, ") + P.following + " following" + (P.followsYou ? ". Follows you." : "");
     setBar("@", P.username || P.name, P.self ? "This is you." : "");
     var acts = $("pv-acts"); acts.textContent = "";

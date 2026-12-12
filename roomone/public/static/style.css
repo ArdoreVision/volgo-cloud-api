@@ -833,3 +833,12 @@ html.in body{font-size:15px;line-height:1.45}
 .plain-ol b{color:var(--ink)}
 .b30-price{border-color:rgba(169,200,255,.45);background:linear-gradient(150deg,rgba(169,200,255,.1),rgba(255,255,255,.02))}
 @media (max-width:760px){.b30-intro{padding:18px 14px 30px}}
+
+/* level */
+.lvl-card{gap:10px;margin:-8px 0 22px}
+.lvl-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px}
+.lvl-n{font-family:var(--display);font-size:24px;font-weight:400}
+.lvl-meter{height:8px}
+.lvl-how summary{cursor:pointer;color:var(--soft);font-size:14px}
+.lvl-how ul{margin:10px 0 6px;display:grid;gap:4px}
+.lvl-how b{color:var(--lit);display:inline-block;min-width:36px}
