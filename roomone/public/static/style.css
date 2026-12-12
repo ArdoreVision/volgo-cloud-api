@@ -787,3 +787,10 @@ html.in body{font-size:15px;line-height:1.45}
 .reach{grid-template-columns:repeat(3,minmax(0,1fr))}
 #d-money{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:760px){.reach,#d-money{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* The Big 30 on top of My work */
+.big30{display:grid;gap:10px;margin-bottom:22px;padding:18px 20px;background:linear-gradient(150deg,rgba(169,200,255,.08),rgba(255,255,255,.02));border:1px solid rgba(169,200,255,.3);border-radius:var(--r-lg)}
+.b30-top{display:grid;gap:4px}
+.b30-top b{font-family:var(--display);font-size:clamp(22px,3vw,30px);font-weight:400;line-height:1.15}
+.big30 .runbar{margin:0}
+.b30-acts{display:flex;flex-wrap:wrap;align-items:center;gap:12px}

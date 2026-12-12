@@ -520,7 +520,7 @@ function appPage(m, env) {
 <div class="app" id="app">
   <nav class="rail" aria-label="Spaces">
     <button type="button" class="pill" id="rail-home" data-space="home" title="Room One" aria-label="Room One">${LOGO}<i class="dot" id="home-dot" hidden></i></button>
-    <button type="button" class="pill" id="rail-dm" data-space="dm" title="Messages" aria-label="Messages">${icon("chat")}<i class="dot" id="dm-dot" hidden></i></button>
+    <button type="button" class="pill" id="rail-dm" data-space="dm" title="Messages" aria-label="Messages"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<i class="dot" id="dm-dot" hidden></i></button>
     <span class="rail-line"></span>
     <div class="rail-groups" id="rail-groups"></div>
   </nav>
@@ -531,19 +531,18 @@ function appPage(m, env) {
       <div class="pane" id="pane-home">
         <nav class="nav" aria-label="You">
           <span class="cat">You</span>
-          <button type="button" class="ch" data-view="program" aria-current="true">${icon("dash")}<span>Dashboard</span></button>
           <button type="button" class="ch" data-view="profile">${icon("user")}<span>My profile</span></button>
-          <button type="button" class="ch" data-view="training">${icon("work")}<span>My work</span></button>
+          <button type="button" class="ch" data-view="training" aria-current="true">${icon("work")}<span>My work</span></button>
         </nav>
         <nav class="nav" aria-label="The Big 30">
           <span class="cat">The Big 30</span>
           <button type="button" class="ch" data-room="start"><i>#</i><span>start</span></button>
         </nav>
-        <nav class="nav" aria-label="Room One">
+        <nav class="nav" id="nav-room" aria-label="Room One"${rank(m) < 1 ? " hidden" : ""}>
           <span class="cat">Room One</span>
-          <button type="button" class="ch" data-room="roomone" data-min="1"><i>#</i><span>room-one</span><small>After day 30</small></button>
-          <button type="button" class="ch" data-room="wins" data-min="1"><i>#</i><span>wins</span><small>After day 30</small></button>
-          <button type="button" class="ch" data-view="teams" data-min="1">${icon("people")}<span>Teams</span><small>After day 30</small></button>
+          <button type="button" class="ch" data-room="roomone" data-min="1"><i>#</i><span>room-one</span><small hidden></small></button>
+          <button type="button" class="ch" data-room="wins" data-min="1"><i>#</i><span>wins</span><small hidden></small></button>
+          <button type="button" class="ch" data-view="teams" data-min="1">${icon("people")}<span>Teams</span><small hidden></small></button>
         </nav>
         ${rank(m) >= 2 ? `<nav class="nav" id="nav-top" aria-label="Restricted">
           <span class="cat">Restricted</span>
@@ -915,6 +914,11 @@ function appPage(m, env) {
     <section class="view" id="v-training" hidden>
       <div id="door-quiz" hidden></div>
       <div id="task-page">
+        <div class="big30" id="big30">
+          <div class="b30-top"><span class="label" id="b30-label">The Big 30</span><b id="b30-day"></b><span class="note" id="b30-sub"></span></div>
+          <div class="runbar" aria-hidden="true"><i id="b30-fill"></i></div>
+          <div class="b30-acts"><button type="button" class="btn small" id="b30-start">Open #start</button><span class="note" id="b30-streak"></span></div>
+        </div>
         <div class="plan-head">
           <h1>My work</h1>
           <p class="door-now" id="door-now"></p>
