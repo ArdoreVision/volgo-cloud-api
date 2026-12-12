@@ -1640,6 +1640,10 @@
   }
   function renderTraining() {
     var setupBox = $("setup-box"), needPlan = !quiz && S.me.door && (!S.me.plan || editingPlan), needDay = !quiz && S.me.door && !needPlan && (!S.me.setup || editingRoutine);
+    // The page refreshes every 20 seconds. A form you are typing in is left alone, so nothing you write is lost.
+    var step = needPlan ? "plan:" + S.me.door + (editingPlan ? ":edit" : "") : (needDay ? "day" + (editingRoutine ? ":edit" : "") : "");
+    if (step && setupBox.getAttribute("data-step") === step && !setupBox.hidden) return;
+    setupBox.setAttribute("data-step", step);
     setupBox.hidden = !(needPlan || needDay); setupBox.textContent = "";
     if (needPlan || needDay) {
       $("door-quiz").hidden = true; $("task-page").hidden = true; $("lesson-empty").hidden = true;
