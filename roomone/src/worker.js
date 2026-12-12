@@ -190,7 +190,12 @@ async function stripe(env, path, params) {
   if (!r.ok) throw new Error(`Stripe ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
   return j;
 }
-const promoOn = (env) => isDate(env.PROMO_UNTIL) && today() < env.PROMO_UNTIL;
+/** A date like 2027-01-01 as "1 January". */
+function promoDay(d) {
+  const a = d.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(Date.UTC(a[0], a[1] - 1, a[2])));
+}
+const promoOn = (env) => !freeNow(env) && isDate(env.PROMO_UNTIL) && today() < env.PROMO_UNTIL;
 function promoText(env) {
   if (!isDate(env.PROMO_UNTIL)) return "";
   const a = env.PROMO_UNTIL.split("-").map(Number);
@@ -323,6 +328,8 @@ const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">$
 /** The sales page: what Room One is, who it is for, what you get, one price, and the questions people ask. */
 /** The price block: the offer while it runs, otherwise the one price. */
 function offer(env) {
+  if (freeNow(env)) return `<p class="lp-amount"><b>€0</b><s>€100</s><span>for good</span></p>
+    <p class="lp-offer">${freeUntilText(env) ? `Join before ${promoDay(env.FREE_UNTIL)} and you never pay. From then on new members pay €100 a month.` : "Free for now."}</p>`;
   if (!promoOn(env)) return `<p class="lp-amount"><b>€100</b><span>a month</span></p>`;
   return `<p class="lp-amount"><b>€30</b><s>€100</s><span>your first month</span></p>
     <p class="lp-offer">Join before ${promoText(env)}: your first month is €30. After that €100 a month.</p>`;
@@ -342,7 +349,7 @@ function landingPage(m, ref, members, env) {
   <section class="lp-hero">
     <div class="lp-hero-bg" aria-hidden="true"><video autoplay muted loop playsinline preload="metadata" poster="/static/room.jpg"><source src="/static/room.mp4" type="video/mp4"></video></div>
     <div class="lp-hero-in">
-      ${promoOn(env) ? `<a class="lp-deal" href="#price"><b>€30</b> your first month. Only until ${promoText(env)}.</a>` : ""}
+      ${freeNow(env) && freeUntilText(env) ? `<a class="lp-deal" href="#price"><b>Free for good</b> if you join before ${promoDay(env.FREE_UNTIL)}.</a>` : promoOn(env) ? `<a class="lp-deal" href="#price"><b>€30</b> your first month. Only until ${promoText(env)}.</a>` : ""}
       <h1>One message.<br>It gets done.</h1>
       <p class="lp-sub">Room One is the network where people who build get things done for each other. Post what you need. Someone in here does it. Pick up work and get paid.</p>
       ${cta()}
@@ -455,7 +462,7 @@ function landingPage(m, ref, members, env) {
     <div class="lp-faq">
       <details><summary>What is Room One?</summary><p>A paid network for people who build. You post what you need and a member who does that work picks it up. You get your own system for every day, and you can pick up paid work from others.</p></details>
       <details><summary>Is it for beginners?</summary><p>Yes. Inside you pick your system with one click, and your first steps are laid out one by one. You don't need experience. You need to show up.</p></details>
-      <details><summary>What does it cost?</summary><p>€100 a month, paid through Stripe. ${promoOn(env) ? `Join before ${promoText(env)} and your first month is €30. ` : ""}You can cancel any month from your account.</p></details>
+      <details><summary>What does it cost?</summary><p>${freeNow(env) && freeUntilText(env) ? `Nothing if you join before ${promoDay(env.FREE_UNTIL)}: your account stays free for good. From then on new members pay €100 a month through Stripe. ` : "€100 a month, paid through Stripe. "}${promoOn(env) ? `Join before ${promoText(env)} and your first month is €30. ` : ""}${freeNow(env) ? "" : "You can cancel any month from your account."}</p></details>
       <details><summary>What happens after I join?</summary><p>You confirm your email, start your membership, pick your system and set your day. Then you say GM, post in room-one and get to work.</p></details>
       <details><summary>Will I make money?</summary><p>Nobody can promise that, and we don't. Room One gives you a system and people. The work is yours.</p></details>
       <details><summary>How does the link work?</summary><p>Every member gets a link and a QR code. When someone joins through it and pays, you get 20% of their payment, every month they stay. One level only.</p></details>
