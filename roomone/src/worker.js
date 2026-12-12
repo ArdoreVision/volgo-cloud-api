@@ -323,9 +323,9 @@ function landingPage(m, ref, members) {
       <p class="lp-sub">Room One is the network where people who build get things done for each other. Post what you need. Someone in here does it. Pick up work and get paid.</p>
       ${cta()}
       <ul class="lp-claims">
-        ${check("A network of people who do the work")}
-        ${check("Your own system: plan, daily tasks, goals")}
-        ${check("Jobs both ways, at a price you set")}
+        ${check("Get your work done by people who do it")}
+        ${check("Know exactly what to do, every day")}
+        ${check("Turn your skill into paid jobs")}
       </ul>
     </div>
   </section>
@@ -416,7 +416,7 @@ function landingPage(m, ref, members) {
       <div class="lp-price-card">
         <span class="lp-price-tag">Room One membership</span>
         <p class="lp-amount"><b>€100</b><span>a month</span></p>
-        <ul class="lp-list">${check("The whole network from day one")}${check("Jobs both ways")}${check("Your system, The Big 30 and levels")}${check("Your own link: 20% per payment")}${check("Cancel any month")}</ul>
+        <ul class="lp-list">${check("Get things done with one message, instead of doing it all yourself")}${check("Find the right person for every job you can't or won't do")}${check("Turn your skill into jobs that people pay you for")}${check("Know exactly what to do every day, and finish it")}${check("Earn 20% of every payment from the people you bring in")}${check("Stop any month. No contract.")}</ul>
         <a class="btn lp-btn lp-wide" href="${join}">${m ? "Enter Room One" : "Join Room One"}</a>
       </div>
       <div class="lp-or">
@@ -590,7 +590,7 @@ function payPage(m, note) {
   return authPage("One step left", "Your membership", `<div class="lp-price-card pay-card">
     <span class="lp-price-tag">Room One membership</span>
     <p class="lp-amount"><b>€100</b><span>a month</span></p>
-    <ul class="lp-list">${check("The whole network from day one")}${check("Jobs both ways, at your price")}${check("Your system, The Big 30 and levels")}${check("Your own link: 20% per payment")}${check("Cancel any month")}</ul>
+    <ul class="lp-list">${check("Get things done with one message, instead of doing it all yourself")}${check("Find the right person for every job you can't or won't do")}${check("Turn your skill into jobs that people pay you for")}${check("Know exactly what to do every day, and finish it")}${check("Earn 20% of every payment from the people you bring in")}${check("Stop any month. No contract.")}</ul>
     ${m.level >= 2 ? '<p class="note">You are invited. The next room opens when your membership starts.</p>' : ""}
     ${note ? `<p class="err" role="alert">${esc(note)}</p>` : ""}
     <a class="btn lp-btn lp-wide" href="/pay">Start my membership</a>
