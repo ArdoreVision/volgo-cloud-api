@@ -689,3 +689,86 @@ html.in body{font-size:15px;line-height:1.45}
 .lf-prev.muted{color:var(--dim)}
 @media (max-width:760px){.lf{margin:0 10px 8px}.lf-grid{grid-template-columns:1fr}}
 @media (max-width:760px){.lf{gap:8px;padding:12px;max-height:60vh;overflow:auto}.lf-head .note,.lf-prev{display:none}.lf .field{gap:4px}}
+
+/* My work */
+.plan-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 20px}
+.plan-head h1{margin:0}
+.tabs{display:inline-flex;gap:4px;margin-top:18px;padding:4px;background:var(--glass);border:1px solid var(--line);border-radius:999px}
+.tab{padding:8px 18px;background:none;border:0;border-radius:999px;color:var(--soft);font-size:14px;cursor:pointer}
+.tab[aria-selected="true"]{background:var(--ink);color:#000}
+.plan-add{display:grid;gap:10px;margin-top:18px}
+.plan-add .addrow input{font-size:16px;padding:13px 15px}
+.plan-opts{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;font-size:13px;color:var(--soft)}
+.opt{display:inline-flex;align-items:center;gap:8px}
+.opt input,.opt select{padding:6px 9px;background:var(--glass);border:1px solid var(--line);border-radius:10px;color:var(--ink);font-size:13px}
+.opt select option{background:#0c0d11}
+.daychips{display:inline-flex;gap:4px;flex-wrap:wrap}
+.dchip{width:32px;height:30px;padding:0;background:var(--glass);border:1px solid var(--line);border-radius:9px;color:var(--soft);font-size:12px;cursor:pointer}
+.dchip.on{background:var(--lit);border-color:var(--lit);color:#000;font-weight:600}
+.plan-card{margin-top:16px}
+.plist{display:grid;gap:6px}
+.prow{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 6px;background:var(--glass);border:1px solid var(--line);border-radius:14px}
+.prow.done .ptitle b{color:var(--soft);text-decoration:line-through;text-decoration-color:var(--dim)}
+.prow.miss{border-color:rgba(255,140,120,.35)}
+.tick{flex:none;display:grid;place-items:center;width:34px;height:34px;padding:0;background:none;border:1px solid var(--line2);border-radius:10px;color:var(--dim);font-size:15px;cursor:pointer}
+.tick:disabled{opacity:.35;cursor:default}
+.tick.yes.on{background:#7be0a6;border-color:#7be0a6;color:#04140b}
+.tick.no.on{background:#ff8c78;border-color:#ff8c78;color:#1a0602}
+.tick:hover:not(:disabled):not(.on){border-color:var(--lit);color:var(--ink)}
+.ptitle{flex:1;min-width:0;display:grid;gap:2px;padding:4px 6px;background:none;border:0;color:var(--ink);text-align:left;cursor:pointer}
+.ptitle b{font-weight:500;overflow-wrap:anywhere}
+.ptitle small{font-size:12px;color:var(--dim)}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin-top:16px}
+.wday{display:grid;gap:6px;align-content:start;padding:10px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r-lg);min-height:120px}
+.wday.is-today{border-color:rgba(169,200,255,.55)}
+.wday-h{display:grid;gap:1px}
+.wday .prow{padding:4px;gap:4px;border-radius:10px}
+.wday .tick{width:26px;height:26px;font-size:12px;border-radius:8px}
+.wday .ptitle{padding:2px 4px}
+.wday .ptitle small{display:none}
+.goal-list{display:grid;gap:6px}
+.goal{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 6px;background:var(--glass);border:1px solid var(--line);border-radius:14px}
+.goal b{flex:1;font-weight:500}
+.goal.done b{color:var(--soft);text-decoration:line-through}
+.goal .x{padding:4px 10px;background:none;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--dim);cursor:pointer}
+.ybars{display:grid;grid-template-columns:repeat(12,1fr);gap:6px;height:120px;align-items:end}
+.ybar{display:grid;grid-template-rows:1fr auto;gap:4px;height:100%;text-align:center}
+.ybar i{align-self:end;display:block;min-height:3px;background:var(--lit);border-radius:6px 6px 2px 2px;opacity:.75}
+.ybar.now i{opacity:1}
+.ybar span{font-size:11px;color:var(--dim)}
+.jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.job{display:grid;gap:6px;align-content:start;padding:14px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r-lg)}
+.job-who{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--soft)}
+.job small{color:var(--dim)}
+.job-img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px}
+.job a{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ideas{margin-top:18px}
+.ideas summary{cursor:pointer;color:var(--soft)}
+.idea-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip.idea{cursor:pointer;font-size:13px;padding:6px 12px}
+.chip.idea:hover{border-color:var(--lit);color:var(--ink)}
+.pop.tsheet{display:grid;gap:12px;width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;justify-items:stretch}
+.ts-top{display:flex;align-items:center;justify-content:space-between}
+.ts-top b{margin:0}
+#ts-body{display:grid;gap:12px}
+.ts-sub{margin-top:8px;font-size:15px}
+.ts-photo{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.ts-photo img{width:100%;max-height:220px;object-fit:cover;border-radius:12px}
+.helpers{display:grid;gap:8px}
+.ts-acts{justify-content:flex-start}
+#ts-body select,#ts-body .addrow select{width:100%;padding:11px 13px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r);color:var(--ink)}
+@media (max-width:1100px){.week{grid-template-columns:1fr}.wday{min-height:0}.wday .ptitle small{display:block}}
+@media (max-width:760px){.tabs{display:flex}.tab{flex:1;padding:8px 6px}}
+/* the week as rows: a day on the left, its tasks on the right */
+.week{grid-template-columns:1fr;gap:8px}
+.wday{grid-template-columns:150px minmax(0,1fr);min-height:0;align-items:start;column-gap:14px}
+.wday>.prow,.wday>p{grid-column:2}
+.wday-h{grid-row:1/span 20}
+.wday .prow{padding:5px 8px 5px 5px;gap:6px}
+.wday .tick{width:30px;height:30px;font-size:13px}
+.wday .ptitle small{display:block}
+@media (max-width:760px){.wday{grid-template-columns:1fr}.wday>.prow,.wday>p{grid-column:1}.wday-h{grid-row:auto}}
+.wday{display:flex;align-items:flex-start;gap:14px;padding:12px}
+.wday-h{flex:none;width:150px;grid-row:auto}
+.wday-list{flex:1;min-width:0;display:grid;gap:6px}
+@media (max-width:760px){.wday{flex-direction:column;gap:8px}.wday-h{width:auto}.wday-list{width:100%}}

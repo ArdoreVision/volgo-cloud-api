@@ -506,6 +506,7 @@ function privacyPage(m) {
   <h2>Who can see what</h2>
   <p>Other members see your name, username, level and path, and your messages in the rooms you write in. Direct messages are shown to you and the other person. The owner of Room One can read and remove messages to keep the platform safe, and sees how many days you logged and how often your GM was on time.</p>
   <p>Your dashboard is yours. Your sleep, sport, work hours, tasks and money lines are shown to you only, not to other members. They are kept on our servers so you have them on every device.</p>
+  <p>Your tasks are private too. Only when you ask for people on a task, or send it to someone, do the people who follow you see that task: its title, day, price, link and photo. Who says yes, and who you accept, is shown to you and to them.</p>
   <h2>Who helps us run it</h2>
   <p>Cloudflare hosts the platform, Stripe handles payment and Resend sends our emails. One cookie keeps you logged in. We use no tracking or advertising cookies.</p>
   <h2>Your rights</h2>
@@ -532,7 +533,7 @@ function appPage(m, env) {
           <span class="cat">You</span>
           <button type="button" class="ch" data-view="program" aria-current="true">${icon("dash")}<span>Dashboard</span></button>
           <button type="button" class="ch" data-view="profile">${icon("user")}<span>My profile</span></button>
-          <button type="button" class="ch" data-view="training">${icon("book")}<span>Tasks</span></button>
+          <button type="button" class="ch" data-view="training">${icon("work")}<span>My work</span></button>
         </nav>
         <nav class="nav" aria-label="The Big 30">
           <span class="cat">The Big 30</span>
@@ -615,7 +616,7 @@ function appPage(m, env) {
         <div class="today-head"><h2>Today, do these four things</h2><span class="note" id="steps-count"></span></div>
         <ol class="todo">
           <li id="st-gm"><span class="num" aria-hidden="true">1</span><div><b>Say GM</b><span id="st-gm-sub"></span></div><button class="btn small" id="gm-go" type="button">Say GM</button></li>
-          <li id="st-task"><span class="num" aria-hidden="true">2</span><div><b>Do today's task</b><span id="st-task-sub"></span></div><button class="btn small" id="next-go" type="button">Start the task</button></li>
+          <li id="st-task"><span class="num" aria-hidden="true">2</span><div><b>Your tasks for today</b><span id="st-task-sub"></span></div><button class="btn small" id="next-go" type="button">Start the task</button></li>
           <li id="st-show"><span class="num" aria-hidden="true">3</span><div><b>Show your work in the chat</b><span id="st-show-sub"></span></div><button class="btn small" id="show-go" type="button">Open the chat</button></li>
           <li id="st-log"><span class="num" aria-hidden="true">4</span><div><b>Fill in your day</b><span id="st-log-sub"></span></div><button class="btn small" id="log-jump" type="button">Go to the questions</button></li>
         </ol>
@@ -673,8 +674,7 @@ function appPage(m, env) {
         </form>
         <div class="stack">
           <div class="card" id="task-card">
-            <h2>My own to-do list</h2>
-            <p class="note" style="margin-top:-8px">For you only. Write down what you want to get done and tick it off.</p>
+            <div class="today-head"><h2>Today's tasks</h2><button type="button" class="linkbtn" data-open-work>Open My work</button></div>
             <form class="addrow" data-task-form><input maxlength="140" placeholder="Example: call the supplier" aria-label="Something to do"><button class="btn" type="submit">Add</button></form>
             <div class="tasks" data-task-list></div>
           </div>
@@ -888,13 +888,31 @@ function appPage(m, env) {
     <section class="view" id="v-training" hidden>
       <div id="door-quiz" hidden></div>
       <div id="task-page">
-        <h1>Your tasks</h1>
-        <p class="lead">One short task a day. Start with the next one. The button takes you to where you do it.</p>
-        <p class="door-now" id="door-now"></p>
-        <div class="card next-task" id="next-task" hidden></div>
-        <div id="lesson-list"></div>
+        <div class="plan-head">
+          <h1>My work</h1>
+          <p class="door-now" id="door-now"></p>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Period">
+          <button type="button" role="tab" class="tab" data-tab="today" aria-selected="true">Today</button>
+          <button type="button" role="tab" class="tab" data-tab="week" aria-selected="false">Week</button>
+          <button type="button" role="tab" class="tab" data-tab="month" aria-selected="false">Month</button>
+          <button type="button" role="tab" class="tab" data-tab="year" aria-selected="false">Year</button>
+        </div>
+        <form class="plan-add" id="plan-add">
+          <div class="addrow"><input id="plan-text" maxlength="140" placeholder="Add a task, like: post 3 videos" aria-label="New task"><button class="btn" type="submit">Add</button></div>
+          <div class="plan-opts">
+            <label class="opt">Day <input type="date" id="plan-due"></label>
+            <span class="opt">Every week <span class="daychips" id="plan-days"></span></span>
+            <label class="opt" id="plan-goal-wrap">Goal <select id="plan-goal"></select></label>
+          </div>
+        </form>
+        <div id="plan-goals"></div>
+        <div id="plan-body"></div>
+        <div id="plan-jobs"></div>
+        <details class="ideas" id="plan-ideas" hidden><summary>Ideas for your door</summary><div class="idea-list" id="idea-list"></div></details>
       </div>
-      <p class="empty" id="lesson-empty">No tasks yet.</p>
+      <div hidden><div id="next-task"></div><div id="lesson-list"></div></div>
+      <p class="empty" id="lesson-empty" hidden>No tasks yet.</p>
     </section>
 
     <section class="view" id="v-tasksadmin" hidden>
@@ -1048,6 +1066,10 @@ function appPage(m, env) {
     </div>
   </div>
   <div class="shade" id="shade" hidden></div>
+  <div class="pop tsheet" id="tsheet" role="dialog" aria-modal="true" aria-labelledby="ts-head" hidden>
+    <div class="ts-top"><b id="ts-head">Task</b><button type="button" class="btn ghost small" id="ts-close">Close</button></div>
+    <div id="ts-body"></div>
+  </div>
   <div class="pop vcard" id="pop" role="dialog" aria-modal="true" aria-labelledby="pop-name" hidden>
     <div class="flip" id="pop-flip">
       <div class="face front" id="pop-front">
@@ -1307,11 +1329,22 @@ async function apiState(env, m) {
   for (const l of mine.results) days[l.day] = { did: l.did, num: l.num, up: !!l.up };
   // The member's own dashboard. Nobody else gets this.
   const monthStart = td.slice(0, 8) + "01", lastStart = addDays(monthStart, -1).slice(0, 8) + "01";
-  const [dailyRows, taskRows, moneyRows, moneySums] = await Promise.all([
+  const yearStart = td.slice(0, 4) + "-01-01";
+  const [dailyRows, taskRows, moneyRows, moneySums, goalRows, checkRows, helperRows, jobRows] = await Promise.all([
     DB.prepare("SELECT date, up, gm, did, num, sleep, sport_min, sport_what, work_h FROM daily WHERE member = ? AND date >= ? ORDER BY date").bind(m.id, addDays(td, -89)).all(),
-    DB.prepare("SELECT id, text, made, done FROM tasks WHERE member = ? AND (done IS NULL OR done >= ?) ORDER BY id LIMIT 400").bind(m.id, addDays(td, -29)).all(),
+    DB.prepare("SELECT id, text, made, done, due, repeat, goal, link, photo, spots, price, result FROM tasks WHERE member = ? AND (result IS NULL OR repeat IS NOT NULL OR COALESCE(done, due, made) >= ?) ORDER BY COALESCE(due, made), id LIMIT 1000").bind(m.id, addDays(yearStart, -7)).all(),
     DB.prepare("SELECT id, date, kind, cents, note FROM money WHERE member = ? AND date >= ? ORDER BY date DESC, id DESC LIMIT 500").bind(m.id, monthStart).all(),
     DB.prepare("SELECT (date >= ?2) AS cur, kind, SUM(cents) AS cents FROM money WHERE member = ?1 AND date >= ?3 GROUP BY cur, kind").bind(m.id, monthStart, lastStart).all(),
+    DB.prepare("SELECT id, title, period, done FROM goals WHERE member = ? ORDER BY id LIMIT 200").bind(m.id).all(),
+    DB.prepare("SELECT c.task, c.date, c.ok FROM task_checks c JOIN tasks t ON t.id = c.task WHERE t.member = ? AND c.date >= ?").bind(m.id, addDays(yearStart, -7)).all(),
+    DB.prepare("SELECT tp.task, tp.member, tp.status FROM task_people tp JOIN tasks t ON t.id = tp.task WHERE t.member = ? LIMIT 2000").bind(m.id).all(),
+    // Jobs for this member: open tasks from people they follow, and tasks they are asked for or in.
+    DB.prepare(`SELECT t.id, t.member, t.text, t.due, t.link, t.photo, t.spots, t.price, tp.status AS mine,
+        (SELECT COUNT(*) FROM task_people x WHERE x.task = t.id AND x.status = 'ok') AS taken
+      FROM tasks t JOIN members mm ON mm.id = t.member AND mm.status = 'active'
+      LEFT JOIN task_people tp ON tp.task = t.id AND tp.member = ?1
+      WHERE t.member != ?1 AND t.result IS NULL AND (tp.member IS NOT NULL OR (t.spots > 0 AND EXISTS(SELECT 1 FROM follows f WHERE f.follower = ?1 AND f.followed = t.member AND f.ok = 1)))
+      ORDER BY t.id DESC LIMIT 100`).bind(m.id).all(),
   ]);
   const daily = {};
   for (const r of dailyRows.results) daily[r.date] = { up: !!r.up, gm: r.gm || "", did: r.did || "", num: r.num, sleep: r.sleep, sport: r.sport_min, what: r.sport_what || "", work: r.work_h };
@@ -1319,14 +1352,19 @@ async function apiState(env, m) {
   for (const r of moneySums.results) if (r.kind === "in" || r.kind === "out") sums[r.cur ? "month" : "last"][r.kind] = r.cents || 0;
   const track = {
     daily,
-    tasks: taskRows.results.map((t) => ({ id: t.id, text: t.text, made: t.made, done: t.done })),
+    tasks: taskRows.results.map((t) => ({ id: t.id, text: t.text, made: t.made, done: t.done, due: t.due || t.made, repeat: daysOf(t.repeat), goal: t.goal || null,
+      link: t.link || "", photo: !!t.photo, spots: t.spots || 0, price: t.price || 0, result: t.result === null || t.result === undefined ? null : t.result })),
+    goals: goalRows.results.map((g) => ({ id: g.id, title: g.title, period: g.period, done: !!g.done })),
+    checks: checkRows.results.map((c) => [c.task, c.date, c.ok]),
+    helpers: helperRows.results.map((h) => [h.task, h.member, h.status]),
+    jobs: jobRows.results.map((j) => ({ id: j.id, owner: j.member, text: j.text, due: j.due, link: j.link || "", photo: !!j.photo, spots: j.spots || 0, price: j.price || 0, taken: j.taken, mine: j.mine || "" })),
     money: { entries: moneyRows.results.map((e) => ({ id: e.id, date: e.date, kind: e.kind, cents: e.cents, note: e.note || "" })), month: sums.month, last: sums.last },
   };
-  const followOk = new Set(), followAsked = new Set();
+  const followOk = new Set(), followAsked = new Set(), followerIds = [];
   let followers = 0, requests = 0, following = 0;
   for (const f of fl.results) {
     if (f.follower === m.id) { if (f.ok) { followOk.add(f.followed); following++; } else followAsked.add(f.followed); }
-    else if (f.ok) followers++; else requests++;
+    else if (f.ok) { followers++; followerIds.push(f.follower); } else requests++;
   }
   const out = {
     today: td,
@@ -1365,7 +1403,7 @@ async function apiState(env, m) {
   out.me.username = m.username || "";
   out.me.builds = m.builds || ""; out.me.seeking = m.seeking || ""; out.me.offering = m.offering || "";
   out.me.bio = m.bio || ""; out.me.skills = listOf(m.skills); out.me.socials = objOf(m.socials); out.me.av = m.avatar || 0; out.me.private = !!m.private;
-  out.me.followers = followers; out.me.following = following; out.me.requests = requests;
+  out.me.followers = followers; out.me.following = following; out.me.requests = requests; out.me.followerIds = followerIds;
   out.me.work = (await DB.prepare("SELECT COUNT(*) AS c FROM work WHERE member = ?").bind(m.id).first()).c;
   out.tags = TAGS;
   if (m.admin) out.allLessons = (await DB.prepare("SELECT id, topic, title, mins FROM lessons ORDER BY COALESCE(pos, 1000), id LIMIT 500").all()).results;
@@ -1381,6 +1419,35 @@ async function apiState(env, m) {
       day: dayNumber(x.start, td), logged: run.has(x.id) ? run.get(x.id).logged : 0, ontime: run.has(x.id) ? run.get(x.id).ontime || 0 : 0 }));
   }
   return json(out);
+}
+
+/* ---------- My work: own tasks, routines and helpers ---------- */
+/** A routine is stored as the days of the week it comes back on: 1 is Monday, 7 is Sunday. */
+const daysOf = (v) => String(v || "").split(",").map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 7);
+const cleanDays = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 7))].sort().join(",") || null;
+const euroCents = (v) => { const r = String(v === undefined || v === null ? "" : v).trim().replace(",", "."); if (!r) return 0; return /^\d{1,6}(\.\d{1,2})?$/.test(r) ? Math.round(Number(r) * 100) : NaN; };
+async function ownTask(env, m, id) {
+  id = Number(id);
+  return Number.isInteger(id) ? env.DB.prepare("SELECT * FROM tasks WHERE id = ? AND member = ?").bind(id, m.id).first() : null;
+}
+const follows = async (env, a, b) => !!(await env.DB.prepare("SELECT 1 AS y FROM follows WHERE follower = ? AND followed = ? AND ok = 1").bind(a, b).first());
+async function canSeeTask(env, m, t) {
+  if (t.member === m.id || m.admin) return true;
+  if (await env.DB.prepare("SELECT 1 AS y FROM task_people WHERE task = ? AND member = ?").bind(t.id, m.id).first()) return true;
+  return t.spots > 0 && t.result === null && (await follows(env, m.id, t.member));
+}
+async function postTaskPhoto(req, env, m) {
+  const { f, err } = await readForm(req);
+  if (err) return err;
+  const t = await ownTask(env, m, f.get("id"));
+  if (!t) return json({ error: "That task is not there." }, 404);
+  const ph = await formPhoto(f, true);
+  if (ph.err) return ph.err;
+  const r = await env.DB.prepare("INSERT INTO photos (room, member, mime, w, h, data, ts) VALUES ('task', ?, ?, ?, ?, ?, ?)").bind(m.id, ph.mime, ph.w, ph.h, ph.bytes.buffer, Date.now()).run();
+  const ops = [env.DB.prepare("UPDATE tasks SET photo = ? WHERE id = ?").bind(r.meta.last_row_id, t.id)];
+  if (t.photo) ops.push(env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(t.photo));
+  await env.DB.batch(ops);
+  return json({ ok: true });
 }
 
 /* ---------- profiles ---------- */
@@ -1625,10 +1692,17 @@ async function handleApi(req, env, url, m) {
     return photoResponse(w);
   }
   if (path === "/api/profile" && !post) return getProfile(env, m, url.searchParams.get("u"));
+  if (path === "/api/taskphoto" && !post) {
+    const id = Number(url.searchParams.get("id"));
+    const t = Number.isInteger(id) ? await DB.prepare("SELECT * FROM tasks WHERE id = ?").bind(id).first() : null;
+    const ph = t && t.photo && (await canSeeTask(env, m, t)) ? await DB.prepare("SELECT mime, data FROM photos WHERE id = ?").bind(t.photo).first() : null;
+    return ph ? photoResponse(ph) : json({ error: "No photo." }, 404);
+  }
   if (!post) return json({ error: "Not found." }, 404);
   if (path === "/api/photo") return postPhoto(req, env, m);
   if (path === "/api/account/avatar") return postAvatar(req, env, m);
   if (path === "/api/work") return postWork(req, env, m);
+  if (path === "/api/plan/photo") return postTaskPhoto(req, env, m);
 
   let b;
   try { b = await readJson(req); } catch { return json({ error: "That did not come through. Try again." }, 400); }
@@ -1679,19 +1753,120 @@ async function handleApi(req, env, url, m) {
     await DB.prepare("UPDATE members SET door = ? WHERE id = ?").bind(b.door, m.id).run();
     return json({ ok: true });
   }
-  if (path === "/api/task") {
-    const text = String(b.text || "").trim().replace(/\s+/g, " ");
+  if (path === "/api/task" || path === "/api/plan/edit") {
+    // Make or change one of your own tasks: title, day, weekly routine, goal, link, and people wanted with a price.
+    const edit = path === "/api/plan/edit", t = edit ? await ownTask(env, m, b.id) : null;
+    if (edit && !t) return json({ error: "That task is not there." }, 404);
+    const text = b.text === undefined && t ? t.text : String(b.text || "").trim().replace(/\s+/g, " ");
     if (text.length < 1 || text.length > 140) return json({ error: "Write the task in 1 to 140 letters." }, 400);
-    const open = await DB.prepare("SELECT COUNT(*) AS c FROM tasks WHERE member = ? AND done IS NULL").bind(m.id).first();
-    if (open && open.c >= 100) return json({ error: "A hundred open tasks is the limit. Finish some first." }, 409);
-    await DB.prepare("INSERT INTO tasks (member, text, made, ts) VALUES (?, ?, ?, ?)").bind(m.id, text, today(), Date.now()).run();
+    const due = b.due === undefined ? (t ? t.due : today()) : (b.due || today());
+    if (!isDate(due)) return json({ error: "Pick a day." }, 400);
+    const repeat = b.repeat === undefined ? (t ? t.repeat : null) : cleanDays(b.repeat);
+    let goal = b.goal === undefined ? (t ? t.goal : null) : (b.goal ? Number(b.goal) : null);
+    if (goal && !(await DB.prepare("SELECT 1 AS y FROM goals WHERE id = ? AND member = ?").bind(goal, m.id).first())) goal = null;
+    const rawLink = b.link === undefined ? (t ? t.link || "" : "") : String(b.link || "").trim();
+    const link = rawLink ? webLink(rawLink) : null;
+    if (rawLink && !link) return json({ error: "The link must be a web address, like https://example.com." }, 400);
+    let spots = b.spots === undefined ? (t ? t.spots || 0 : 0) : Number(b.spots || 0);
+    if (!Number.isInteger(spots) || spots < 0 || spots > 20) return json({ error: "Ask for 0 to 20 people." }, 400);
+    const price = b.price === undefined ? (t ? t.price || 0 : 0) : euroCents(b.price);
+    if (Number.isNaN(price)) return json({ error: "Give the price as a number, like 25 or 25.50." }, 400);
+    if (t && t.result !== null && (price !== (t.price || 0) || spots !== (t.spots || 0))) return json({ error: "This task is finished. The price and people can not change any more." }, 409);
+    if (edit) {
+      await DB.prepare("UPDATE tasks SET text = ?, due = ?, repeat = ?, goal = ?, link = ?, spots = ?, price = ? WHERE id = ?").bind(text, due, repeat, goal, link, spots || null, price || null, t.id).run();
+      return json({ ok: true });
+    }
+    const open = await DB.prepare("SELECT COUNT(*) AS c FROM tasks WHERE member = ? AND result IS NULL").bind(m.id).first();
+    if (open && open.c >= 300) return json({ error: "Three hundred open tasks is the limit. Finish some first." }, 409);
+    const r = await DB.prepare("INSERT INTO tasks (member, text, made, due, repeat, goal, link, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(m.id, text, today(), due, repeat, goal, link, Date.now()).run();
+    return json({ ok: true, id: r.meta.last_row_id });
+  }
+  if (path === "/api/task/done" || path === "/api/plan/check") {
+    // Done or not done. A routine is marked per day; a one-off task once.
+    const t = await ownTask(env, m, b.id);
+    if (!t) return json({ error: "That task is not there." }, 404);
+    const ok = path === "/api/task/done" ? (b.done ? 1 : null) : (b.ok === true || b.ok === 1 ? 1 : (b.ok === false || b.ok === 0 ? 0 : null));
+    const date = b.date || today();
+    if (!isDate(date) || date > today()) return json({ error: "Pick a day that has come." }, 400);
+    if (t.repeat) {
+      if (ok === null) await DB.prepare("DELETE FROM task_checks WHERE task = ? AND date = ?").bind(t.id, date).run();
+      else await DB.prepare("INSERT INTO task_checks (task, date, ok) VALUES (?, ?, ?) ON CONFLICT(task, date) DO UPDATE SET ok = excluded.ok").bind(t.id, date, ok).run();
+    } else {
+      await DB.prepare("UPDATE tasks SET result = ?, done = ? WHERE id = ?").bind(ok, ok === null ? null : date, t.id).run();
+    }
     return json({ ok: true });
   }
-  if (path === "/api/task/done" || path === "/api/task/delete") {
+  if (path === "/api/task/delete") {
+    const t = await ownTask(env, m, b.id);
+    if (!t) return json({ error: "That task is not there." }, 404);
+    const ops = [DB.prepare("DELETE FROM tasks WHERE id = ?").bind(t.id), DB.prepare("DELETE FROM task_checks WHERE task = ?").bind(t.id), DB.prepare("DELETE FROM task_people WHERE task = ?").bind(t.id)];
+    if (t.photo) ops.push(DB.prepare("DELETE FROM photos WHERE id = ?").bind(t.photo));
+    await DB.batch(ops);
+    return json({ ok: true });
+  }
+  if (path === "/api/plan/photo/remove") {
+    const t = await ownTask(env, m, b.id);
+    if (!t) return json({ error: "That task is not there." }, 404);
+    if (t.photo) await DB.batch([DB.prepare("UPDATE tasks SET photo = NULL WHERE id = ?").bind(t.id), DB.prepare("DELETE FROM photos WHERE id = ?").bind(t.photo)]);
+    return json({ ok: true });
+  }
+  if (path === "/api/plan/goal") {
+    const title = String(b.title || "").trim().replace(/\s+/g, " "), period = ["week", "month", "year"].includes(b.period) ? b.period : null;
+    if (title.length < 1 || title.length > 100) return json({ error: "Write the goal in 1 to 100 letters." }, 400);
+    if (!period) return json({ error: "Pick week, month or year." }, 400);
+    const n = await DB.prepare("SELECT COUNT(*) AS c FROM goals WHERE member = ?").bind(m.id).first();
+    if (n && n.c >= 100) return json({ error: "A hundred goals is the limit. Remove old ones first." }, 409);
+    await DB.prepare("INSERT INTO goals (member, title, period, ts) VALUES (?, ?, ?, ?)").bind(m.id, title, period, Date.now()).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/plan/goal/done" || path === "/api/plan/goal/delete") {
     const id = Number(b.id);
-    if (!Number.isInteger(id)) return json({ error: "Not found." }, 404);
-    if (path.endsWith("delete")) await DB.prepare("DELETE FROM tasks WHERE id = ? AND member = ?").bind(id, m.id).run();
-    else await DB.prepare("UPDATE tasks SET done = ? WHERE id = ? AND member = ?").bind(b.done ? today() : null, id, m.id).run();
+    const g = Number.isInteger(id) ? await DB.prepare("SELECT id FROM goals WHERE id = ? AND member = ?").bind(id, m.id).first() : null;
+    if (!g) return json({ error: "That goal is not there." }, 404);
+    if (path.endsWith("delete")) await DB.batch([DB.prepare("DELETE FROM goals WHERE id = ?").bind(id), DB.prepare("UPDATE tasks SET goal = NULL WHERE goal = ? AND member = ?").bind(id, m.id)]);
+    else await DB.prepare("UPDATE goals SET done = ? WHERE id = ?").bind(b.done ? 1 : 0, id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/plan/ask" || path === "/api/plan/invite" || path === "/api/plan/answer" || path === "/api/plan/leave") {
+    const id = Number(b.id);
+    const t = Number.isInteger(id) ? await DB.prepare("SELECT t.* FROM tasks t JOIN members mm ON mm.id = t.member AND mm.status = 'active' WHERE t.id = ?").bind(id).first() : null;
+    if (!t) return json({ error: "That task is not there." }, 404);
+    const owner = t.member === m.id, taken = async () => (await DB.prepare("SELECT COUNT(*) AS c FROM task_people WHERE task = ? AND status = 'ok'").bind(id).first()).c;
+    if (path === "/api/plan/ask") {
+      // A member who follows the owner says: I want to do this. The owner decides.
+      if (owner) return json({ error: "This is your own task." }, 400);
+      if (t.result !== null || !(t.spots > 0)) return json({ error: "This task does not need people any more." }, 409);
+      if (!(await follows(env, m.id, t.member))) return json({ error: "Follow this person first. Then you can say yes to their tasks." }, 403);
+      if ((await taken()) >= t.spots) return json({ error: "This task has all the people it needs." }, 409);
+      await DB.prepare("INSERT INTO task_people (task, member, status, ts) VALUES (?, ?, 'asked', ?) ON CONFLICT(task, member) DO NOTHING").bind(id, m.id, Date.now()).run();
+      return json({ ok: true });
+    }
+    if (path === "/api/plan/invite") {
+      if (!owner) return json({ error: "Only the owner of the task can send it." }, 403);
+      const who = Number(b.member);
+      if (!Number.isInteger(who) || who === m.id) return json({ error: "Pick a person." }, 400);
+      if (!(await follows(env, who, m.id))) return json({ error: "You can only send a task to people who follow you." }, 403);
+      await DB.prepare("INSERT INTO task_people (task, member, status, ts) VALUES (?, ?, 'invited', ?) ON CONFLICT(task, member) DO NOTHING").bind(id, who, Date.now()).run();
+      return json({ ok: true });
+    }
+    if (path === "/api/plan/answer") {
+      if (owner) {
+        const who = Number(b.member), row = await DB.prepare("SELECT status FROM task_people WHERE task = ? AND member = ?").bind(id, who).first();
+        if (!row || row.status !== "asked") return json({ error: "Nothing to answer." }, 404);
+        if (!b.yes) { await DB.prepare("DELETE FROM task_people WHERE task = ? AND member = ?").bind(id, who).run(); return json({ ok: true }); }
+        if (t.spots > 0 && (await taken()) >= t.spots) return json({ error: "This task has all the people it needs. Ask for more people first." }, 409);
+        await DB.prepare("UPDATE task_people SET status = 'ok' WHERE task = ? AND member = ?").bind(id, who).run();
+        return json({ ok: true });
+      }
+      const row = await DB.prepare("SELECT status FROM task_people WHERE task = ? AND member = ?").bind(id, m.id).first();
+      if (!row || row.status !== "invited") return json({ error: "Nothing to answer." }, 404);
+      if (!b.yes) { await DB.prepare("DELETE FROM task_people WHERE task = ? AND member = ?").bind(id, m.id).run(); return json({ ok: true }); }
+      if (!(await follows(env, m.id, t.member))) return json({ error: "Follow this person first. Then you can say yes to their task." }, 403);
+      await DB.prepare("UPDATE task_people SET status = 'ok' WHERE task = ? AND member = ?").bind(id, m.id).run();
+      return json({ ok: true });
+    }
+    const who = owner ? Number(b.member) : m.id;
+    await DB.prepare("DELETE FROM task_people WHERE task = ? AND member = ?").bind(id, who).run();
     return json({ ok: true });
   }
   if (path === "/api/money") {
