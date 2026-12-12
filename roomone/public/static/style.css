@@ -958,9 +958,9 @@ html.in body{font-size:15px;line-height:1.45}
 .lp-price{display:grid;grid-template-columns:1.15fr 1fr;gap:20px;align-items:stretch}
 .lp-price-card{display:grid;gap:4px;padding:34px;border-radius:var(--r-lg);border:1px solid rgba(72,112,255,.7);background:radial-gradient(120% 80% at 100% 0,rgba(43,89,255,.32),transparent 60%),#05070d;box-shadow:0 0 60px rgba(43,89,255,.18)}
 .lp-price-tag{font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--brand2);font-weight:600}
-.lp-amount{display:flex;align-items:baseline;gap:10px;margin:8px 0 10px!important}
+.lp-amount{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:8px 0 10px!important}
 .lp-amount b{font-family:var(--display);font-size:64px;font-weight:600;line-height:1;color:var(--ink)}
-.lp-amount span{color:var(--soft);font-size:17px}
+.lp-amount span{color:var(--soft);font-size:17px;white-space:nowrap}
 .lp-wide{display:block;width:100%;margin-top:26px;padding:17px}
 .lp-or{padding:34px;border-radius:var(--r-lg);border:1px dashed var(--line2);align-self:center}
 .lp-or h3{color:var(--soft);margin-bottom:10px}
@@ -1001,3 +1001,10 @@ html.in body{font-size:15px;line-height:1.45}
 .pill[aria-current="true"] .logo .logo-one{stroke:#fff}
 .ch[aria-current="true"] .ic,.ch[aria-current="true"] i{color:var(--brand2)}
 .lp-nav-in .lp-logo .logo{width:26px;height:26px}
+
+/* the December offer */
+.lp-amount s{color:var(--dim);font-size:22px;font-family:var(--display)}
+.lp-offer{margin:0 0 6px!important;padding:10px 14px;border-radius:var(--r);background:rgba(43,89,255,.14);border:1px solid rgba(72,112,255,.45);color:var(--ink)!important;font-size:14.5px!important;font-weight:500}
+.lp-deal{display:inline-flex;gap:8px;align-items:baseline;margin-bottom:22px;padding:8px 16px;border-radius:999px;background:rgba(43,89,255,.18);border:1px solid rgba(72,112,255,.6);color:var(--ink);text-decoration:none;font-size:14px}
+.lp-deal b{font-family:var(--display);color:#fff}
+.lp-deal:hover{background:rgba(43,89,255,.3)}

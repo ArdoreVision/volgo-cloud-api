@@ -14,6 +14,8 @@
     "FREE_NOW": "0",
     // Commission on payments through a member's link counts from this day.
     "AFFILIATE_FROM": "2026-12-12",
+    // The December offer: join before this day and the first month is €30 (then €100). Remove or empty to end it.
+    "PROMO_UNTIL": "2027-01-01",
     "ADMIN_EMAILS": "d.hanssens02@gmail.com,damienhanssens@outlook.com,hanssenscornerstone@outlook.com",
     "MAIL_FROM": "Room One <hallo@thevolgo.app>",
     "MAIL_REPLY_TO": "hanssenscornerstone@outlook.com"

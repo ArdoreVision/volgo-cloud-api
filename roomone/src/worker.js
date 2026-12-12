@@ -3,6 +3,8 @@
 const TZ = "Europe/Amsterdam";
 const COOKIE = "ro_s";
 const PRICE_CENTS = 10000;
+/** The December offer: join before PROMO_UNTIL and your first month is €30. After that €100 a month. */
+const PROMO_CENTS = 3000;
 const SESSION_DAYS = 30;
 const COMPANY = "Hanssens Cornerstone Capital";
 const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital, Vlissingen, the Netherlands, KvK 98133438";
@@ -188,6 +190,20 @@ async function stripe(env, path, params) {
   if (!r.ok) throw new Error(`Stripe ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
   return j;
 }
+const promoOn = (env) => isDate(env.PROMO_UNTIL) && today() < env.PROMO_UNTIL;
+function promoText(env) {
+  if (!isDate(env.PROMO_UNTIL)) return "";
+  const a = env.PROMO_UNTIL.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(Date.UTC(a[0], a[1] - 1, a[2])));
+}
+/** The Stripe coupon for the offer: €70 off the first payment, usable until the offer ends. Made once, then reused. */
+async function promoCoupon(env) {
+  const id = "roomone_first_month_30_" + env.PROMO_UNTIL.replace(/-/g, "");
+  try { await stripe(env, "coupons/" + id); return id; } catch (e) { /* not there yet */ }
+  await stripe(env, "coupons", new URLSearchParams({ id, amount_off: String(PRICE_CENTS - PROMO_CENTS), currency: "eur", duration: "once",
+    name: "First month €30", redeem_by: String(Math.floor(Date.parse(env.PROMO_UNTIL + "T00:00:00+01:00") / 1000)), "metadata[app]": "roomone" }));
+  return id;
+}
 /** The day the affiliate commission starts: AFFILIATE_FROM, or else the day the free months end. */
 const affiliateFrom = (env) => (isDate(env.AFFILIATE_FROM) ? env.AFFILIATE_FROM : (isDate(env.FREE_UNTIL) ? env.FREE_UNTIL : "2027-01-01"));
 /** Every member has an affiliate link. Commission comes from real payments, which start when the free period ends. */
@@ -305,7 +321,13 @@ const ICONS = {
 const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 
 /** The sales page: what Room One is, who it is for, what you get, one price, and the questions people ask. */
-function landingPage(m, ref, members) {
+/** The price block: the offer while it runs, otherwise the one price. */
+function offer(env) {
+  if (!promoOn(env)) return `<p class="lp-amount"><b>€100</b><span>a month</span></p>`;
+  return `<p class="lp-amount"><b>€30</b><s>€100</s><span>your first month</span></p>
+    <p class="lp-offer">Join before ${promoText(env)}: your first month is €30. After that €100 a month.</p>`;
+}
+function landingPage(m, ref, members, env) {
   const join = m ? "/app" : ref ? `/join?ref=${encodeURIComponent(ref)}` : "/join";
   const cta = (label = "Join Room One") => `<div class="lp-cta"><a class="btn lp-btn" href="${join}">${m ? "Enter Room One" : label}</a>${members >= 25 ? `<span class="lp-count"><i>${LOGO}</i>${members.toLocaleString("en-GB")} members inside</span>` : ""}</div>`;
   const check = (t) => `<li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l2.9 2.9 6-6.3"/></svg><span>${t}</span></li>`;
@@ -319,6 +341,7 @@ function landingPage(m, ref, members) {
   <section class="lp-hero">
     <div class="lp-hero-bg" aria-hidden="true"><video autoplay muted loop playsinline preload="metadata" poster="/static/room.jpg"><source src="/static/room.mp4" type="video/mp4"></video></div>
     <div class="lp-hero-in">
+      ${promoOn(env) ? `<a class="lp-deal" href="#price"><b>€30</b> your first month. Only until ${promoText(env)}.</a>` : ""}
       <h1>One message.<br>It gets done.</h1>
       <p class="lp-sub">Room One is the network where people who build get things done for each other. Post what you need. Someone in here does it. Pick up work and get paid.</p>
       ${cta()}
@@ -415,7 +438,7 @@ function landingPage(m, ref, members) {
     <div class="lp-price">
       <div class="lp-price-card">
         <span class="lp-price-tag">Room One membership</span>
-        <p class="lp-amount"><b>€100</b><span>a month</span></p>
+        ${offer(env)}
         <ul class="lp-list">${check("Get things done with one message, instead of doing it all yourself")}${check("Find the right person for every job you can't or won't do")}${check("Turn your skill into jobs that people pay you for")}${check("Know exactly what to do every day, and finish it")}${check("Earn 20% of every payment from the people you bring in")}${check("Stop any month. No contract.")}</ul>
         <a class="btn lp-btn lp-wide" href="${join}">${m ? "Enter Room One" : "Join Room One"}</a>
       </div>
@@ -436,7 +459,7 @@ function landingPage(m, ref, members) {
     <div class="lp-faq">
       <details><summary>What is Room One?</summary><p>A paid network for people who build. You post what you need and a member who does that work picks it up. You get your own system for every day, and you can pick up paid work from others.</p></details>
       <details><summary>Is it for beginners?</summary><p>Yes. Inside you pick your system with one click, and your first steps are laid out one by one. You don't need experience. You need to show up.</p></details>
-      <details><summary>What does it cost?</summary><p>€100 a month, paid through Stripe. There is one price. You can cancel any month from your account.</p></details>
+      <details><summary>What does it cost?</summary><p>€100 a month, paid through Stripe. ${promoOn(env) ? `Join before ${promoText(env)} and your first month is €30. ` : ""}You can cancel any month from your account.</p></details>
       <details><summary>What happens after I join?</summary><p>You confirm your email, start your membership, pick your system and set your day. Then you say GM, post in room-one and get to work.</p></details>
       <details><summary>Will I make money?</summary><p>Nobody can promise that, and we don't. Room One gives you a system and people. The work is yours.</p></details>
       <details><summary>How does the link work?</summary><p>Every member gets a link and a QR code. When someone joins through it and pays, you get 20% of their payment, every month they stay. One level only.</p></details>
@@ -520,7 +543,8 @@ const joinSteps = (on) => `<ol class="steps" aria-label="Two steps">${["Your ema
 const hidden = (v, names) => names.map((n) => `<input type="hidden" name="${n}" value="${esc(v[n])}">`).join("");
 const refLine = (v) => (v.refName ? `<p class="invited">Invited by ${esc(v.refName)}</p>` : "");
 const errLine = (error) => (error ? `<p class="err" role="alert">${esc(error)}</p>` : "");
-const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join before then and your account stays free for good.` : "Free, for good.") : "Membership is €100 a month. You pay after you confirm your email. Cancel any month.");
+let PROMO_LINE = "";
+const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join before then and your account stays free for good.` : "Free, for good.") : `${PROMO_LINE || "Membership is €100 a month."} You pay after you confirm your email. Cancel any month.`);
 
 /** Step 1 of 3: the email. */
 function joinEmailPage(error, v, until, free) {
@@ -585,11 +609,11 @@ function verifyPage(m, note, devLink) {
   <form method="post" action="/verify/send"><button class="btn ghost" type="submit">Send the mail again</button></form>
   <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
 }
-function payPage(m, note) {
+function payPage(m, note, env) {
   const check = (t) => `<li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l2.9 2.9 6-6.3"/></svg><span>${t}</span></li>`;
   return authPage("One step left", "Your membership", `<div class="lp-price-card pay-card">
     <span class="lp-price-tag">Room One membership</span>
-    <p class="lp-amount"><b>€100</b><span>a month</span></p>
+    ${offer(env)}
     <ul class="lp-list">${check("Get things done with one message, instead of doing it all yourself")}${check("Find the right person for every job you can't or won't do")}${check("Turn your skill into jobs that people pay you for")}${check("Know exactly what to do every day, and finish it")}${check("Earn 20% of every payment from the people you bring in")}${check("Stop any month. No contract.")}</ul>
     ${m.level >= 2 ? '<p class="note">You are invited. The next room opens when your membership starts.</p>' : ""}
     ${note ? `<p class="err" role="alert">${esc(note)}</p>` : ""}
@@ -617,7 +641,7 @@ function termsPage(m, free, until, env) {
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Affiliate</h2>
-  <p>Every member gets a personal link. When someone joins through your link and pays for Room One, you get ${affiliatePercent(env)}% of every payment they make, for as long as they pay. Payments start on ${affDate(env)}; people who join before then stay free, so they bring no commission. Free accounts pay nothing, so they bring no commission. There is one level only: you earn nothing on the people your referrals bring.</p>
+  <p>Every member gets a personal link. When someone joins through your link and pays for Room One, you get ${affiliatePercent(env)}% of every payment they make, for as long as they pay. Commission counts from ${affDate(env)}, on what is really paid: a first month at an offer price brings commission on that price. Free accounts pay nothing, so they bring no commission. There is one level only: you earn nothing on the people your referrals bring.</p>
   <p>We pay out by bank transfer once a month, by agreement with you. You are responsible for your own taxes on what you earn. Always say that it is your own link, for example with "affiliate link" in your post or bio. Do not spam, do not make promises about income, and do not pay for or fake sign-ups. We may hold back commission that comes from fake or self-made accounts, and we may change the share for payments that come after the change.</p>
   <h2>Conduct</h2>
   <p>Be honest about your numbers. No threats, hate, harassment, scams or illegal offers. Do not share what other members write outside the platform. We may remove messages and close accounts that break these rules.</p>
@@ -1449,11 +1473,12 @@ async function handlePay(env, m, url) {
   });
   if (m.stripe_customer) p.set("customer", m.stripe_customer); else p.set("customer_email", m.email);
   try {
+    if (promoOn(env)) p.set("discounts[0][coupon]", await promoCoupon(env));
     const s = await stripe(env, "checkout/sessions", p);
     return redirect(s.url);
   } catch (e) {
     console.error("[checkout]", e);
-    return html(payPage(m, "The payment page could not open. Try again in a minute."), 502);
+    return html(payPage(m, "The payment page could not open. Try again in a minute.", env), 502);
   }
 }
 async function handlePaid(env, m, url) {
@@ -2449,6 +2474,7 @@ async function handleApi(req, env, url, m) {
 
 /* ---------- routing ---------- */
 async function route(req, env) {
+  PROMO_LINE = promoOn(env) ? `Your first month is €30 if you join before ${promoText(env)}. After that €100 a month.` : "";
   const url = new URL(req.url), path = url.pathname, method = req.method;
   ORIGIN = url.origin;
   if (method !== "GET" && method !== "HEAD" && method !== "POST") return new Response("Method not allowed", { status: 405 });
@@ -2468,7 +2494,7 @@ async function route(req, env) {
   const refOf = async () => { const r = await findReferrer(env, url.searchParams.get("ref")); return r ? r.username : ""; };
   if (path === "/") {
     const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM members WHERE verified = 1 AND status = 'active'").first();
-    return html(landingPage(m, await refOf(), c ? c.n : 0));
+    return html(landingPage(m, await refOf(), c ? c.n : 0, env));
   }
   const refPath = /^\/r\/([A-Za-z0-9_]{3,20})\/?$/.exec(path);
   if (refPath) {
@@ -2544,7 +2570,7 @@ async function route(req, env) {
   if (path === "/app") {
     const g = gate(m, env);
     if (g === "verify") return html(verifyPage(m, "", env.DEV === "1" ? url.searchParams.get("dev") || "" : ""));
-    if (g === "pay") return html(payPage(m, ""));
+    if (g === "pay") return html(payPage(m, "", env));
     return html(appPage(m, env));
   }
   if (path === "/pay") return handlePay(env, m, url);
