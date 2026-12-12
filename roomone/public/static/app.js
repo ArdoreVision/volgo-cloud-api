@@ -36,6 +36,7 @@
     affiliate: { slug: "Affiliate", sub: "Share your link. Earn when people pay.", space: "home" },
     lesson: { slug: "Task", sub: "", space: "home", nav: "training" },
     members: { slug: "Members", sub: "Owner only.", space: "home" },
+    tasksadmin: { slug: "Write tasks", sub: "Owner only.", space: "home" },
     teams: { slug: "Teams", sub: "Find or start a team.", space: "home", min: 1 },
     direct: { slug: "People", sub: "Find a person and write.", space: "dm", min: 1 },
     account: { slug: "Account", sub: "Your profile, name and password." },
@@ -111,7 +112,7 @@
   }
 
   /* ---------- frame: rail, side, bar ---------- */
-  var VIEWS = ["program", "work", "sport", "sleep", "finance", "training", "affiliate", "lesson", "chat", "teams", "direct", "account", "members", "profile"];
+  var VIEWS = ["program", "work", "sport", "sleep", "finance", "training", "affiliate", "lesson", "chat", "teams", "direct", "account", "members", "profile", "tasksadmin"];
   function setHash(h) { try { history.replaceState(null, "", "#" + h); } catch (e) { /* ignore */ } }
   function setBar(glyph, title, sub) {
     $("bar-glyph").textContent = glyph || "";
@@ -551,7 +552,7 @@
     ["st-gm", "st-task", "st-show", "st-log"].forEach(function (id, i) { $(id).setAttribute("data-n", String(i + 1)); });
     step("st-gm", gmDone, gmDone ? "Done at " + t.gm + (t.up ? ", on time." : ", later than your time.") + rollText
       : "Press the button when you get up. It posts GM in the chat for you." + (me.wake ? " Your time is " + me.wake + "." : "") + rollText, "gm-go");
-    if (!me.door && !me.admin) {
+    if (!me.door) {
       $("st-task").className = ""; $("st-task").querySelector(".num").textContent = "2";
       $("st-task-sub").textContent = "First pick your door: one minute, only buttons. Then you get your tasks.";
       $("st-task").hidden = false; $("next-go").hidden = false; $("next-go").textContent = "Pick my door";
@@ -1165,7 +1166,8 @@
     box.textContent = "";
     if (quiz.i < QUIZ.length) {
       var Q = QUIZ[quiz.i];
-      box.appendChild(el("span", { class: "label", text: "Question " + (quiz.i + 1) + " of " + QUIZ.length + ". One minute, only buttons." }));
+      if (quiz.i === 0) box.appendChild(el("p", { class: "lead", text: "Step 1 of 2: answer six questions, only buttons. Step 2: open your first door. Then your tasks start." }));
+      box.appendChild(el("span", { class: "label", text: "Question " + (quiz.i + 1) + " of " + QUIZ.length }));
       var bar = el("div", { class: "meter quiz-meter", "aria-hidden": "true" }, el("i")); bar.firstChild.style.width = (quiz.i / QUIZ.length * 100) + "%";
       box.appendChild(bar);
       box.appendChild(el("h1", { class: "quiz-q", text: Q.q }));
@@ -1185,7 +1187,7 @@
     /* the result: our pick on top, then every door */
     var order = (S.doors || []).filter(function (d) { return d.key !== "other"; }).slice().sort(function (a, b) { return (quiz.score[b.key] || 0) - (quiz.score[a.key] || 0); });
     var pick = order[0];
-    box.appendChild(el("span", { class: "label", text: "Your result" }));
+    box.appendChild(el("span", { class: "label", text: "Step 2 of 2: open your door" }));
     box.appendChild(el("h1", { class: "quiz-q", text: "We think: " + pick.name }));
     box.appendChild(el("p", { class: "lead", text: pick.line + " Based on your answers. You choose: pick the door you open first." }));
     var grid = el("div", { class: "doors" });
@@ -1209,9 +1211,9 @@
     }, fail);
   }
   function renderTraining() {
-    var asking = !!quiz || (!S.me.door && !S.me.admin);
+    var asking = !!quiz || !S.me.door;
     $("door-quiz").hidden = !asking; $("task-page").hidden = asking;
-    if (asking) { if (!quiz) quiz = { i: 0, score: {}, picked: [] }; renderQuiz(); return; }
+    if (asking) { $("lesson-empty").hidden = true; if (!quiz) quiz = { i: 0, score: {}, picked: [] }; renderQuiz(); return; }
     var dn = $("door-now"); dn.textContent = "";
     if (S.me.door) dn.appendChild(el("span", null, "Your door: ", el("b", { text: doorName(S.me.door) }), ". "));
     dn.appendChild(el("button", { type: "button", class: "linkbtn", text: S.me.door ? "Change door" : "Pick a door", onclick: startQuiz }));
@@ -1238,7 +1240,7 @@
     });
     if (S.lessons.length) box.appendChild(rows);
     $("lesson-empty").hidden = S.lessons.length > 0;
-    $("lesson-empty").textContent = S.me.admin ? "No tasks yet. Write the first one." : "No tasks yet. The first one is on its way.";
+    $("lesson-empty").textContent = "No tasks yet. The first one is on its way.";
   }
   function showLesson() {
     var l = lesson, inList = S.lessons.filter(function (x) { return x.id === l.id; })[0];
@@ -1324,22 +1326,40 @@
   });
   function resetLessonForm() {
     editing = null;
-    $("lesson-form-title").textContent = "New lesson";
+    $("lesson-form-title").textContent = "New task";
     $("lesson-save").textContent = "Publish";
     $("lesson-cancel").hidden = true;
     $("lesson-title").value = ""; $("lesson-body").value = ""; $("lesson-link").value = ""; $("lesson-why").value = ""; $("lesson-draft").value = ""; $("lesson-mins").value = ""; $("lesson-go").value = "chat";
   }
-  $("lesson-edit").addEventListener("click", function () {
+  function renderTasksAdmin() {
+    var box = $("admin-lessons");
+    if (!box || !S.me.admin) return;
+    box.textContent = "";
+    var by = {};
+    (S.allLessons || []).forEach(function (l) { (by[l.topic] = by[l.topic] || []).push(l); });
+    S.topics.forEach(function (t) {
+      if (!by[t]) return;
+      var rows = el("div", { class: "rows" });
+      by[t].forEach(function (l) {
+        rows.appendChild(el("div", { class: "row" }, el("div", null, el("b", { text: l.title }), el("span", { text: l.mins ? l.mins + " min" : "" })),
+          el("div", { class: "acts" }, el("button", { type: "button", class: "btn ghost small", text: "Edit", onclick: function () { api("/api/lesson?id=" + l.id).then(function (j) { lesson = j; editLesson(); }, fail); } }))));
+      });
+      box.appendChild(el("div", { class: "topic" }, el("div", { class: "topic-head" }, el("span", { class: "label", text: (S.topicNames && S.topicNames[t]) || t }), el("span", { class: "label", text: by[t].length + " tasks" })), rows));
+    });
+  }
+  function editLesson() {
     if (!lesson) return;
     editing = lesson.id;
-    $("lesson-form-title").textContent = "Edit lesson";
+    $("lesson-form-title").textContent = "Edit task";
     $("lesson-save").textContent = "Save";
     $("lesson-cancel").hidden = false;
     $("lesson-topic").value = lesson.topic; $("lesson-title").value = lesson.title; $("lesson-body").value = lesson.body; $("lesson-link").value = lesson.link || "";
     $("lesson-why").value = lesson.why || ""; $("lesson-draft").value = lesson.draft || ""; $("lesson-mins").value = lesson.mins || ""; $("lesson-go").value = lesson.go || "none";
-    go("training"); renderAll();
-    $("lesson-title").focus();
-  });
+    if (view !== "tasksadmin") go("tasksadmin");
+    $("lesson-form").scrollIntoView({ block: "start", behavior: "smooth" });
+    $("lesson-title").focus({ preventScroll: true });
+  }
+  $("lesson-edit").addEventListener("click", editLesson);
   $("lesson-cancel").addEventListener("click", resetLessonForm);
   $("lesson-delete").addEventListener("click", function () {
     if (!lesson) return;
@@ -1604,7 +1624,7 @@
   function renderAll() {
     var me = S.me;
     if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
-    renderProgram(); renderTasks(); renderTrackers(); renderTraining(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
+    renderProgram(); renderTasks(); renderTrackers(); renderTraining(); renderTasksAdmin(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
     fillAv($("me-av"), meAsPerson());
     $("me-name").textContent = me.name;
     $("me-level").textContent = me.username ? "@" + me.username : (me.admin ? "Owner" : LEVEL[me.level]);
@@ -1651,7 +1671,7 @@
     else if (h.indexOf("dm/") === 0 && (x = person(Number(h.slice(3)))) && !x.self) openDM(x);
     else if (h.indexOf("u/") === 0 && h.length > 2) openProfile(h.slice(2));
     else if (h.indexOf("g/") === 0 && (x = team(Number(h.slice(2)))) && x.mine) openGroup(x);
-    else if (PAGES[h] && h !== "lesson" && (h !== "members" || S.me.admin)) go(h);
+    else if (PAGES[h] && h !== "lesson" && ((h !== "members" && h !== "tasksadmin") || S.me.admin)) go(h);
     else if (veryFirst && rank() < 1) openHomeRoom("start");
     else go("program");
   }, function (e) { ready(); fail(e); });

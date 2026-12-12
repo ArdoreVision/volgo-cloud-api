@@ -9,6 +9,7 @@ const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital, Vli
 const CONTACT = "hanssenscornerstone@outlook.com";
 const SUB_OK = ["active", "trialing", "past_due"];
 const TOPICS = ["General", "Ecom", "Brand", "Cold calling", "Closing", "Freelance", "Developer", "Crypto"];
+const TOPIC_NAMES = { General: "Everyone", Ecom: "Dropshipping", Brand: "Build a brand", "Cold calling": "Cold calling", Closing: "Closing", Freelance: "Freelance", Developer: "Developer", Crypto: "Crypto work" };
 /** The doors: the first choice on the tasks page. Each door shows the general tasks and its own. */
 const DOORS = {
   dropship: { name: "Dropshipping", line: "Sell a product online without keeping stock.", topics: ["General", "Ecom"] },
@@ -550,6 +551,7 @@ function appPage(m, env) {
         <nav class="nav" aria-label="Owner" data-admin hidden>
           <span class="cat">Owner</span>
           <button type="button" class="ch" data-view="members">${icon("people")}<span>Members</span></button>
+          <button type="button" class="ch" data-view="tasksadmin">${icon("book")}<span>Write tasks</span></button>
           <button type="button" class="ch" id="preview-go">${icon("dash")}<span>See it as a new member</span></button>
         </nav>
       </div>
@@ -875,15 +877,21 @@ function appPage(m, env) {
       <div id="door-quiz" hidden></div>
       <div id="task-page">
         <h1>Your tasks</h1>
-        <p class="lead">Short tasks, one a day. The goal: your first paid job, as fast as you can and with as little money as possible. Each button takes you to the right place.</p>
+        <p class="lead">One short task a day. Start with the next one. The button takes you to where you do it.</p>
         <p class="door-now" id="door-now"></p>
         <div class="card next-task" id="next-task" hidden></div>
         <div id="lesson-list"></div>
       </div>
       <p class="empty" id="lesson-empty">No tasks yet.</p>
-      <form class="card lesson-form" id="lesson-form" data-admin hidden>
-        <h2 id="lesson-form-title">New lesson</h2>
-        <label class="field"><span class="label">Topic</span><select id="lesson-topic">${TOPICS.map((t) => `<option>${t}</option>`).join("")}</select></label>
+    </section>
+
+    <section class="view" id="v-tasksadmin" hidden>
+      <h1>Write tasks</h1>
+      <p class="lead">Only you see this. Members only see the tasks of the door they chose, plus the tasks for everyone.</p>
+      <div id="admin-lessons"></div>
+      <form class="card lesson-form" id="lesson-form">
+        <h2 id="lesson-form-title">New task</h2>
+        <label class="field"><span class="label">For which door</span><select id="lesson-topic">${TOPICS.map((t) => `<option value="${t}">${TOPIC_NAMES[t]}</option>`).join("")}</select></label>
         <label class="field"><span class="label">Title</span><input id="lesson-title" maxlength="100" required></label>
         <label class="field"><span class="label">Why it matters (one line)</span><input id="lesson-why" maxlength="160" placeholder="Example: one product keeps you focused."></label>
         <label class="field"><span class="label">Steps, one per line</span><textarea id="lesson-body" maxlength="8000" required placeholder="Pick one product.&#10;Post it in the chat."></textarea></label>
@@ -1333,12 +1341,11 @@ async function apiState(env, m) {
     latest,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
     topics: TOPICS,
+    topicNames: TOPIC_NAMES,
     doors: Object.entries(DOORS).map(([key, d]) => ({ key, name: d.name, line: d.line })),
     // A member sees the general tasks and the tasks of their door. The owner sees all, to write and edit them.
-    lessons: (await (m.admin
-      ? DB.prepare("SELECT l.id, l.topic, l.title, l.mins, l.go, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l ORDER BY l.id LIMIT 500").bind(m.id)
-      : DB.prepare(`SELECT l.id, l.topic, l.title, l.mins, l.go, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l WHERE l.topic IN (${(DOORS[m.door] || DOORS.other).topics.map(() => "?").join(",")}) ORDER BY l.id LIMIT 500`)
-        .bind(m.id, ...(DOORS[m.door] ? DOORS[m.door].topics : ["General"]))).all())
+    lessons: (await DB.prepare(`SELECT l.id, l.topic, l.title, l.mins, l.go, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l WHERE l.topic IN (${(DOORS[m.door] || DOORS.other).topics.map(() => "?").join(",")}) ORDER BY l.id LIMIT 500`)
+        .bind(m.id, ...(DOORS[m.door] ? DOORS[m.door].topics : ["General"])).all())
       .results.map((l) => ({ id: l.id, topic: l.topic, title: l.title, mins: l.mins || null, go: l.go || "none", done: !!l.done })),
   };
   out.me.email = m.email;
@@ -1349,6 +1356,7 @@ async function apiState(env, m) {
   out.me.followers = followers; out.me.following = following; out.me.requests = requests;
   out.me.work = (await DB.prepare("SELECT COUNT(*) AS c FROM work WHERE member = ?").bind(m.id).first()).c;
   out.tags = TAGS;
+  if (m.admin) out.allLessons = (await DB.prepare("SELECT id, topic, title, mins FROM lessons ORDER BY id LIMIT 500").all()).results;
   out.affiliate = affiliateOpen(env, m) ? "open" : (rank(m) >= 2 ? affDate(env) : "");
   if (m.admin) {
     // The owner sees who shows up: the run day, days logged and GMs on time.
