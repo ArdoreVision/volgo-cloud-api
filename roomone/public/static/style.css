@@ -1018,3 +1018,34 @@ html.in body{font-size:15px;line-height:1.45}
 @keyframes livebump{40%{color:#35d07f;transform:scale(1.12)}}
 .lp-live b{display:inline-block}
 @media (prefers-reduced-motion:reduce){.lp-live>i::after{animation:none}}
+/* bringing people in */
+.invite{display:grid;grid-template-columns:1.1fr 1fr;gap:22px;margin-bottom:24px;padding:20px;border:1px solid var(--line2);border-radius:var(--r-lg);background:var(--glass)}
+.invite h2{font-size:16px;margin:0 0 6px;text-transform:uppercase;font-weight:600}
+.invite h3{font-size:13px;margin:0 0 10px;color:var(--soft);text-transform:uppercase;letter-spacing:.06em;font-family:inherit;font-weight:600}
+.inv-count{display:flex;align-items:baseline;gap:10px;margin:14px 0}
+.inv-count b{font-family:var(--display);font-size:40px;font-weight:600;line-height:1;color:var(--brand2)}
+.inv-count span{color:var(--soft);font-size:14px}
+.share{display:flex;flex-wrap:wrap;gap:8px}
+.qrsheet .share{justify-content:center;margin:12px 0 4px}
+.sh-wa{background:#1fa855;border-color:#1fa855}
+.sh-wa:hover{background:#25bf62;border-color:#25bf62;box-shadow:none}
+.inv-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.inv-list li{display:grid;grid-template-columns:22px auto 1fr auto;gap:10px;align-items:center;padding:8px 10px;border-radius:var(--r);background:rgba(255,255,255,.03)}
+.inv-list li[role=button]{cursor:pointer}
+.inv-list li[role=button]:hover{background:rgba(255,255,255,.06)}
+.inv-list li.me{outline:1px solid rgba(72,112,255,.5);background:rgba(43,89,255,.1)}
+.inv-list li.inv-empty{display:block}
+.inv-pos{font-family:var(--display);font-size:13px;color:var(--soft);text-align:center}
+.inv-who{display:grid;min-width:0}
+.inv-who b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inv-num{font-family:var(--display);font-weight:600;font-size:16px}
+@media (max-width:760px){.invite{grid-template-columns:1fr;padding:16px}}
+
+/* your day on a phone: time and task on one row, remove as a small cross */
+@media (max-width:560px){
+  .rrow:not(.gm){display:grid;grid-template-columns:122px 1fr 34px;gap:6px}
+  .rrow:not(.gm) input[type=time]{width:100%;padding:10px 6px}
+  .rrow:not(.gm) input:not([type=time]){min-width:0}
+  .rrow:not(.gm) .x{width:34px;height:34px;padding:0;font-size:0;position:relative}
+  .rrow:not(.gm) .x::before{content:"\00d7";font-size:18px;line-height:32px;color:var(--soft)}
+}
