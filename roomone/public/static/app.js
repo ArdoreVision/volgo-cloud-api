@@ -792,7 +792,7 @@
     var me = S.me, R = S.rules, per = R.per, into = me.xp % per, next = per - into, d = me.day, st = streak();
     // what you have now
     var stats = $("road-stats"); stats.textContent = "";
-    [["Points", me.xp.toLocaleString()], ["The Big 30", d < 1 ? "Soon" : (d > 30 ? "Done" : "Day " + d + " of 30")], ["In a row", st + (st === 1 ? " day" : " days")], ["Your network", (me.followers || 0) + " / " + (me.following || 0)]]
+    [["Points", me.xp.toLocaleString()], S.big30 ? ["The Big 30", d < 1 ? "Soon" : (d > 30 ? "Done" : "Day " + d + " of 30")] : ["Days here", String(Math.round(((me.points && me.points.days) || 0) / (S.rules.points.day || 1)))], ["In a row", st + (st === 1 ? " day" : " days")], ["Your network", (me.followers || 0) + " / " + (me.following || 0)]]
       .forEach(function (x) { stats.appendChild(el("div", { class: "rstat" }, el("span", { class: "label", text: x[0] }), el("b", { text: x[1] }), x[0] === "Your network" ? el("small", { class: "note", text: "followers / following" }) : null)); });
     $("lvl-n").textContent = "Level " + me.lv;
     $("lvl-sub").textContent = me.xp.toLocaleString() + " points. " + next + " more to level " + (me.lv + 1) + ".";
@@ -1139,7 +1139,7 @@
     if (room.space === "home") lastHome = { room: room.id };
     $("msgs").textContent = "";
     $("lockbox").hidden = true; $("msgs").hidden = false; $("compose").hidden = false;
-    $("pin").hidden = room.id !== "start";
+    $("pin").hidden = room.id !== "start" || !S.big30;
     var tagged = room.kind !== "dm";
     $("tagbar").hidden = !tagged; $("filterbar").hidden = !tagged;
     pickTag = ""; showTag = ""; renderTagRows();
@@ -2232,10 +2232,12 @@
       var state = m.status === "closed" ? "Closed" : (!m.verified ? "Email not confirmed" : (m.owner ? "Owner" : (m.free ? "Free account" : (m.sub ? "Paying" : "Not paid"))));
       body.appendChild(el("tr", null,
         el("td", { class: "n", text: no(m.id) }),
-        el("td", { text: m.name + (m.username ? " @" + m.username : "") }),
+        el("td", { class: "mem-who" }, el("b", { text: m.name }), m.username ? el("small", { text: " @" + m.username }) : null,
+          m.onboarded ? el("span", { class: "mem-about" }, el("span", { text: m.door + (m.builds ? ": " + m.builds : "") }), m.offering ? el("span", { text: "Offers: " + m.offering }) : null, m.seeking ? el("span", { text: "Needs: " + m.seeking }) : null)
+            : el("span", { class: "mem-about note", text: m.owner ? "" : "Has not answered the questions yet." })),
         el("td", { text: m.email }),
         el("td", { text: state }),
-        el("td", { class: "n", text: m.day > 30 ? "Done" : Math.max(0, m.day) + "/30" }),
+        el("td", { class: "n", text: !S.big30 ? "From " + (S.big30From || "1 January") : m.day > 30 ? "Done" : Math.max(0, m.day) + "/30" }),
         el("td", { class: "n", text: String(m.logged) }),
         el("td", { class: "n", text: String(m.ontime) }),
         el("td", null, sel),
@@ -2256,8 +2258,144 @@
   }
 
   /* ---------- shared ---------- */
+  /* ---------- before you enter: who you are, in a few questions, one at a time ---------- */
+  var OB_SKILLS = {
+    dropship: ["Product research", "Shopify", "Meta ads", "TikTok ads", "Video"], brand: ["Branding", "Shopify", "Design", "Content", "Ads"],
+    developer: ["Websites", "Shopify", "Apps", "Design", "SEO"], closing: ["Closing", "Sales calls", "Follow-up", "CRM"],
+    coldcall: ["Cold calling", "Booking meetings", "Scripts", "Lead lists"], affiliate: ["Content", "Social media", "Sales", "Ads"],
+    content: ["Video editing", "Short videos", "Copywriting", "Design", "UGC"], freelance: ["Design", "Video editing", "Copywriting", "Websites", "VA"],
+    crypto: ["Community", "Content", "Trading", "Web3"], other: ["Sales", "Design", "Video", "Websites", "Marketing"]
+  };
+  var OB_NEEDS = ["Clients", "A video editor", "A website", "A closer", "A partner", "Feedback on my work", "Someone to learn from"];
+  var OB_HINT = {
+    dropship: "Example: a store with one product for dog owners", brand: "Example: my own streetwear brand", developer: "Example: websites for local businesses",
+    closing: "Example: closing calls for a fitness coach", coldcall: "Example: booking meetings for a roofing company", affiliate: "Example: promoting one skincare brand",
+    content: "Example: short ads for webshops", freelance: "Example: logo design for small brands", crypto: "Example: growing the community of a new project", other: "Example: what you work on, in one line"
+  };
+  var ob = null;
+  function obStart() {
+    var me = S.me;
+    return { i: 0, door: me.door || "", builds: me.builds || "", offering: me.offering || "", skills: (me.skills || []).slice(),
+      seeking: me.seeking || "", link: "", err: "", busy: false,
+      wake: me.wake || "07:00", rows: null };
+  }
+  var OB_STEPS = ["hi", "door", "builds", "offer", "need", "you", "day"];
+  function renderOnboard() {
+    var box = $("ob"), need = !S.me.onboarded && !preview;
+    document.body.classList.toggle("onboarding", need);
+    box.hidden = !need; $("app").hidden = need;
+    if (!need) { ob = null; box.textContent = ""; return; }
+    if (!ob) ob = obStart();
+    var key = OB_STEPS[ob.i] + ":" + ob.err + ":" + ob.busy + ":" + (S.me.av || 0);
+    if (box.getAttribute("data-step") === key) return; // the page refreshes; a form you type in is left alone
+    box.setAttribute("data-step", key); drawOnboard();
+  }
+  function obGo(n) { ob.err = ""; ob.i = Math.max(0, Math.min(OB_STEPS.length - 1, n)); $("ob").removeAttribute("data-step"); drawOnboard(); window.scrollTo(0, 0); }
+  function drawOnboard() {
+    var box = $("ob"), st = OB_STEPS[ob.i], me = S.me, first = String(me.name || "").split(" ")[0];
+    box.textContent = "";
+    var top = el("div", { class: "ob-top" }, el("span", { class: "ob-logo", "aria-hidden": "true" }, el("b", { text: "Room One" })),
+      ob.i > 0 ? el("span", { class: "ob-count", text: ob.i + " of " + (OB_STEPS.length - 1) }) : null);
+    var bar = el("div", { class: "ob-bar", "aria-hidden": "true" }, el("i")); bar.firstChild.style.width = (ob.i / (OB_STEPS.length - 1) * 100) + "%";
+    var card = el("form", { class: "ob-card", novalidate: "" });
+    var acts = el("div", { class: "ob-acts" });
+    function back() { if (ob.i > 0) acts.appendChild(el("button", { type: "button", class: "ob-back", text: "Back", onclick: function () { obGo(ob.i - 1); } })); }
+    function next(label, ok) { acts.appendChild(el("button", { type: "submit", class: "btn ob-next", text: label || "Continue", disabled: ob.busy ? "" : null })); card.addEventListener("submit", function (e) { e.preventDefault(); if (ok && ok() === false) return; if (st === "day") obFinish(); else obGo(ob.i + 1); }); }
+    function q(title, sub) { card.appendChild(el("h1", { class: "ob-q", text: title })); if (sub) card.appendChild(el("p", { class: "ob-sub", text: sub })); }
+    function field(prop, label, hint, max) {
+      var t = el("textarea", { class: "ob-in", rows: "2", maxlength: String(max || 160), placeholder: hint || "", "aria-label": label });
+      t.value = ob[prop]; t.addEventListener("input", function () { ob[prop] = t.value; });
+      t.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); card.requestSubmit(); } });
+      card.appendChild(t); return t;
+    }
+    function chips(list, has, toggle) {
+      var w = el("div", { class: "ob-chips" });
+      list.forEach(function (c) {
+        var b = el("button", { type: "button", class: "ob-chip", "aria-pressed": has(c) ? "true" : "false", text: c });
+        b.addEventListener("click", function () { toggle(c); b.setAttribute("aria-pressed", has(c) ? "true" : "false"); });
+        w.appendChild(b);
+      });
+      card.appendChild(w);
+    }
+    var need = function (prop, msg) { return function () { if (String(ob[prop]).trim().length < 3) { ob.err = msg; $("ob").removeAttribute("data-step"); drawOnboard(); return false; } }; };
+    if (st === "hi") {
+      q("Welcome, " + first + ".", "Before you go in, tell the room who you are. Six quick questions, about two minutes. This is what members see when they look for someone to work with.");
+      card.appendChild(el("ul", { class: "ob-list" }, el("li", { text: "What you do and what you are building" }), el("li", { text: "What you can do for others, and what you need" }), el("li", { text: "Your photo and your day" })));
+      next("Let's go");
+    } else if (st === "door") {
+      q("What do you do?", "Pick the one that fits you best. You can change it later.");
+      var tiles = el("div", { class: "ob-tiles" });
+      (S.doors || []).forEach(function (d) {
+        var b = el("button", { type: "button", class: "ob-tile" + (ob.door === d.key ? " on" : ""), "aria-pressed": ob.door === d.key ? "true" : "false" }, el("b", { text: d.name }), d.line ? el("span", { text: d.line }) : null);
+        b.addEventListener("click", function () { if (ob.door !== d.key) { ob.door = d.key; ob.rows = null; } obGo(ob.i + 1); });
+        tiles.appendChild(b);
+      });
+      card.appendChild(tiles);
+      if (ob.door) next("Continue");
+    } else if (st === "builds") {
+      q("What are you building right now?", "One line. The thing you spend your days on.");
+      var f1 = field("builds", "What you are building", OB_HINT[ob.door] || OB_HINT.other); setTimeout(function () { f1.focus(); }, 30);
+      next("Continue", need("builds", "Write a few words about what you are building."));
+    } else if (st === "offer") {
+      q("What can you do for others?", "Members come to you for this. Pick your skills and say it in one line.");
+      chips(OB_SKILLS[ob.door] || OB_SKILLS.other, function (c) { return ob.skills.indexOf(c) > -1; }, function (c) { var k = ob.skills.indexOf(c); if (k > -1) ob.skills.splice(k, 1); else if (ob.skills.length < 8) ob.skills.push(c); });
+      field("offering", "What you can do for others", "Example: I edit short videos that sell");
+      next("Continue", need("offering", "Write a few words about what you can do for others."));
+    } else if (st === "need") {
+      q("What do you need right now?", "Be honest. This is how the right people find you.");
+      chips(OB_NEEDS, function (c) { return ob.seeking.toLowerCase().indexOf(c.toLowerCase()) > -1; }, function (c) {
+        var low = ob.seeking.toLowerCase(), k = low.indexOf(c.toLowerCase());
+        if (k > -1) ob.seeking = (ob.seeking.slice(0, k) + ob.seeking.slice(k + c.length)).replace(/^[,\s]+|[,\s]+$/g, "").replace(/,\s*,/g, ",");
+        else ob.seeking = ob.seeking.trim() ? ob.seeking.trim().replace(/[,.]$/, "") + ", " + c : c;
+        var t = card.querySelector(".ob-in"); if (t) t.value = ob.seeking;
+      });
+      field("seeking", "What you need", "Example: my first 10 clients");
+      next("Continue", need("seeking", "Write a few words about what you need."));
+    } else if (st === "you") {
+      q("Show who you are", "A face and one link. People work with people they can see. You can skip this.");
+      var row = el("div", { class: "ob-you" });
+      var av = avatar(meAsPerson(), "big"); av.classList.add("ob-av");
+      var pick = el("button", { type: "button", class: "btn ghost small", text: me.av ? "Change photo" : "Add a photo", onclick: function () { $("av-file").click(); } });
+      row.appendChild(av); row.appendChild(el("div", { class: "ob-you-t" }, el("b", { text: me.name }), pick));
+      card.appendChild(row);
+      var ln = el("input", { class: "ob-in ob-one", type: "url", inputmode: "url", maxlength: "200", placeholder: "Instagram, TikTok, X, LinkedIn or your site", "aria-label": "One link to your work" });
+      ln.value = ob.link; ln.addEventListener("input", function () { ob.link = ln.value; var nb = card.querySelector(".ob-next"); if (nb) nb.textContent = me.av || ob.link.trim() ? "Continue" : "Skip for now"; });
+      card.appendChild(el("label", { class: "ob-label", text: "One link to you or your work" })); card.appendChild(ln);
+      next(me.av || ob.link ? "Continue" : "Skip for now");
+    } else if (st === "day") {
+      q("Your day, every day", "Your GM time first, then what you do each day. These come back on My work, at your times.");
+      if (!ob.rows) ob.rows = (DAILY[ob.door] || DAILY.other).map(function (x) { return { text: x[0], at: x[1] }; });
+      var list = el("div", { class: "routine" });
+      var wk = el("input", { type: "time", value: ob.wake, "aria-label": "GM time" }); wk.addEventListener("input", function () { ob.wake = wk.value; });
+      list.appendChild(el("div", { class: "rrow gm" }, wk, el("span", { class: "rtext", text: "Say GM in #start" })));
+      ob.rows.forEach(function (r, n) {
+        var t = el("input", { type: "time", value: r.at, "aria-label": "Time" }), x = el("input", { maxlength: "140", value: r.text, placeholder: "What you do", "aria-label": "Task" });
+        t.addEventListener("input", function () { r.at = t.value; }); x.addEventListener("input", function () { r.text = x.value; });
+        list.appendChild(el("div", { class: "rrow" }, t, x, el("button", { type: "button", class: "x", "aria-label": "Remove", text: "Remove", onclick: function () { ob.rows.splice(n, 1); $("ob").removeAttribute("data-step"); drawOnboard(); } })));
+      });
+      if (ob.rows.length < 10) list.appendChild(el("button", { type: "button", class: "btn ghost small", text: "+ Add a daily task", onclick: function () { ob.rows.push({ text: "", at: "" }); $("ob").removeAttribute("data-step"); drawOnboard(); } }));
+      card.appendChild(list);
+      next(ob.busy ? "One moment…" : "Enter Room One");
+    }
+    if (ob.err) card.appendChild(el("p", { class: "ob-err", role: "alert", text: ob.err }));
+    back();
+    card.appendChild(acts);
+    box.appendChild(top); box.appendChild(bar); box.appendChild(card);
+  }
+  function obFinish() {
+    if (ob.busy) return;
+    ob.busy = true; ob.err = ""; $("ob").removeAttribute("data-step"); drawOnboard();
+    var p = api("/api/onboard", { door: ob.door, builds: ob.builds, offering: ob.offering, skills: ob.skills, seeking: ob.seeking, link: ob.link.trim() });
+    if (!S.me.setup) p = p.then(function () { return api("/api/plan/routine", { wake: ob.wake, tasks: ob.rows || [] }); });
+    p.then(function () { ob = null; quiz = null; editingPlan = false; editingRoutine = false; routineDraft = null; return load(); }).then(function () { go("training"); window.scrollTo(0, 0); }, function (e) {
+      ob.busy = false; ob.err = (e && e.message) || "That did not work. Try again.";
+      if (/link/i.test(ob.err)) ob.i = OB_STEPS.indexOf("you");
+      $("ob").removeAttribute("data-step"); drawOnboard();
+    });
+  }
   function renderAll() {
     var me = S.me;
+    renderOnboard();
     if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
     renderProgram(); renderTasks(); renderTrackers(); renderTraining(); renderTasksAdmin(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
     fillAv($("me-av"), meAsPerson());
