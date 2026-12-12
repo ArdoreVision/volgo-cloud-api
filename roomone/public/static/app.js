@@ -551,10 +551,19 @@
     ["st-gm", "st-task", "st-show", "st-log"].forEach(function (id, i) { $(id).setAttribute("data-n", String(i + 1)); });
     step("st-gm", gmDone, gmDone ? "Done at " + t.gm + (t.up ? ", on time." : ", later than your time.") + rollText
       : "Press the button when you get up. It posts GM in the chat for you." + (me.wake ? " Your time is " + me.wake + "." : "") + rollText, "gm-go");
+    if (!me.door && !me.admin) {
+      $("st-task").className = ""; $("st-task").querySelector(".num").textContent = "2";
+      $("st-task-sub").textContent = "First pick your door: one minute, only buttons. Then you get your tasks.";
+      $("st-task").hidden = false; $("next-go").hidden = false; $("next-go").textContent = "Pick my door";
+      $("next-go").onclick = function () { go("training"); };
+      taskDone = false;
+    } else {
+    $("next-go").textContent = "Start the task";
     step("st-task", taskDone, !S.lessons.length ? "There are no tasks yet." : (!next ? "Done. You did all the training tasks." : (T.task ? "Done today. Tomorrow: " + next.title + "." : "Today: " + next.title + (next.mins ? ", about " + next.mins + " min" : "") + ". The button shows you what to do.")), "next-go");
     $("st-task").hidden = !S.lessons.length;
     $("next-go").hidden = taskDone || !next;
     $("next-go").onclick = next ? function () { openLesson(next.id); } : null;
+    }
     step("st-show", showDone, showDone ? "Done. You wrote in the chat today." : "The button opens the chat. Write what you did, one line is enough.", "show-go");
     step("st-log", logDone, logDone ? "Done. You can change it until midnight." : "The button takes you to five short questions. Do it before midnight.", "log-jump");
     var all = [gmDone, showDone, logDone].concat(S.lessons.length ? [taskDone] : []), n = all.filter(Boolean).length;
@@ -1128,7 +1137,84 @@
   function nextLesson() { return S.lessons.filter(function (l) { return !l.done; })[0] || null; }
   function lessonNo(l) { return S.lessons.indexOf(l) + 1; }
   function minsText(m) { return m ? "About " + m + (m === 1 ? " minute" : " minutes") : ""; }
+  /* ---------- the doors: one minute of buttons, then pick the first door you open ---------- */
+  var QUIZ = [
+    { q: "What do you like most?", a: [
+      ["Talking to people", { coldcall: 3, closing: 3 }], ["Making things look good", { brand: 3, freelance: 3 }],
+      ["Building with tech", { developer: 4, crypto: 1 }], ["Products and shops", { dropship: 3, brand: 2 }], ["Online money and new tech", { crypto: 3, developer: 1 }]] },
+    { q: "How do you like to work?", a: [
+      ["On the phone and in calls", { coldcall: 3, closing: 3 }], ["Alone, behind a screen", { developer: 2, freelance: 2, dropship: 2 }],
+      ["Making content", { brand: 3, freelance: 2 }], ["A bit of everything", { dropship: 1, freelance: 1, closing: 1 }]] },
+    { q: "How much money can you put in to start?", a: [
+      ["Nothing, €0", { coldcall: 3, closing: 3, freelance: 2 }], ["Under €100", { freelance: 2, developer: 2, crypto: 1 }],
+      ["€100 to €500", { dropship: 3, brand: 1 }], ["More than €500", { brand: 3, dropship: 2 }]] },
+    { q: "What can you already do?", a: [
+      ["Sell and convince", { closing: 4, coldcall: 2 }], ["Design, video or writing", { freelance: 4, brand: 2 }],
+      ["Code or build websites", { developer: 4 }], ["Nothing yet, I learn fast", { coldcall: 2, dropship: 2, crypto: 1 }]] },
+    { q: "When do you want your first euro?", a: [
+      ["Today or this week", { coldcall: 3, freelance: 2, closing: 2 }], ["Within a month", { dropship: 2, developer: 2, crypto: 2 }],
+      ["I build for the long run", { brand: 3, developer: 1 }]] },
+    { q: "How many hours a day can you give?", a: [
+      ["1 to 2 hours", { freelance: 2, crypto: 2 }], ["3 to 5 hours", { dropship: 2, coldcall: 2, developer: 1 }], ["6 hours or more", { closing: 2, brand: 2, developer: 2 }]] }
+  ];
+  var quiz = null;
+  function doorName(k) { var d = (S.doors || []).filter(function (x) { return x.key === k; })[0]; return d ? d.name : ""; }
+  function startQuiz() { quiz = { i: 0, score: {}, picked: [] }; renderTraining(); }
+  function renderQuiz() {
+    var box = $("door-quiz");
+    box.textContent = "";
+    if (quiz.i < QUIZ.length) {
+      var Q = QUIZ[quiz.i];
+      box.appendChild(el("span", { class: "label", text: "Question " + (quiz.i + 1) + " of " + QUIZ.length + ". One minute, only buttons." }));
+      var bar = el("div", { class: "meter quiz-meter", "aria-hidden": "true" }, el("i")); bar.firstChild.style.width = (quiz.i / QUIZ.length * 100) + "%";
+      box.appendChild(bar);
+      box.appendChild(el("h1", { class: "quiz-q", text: Q.q }));
+      var answers = el("div", { class: "quiz-a" });
+      Q.a.forEach(function (x) {
+        answers.appendChild(el("button", { type: "button", class: "quiz-btn", text: x[0], onclick: function () {
+          for (var k in x[1]) quiz.score[k] = (quiz.score[k] || 0) + x[1][k];
+          quiz.picked.push(x[0]); quiz.i++; renderQuiz(); window.scrollTo(0, 0);
+        } }));
+      });
+      box.appendChild(answers);
+      if (quiz.i > 0) box.appendChild(el("button", { type: "button", class: "back", text: "Back", onclick: function () { quiz = { i: 0, score: {}, picked: [] }; renderQuiz(); } }));
+      if (S.me.door) box.appendChild(el("button", { type: "button", class: "back", text: "Keep my door: " + doorName(S.me.door), onclick: function () { quiz = null; renderTraining(); } }));
+      var b0 = box.querySelector(".quiz-btn"); if (b0) b0.focus({ preventScroll: true });
+      return;
+    }
+    /* the result: our pick on top, then every door */
+    var order = (S.doors || []).filter(function (d) { return d.key !== "other"; }).slice().sort(function (a, b) { return (quiz.score[b.key] || 0) - (quiz.score[a.key] || 0); });
+    var pick = order[0];
+    box.appendChild(el("span", { class: "label", text: "Your result" }));
+    box.appendChild(el("h1", { class: "quiz-q", text: "We think: " + pick.name }));
+    box.appendChild(el("p", { class: "lead", text: pick.line + " Based on your answers. You choose: pick the door you open first." }));
+    var grid = el("div", { class: "doors" });
+    order.concat((S.doors || []).filter(function (d) { return d.key === "other"; })).forEach(function (d, n) {
+      grid.appendChild(el("button", { type: "button", class: "door" + (n === 0 ? " pick" : ""), onclick: function () { chooseDoor(d.key); } },
+        n === 0 ? el("span", { class: "door-tag", text: "Our pick" }) : (n < 3 ? el("span", { class: "door-tag soft", text: "Also a fit" }) : null),
+        el("b", { text: d.name }), el("span", { text: d.line }), el("span", { class: "door-go", text: "Open this door" })));
+    });
+    box.appendChild(grid);
+    box.appendChild(el("p", { class: "note", text: "Fast is possible, but nobody can promise money. You can change your door later." }));
+    box.appendChild(el("button", { type: "button", class: "back", text: "Do the questions again", onclick: startQuiz }));
+  }
+  function chooseDoor(key) {
+    api("/api/door", { door: key }).then(function () {
+      quiz = null;
+      return load().then(function () {
+        go("training");
+        var nx = nextLesson();
+        setStatus("Your door: " + doorName(key) + "." + (nx ? " Start with: " + nx.title + "." : ""));
+      });
+    }, fail);
+  }
   function renderTraining() {
+    var asking = !!quiz || (!S.me.door && !S.me.admin);
+    $("door-quiz").hidden = !asking; $("task-page").hidden = asking;
+    if (asking) { if (!quiz) quiz = { i: 0, score: {}, picked: [] }; renderQuiz(); return; }
+    var dn = $("door-now"); dn.textContent = "";
+    if (S.me.door) dn.appendChild(el("span", null, "Your door: ", el("b", { text: doorName(S.me.door) }), ". "));
+    dn.appendChild(el("button", { type: "button", class: "linkbtn", text: S.me.door ? "Change door" : "Pick a door", onclick: startQuiz }));
     var box = $("lesson-list"), next = nextLesson(), done = S.lessons.filter(function (l) { return l.done; }).length;
     box.textContent = "";
     var nt = $("next-task");
