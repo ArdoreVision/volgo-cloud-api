@@ -226,7 +226,7 @@ function promoDay(d) {
   return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(Date.UTC(a[0], a[1] - 1, a[2])));
 }
 /** The Big 30 runs from BIG30_FROM (2027-01-01). Before that day it is out of sight, and everyone's thirty days start on it. */
-const big30On = (env) => !isDate(env.BIG30_FROM) || today() >= env.BIG30_FROM;
+const big30On = (env) => env.BIG30 === "1"; // The Big 30 is gone; BIG30 "1" would bring it back.
 const runStart = (env, m) => (isDate(env.BIG30_FROM) && (!m.start || m.start < env.BIG30_FROM) ? env.BIG30_FROM : m.start);
 const promoOn = (env) => !freeNow(env) && isDate(env.PROMO_UNTIL) && today() < env.PROMO_UNTIL;
 function promoText(env) {
@@ -479,8 +479,8 @@ function landingPage(m, ref, members, env) {
     <h2>How it works</h2>
     <ol class="lp-steps">
       <li><h3>Join</h3><p>Email, name, password. Then your membership. One minute.</p></li>
-      <li><h3>Pick your work</h3><p>Choose your system, write your plan, set your GM time and your daily tasks.</p></li>
-      <li><h3>Get to work</h3><p>Say GM every day. Post what you need. Help others. Your first steps wait for you inside.</p></li>
+      <li><h3>Say who you are</h3><p>A few quick questions: what you do, what you build, what you offer, what you need.</p></li>
+      <li><h3>You're in</h3><p>Straight into Room One. Say hi, post what you need, work with the people inside.</p></li>
     </ol>
   </section>
 
@@ -552,9 +552,8 @@ function whatPage(m, free, until, ref, env) {
   <h2>How you start</h2>
   <ol>
     <li><b>Join.</b> Your email, your name and a password.</li>
-    <li><b>Pick your work.</b> One click on what you do, then your plan in one line.</li>
-    <li><b>Set your day.</b> Your GM time and up to ten daily tasks with times.</li>
-    <li><b>Get to work.</b> Your first steps are waiting on My work, one by one.</li>
+    <li><b>Say who you are.</b> A few quick questions: what you do, what you build, what you offer and what you need.</li>
+    <li><b>You are in.</b> Straight into Room One: say hi, post what you need, chat with everyone inside.</li>
   </ol>
 
 ${big30On(env) ? `  <h2>The Big 30</h2>
@@ -742,7 +741,7 @@ function appPage(m, env) {
           <button type="button" class="ch" data-view="training" aria-current="true">${icon("work")}<span>My work</span></button>
           <button type="button" class="ch" data-view="affiliate">${icon("link")}<span>Affiliate</span></button>
         </nav>
-        <nav class="nav" aria-label="Start">
+        <nav class="nav" aria-label="Start"${big30On(env) ? "" : " hidden"}>
           <span class="cat">${big30On(env) ? "The Big 30" : "Start"}</span>
           <button type="button" class="ch" data-room="start"><i>#</i><span>start</span></button>
         </nav>
@@ -2243,7 +2242,7 @@ async function handleApi(req, env, url, m) {
     const td = today(), now = Date.now(), all = "1,2,3,4,5,6,7", ops = [];
     const gm = await DB.prepare("SELECT id FROM tasks WHERE member = ? AND kind = 'gm'").bind(m.id).first();
     if (gm && !m.setup) ops.push(DB.prepare("UPDATE tasks SET at = ? WHERE id = ?").bind(wake, gm.id));
-    else ops.push(DB.prepare("INSERT INTO tasks (member, text, made, due, repeat, at, kind, ts) VALUES (?, 'Say GM in #start', ?, ?, ?, ?, 'gm', ?)").bind(m.id, td, td, all, wake, now));
+    else ops.push(DB.prepare("INSERT INTO tasks (member, text, made, due, repeat, at, kind, ts) VALUES (?, 'Say GM in #room-one', ?, ?, ?, ?, 'gm', ?)").bind(m.id, td, td, all, wake, now));
     for (const [text, at] of rows) ops.push(DB.prepare("INSERT INTO tasks (member, text, made, due, repeat, at, ts) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(m.id, text, td, td, all, at, now));
     // The time is set once here; after that GM time follows the first setup.
     ops.push(DB.prepare("UPDATE members SET setup = 1, wake = CASE WHEN setup = 0 THEN ? ELSE wake END WHERE id = ?").bind(wake, m.id));
