@@ -824,3 +824,12 @@ html.in body{font-size:15px;line-height:1.45}
 .plan-bits{display:flex;flex-wrap:wrap;gap:6px}
 .ptime{flex:none;min-width:44px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--lit)}
 .rrow input[type=time]{width:140px}
+
+/* The Big 30 before the start chat */
+.b30-intro{flex:1;min-height:0;overflow:auto;display:grid;align-content:start;gap:16px;max-width:720px;padding:28px 24px 40px}
+.b30-intro h1{margin:0}
+.b30-intro .card{gap:10px}
+.plain-ol{margin:0;padding-left:20px;display:grid;gap:8px;line-height:1.5}
+.plain-ol b{color:var(--ink)}
+.b30-price{border-color:rgba(169,200,255,.45);background:linear-gradient(150deg,rgba(169,200,255,.1),rgba(255,255,255,.02))}
+@media (max-width:760px){.b30-intro{padding:18px 14px 30px}}
