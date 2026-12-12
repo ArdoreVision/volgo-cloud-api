@@ -754,33 +754,69 @@
       var o = el("option", { value: String(g.id), text: g.title + " (" + g.period + ")" }); if (g.id === current) o.selected = true; sel.appendChild(o);
     });
   }
-  function renderBig30() {
-    var me = S.me, d = me.day, inRoom = rank() >= 1;
-    $("b30-label").textContent = "The Big 30 challenge";
-    $("b30-day").textContent = !me.path ? "Start: answer four questions." : (d < 1 ? "Day one is " + dateLabel(me.start) + "." : (d > 30 ? "Thirty days done." : "Day " + d + " of 30"));
-    $("b30-sub").textContent = "Thirty days in a row: say GM on time and do your tasks. It counts for your level.";
-    $("b30-fill").style.width = Math.max(0, Math.min(100, (d || 0) / 30 * 100)) + "%";
-    var st = streak();
-    $("b30-streak").textContent = st ? st + (st === 1 ? " day" : " days") + " in a row with work done." : "";
-    $("b30-start").textContent = "Say GM";
-    $("b30-start").onclick = function () { openHomeRoom(inRoom ? "roomone" : "start"); if (!$("compose").hidden) { $("compose-text").value = "GM"; grow(); $("compose-text").focus(); } };
-    // No path yet: the four questions sit on My work, under The Big 30.
-    var jf = $("join-form");
-    if (!me.path && jf.parentNode !== $("task-page")) $("task-page").insertBefore(jf, $("big30").nextSibling);
-    jf.hidden = !!me.path;
-    $("b30-day").textContent = !me.path && !inRoom ? "Start: answer four questions." : $("b30-day").textContent;
+  /* ---------- the road: where you are, what you need, and what to do now ---------- */
+  var ROAD_KEY = "ro_road";
+  function roadSeen(k) { try { return (JSON.parse(localStorage.getItem(ROAD_KEY) || "{}"))[k]; } catch (e) { return false; } }
+  function roadMark(k) { try { var o = JSON.parse(localStorage.getItem(ROAD_KEY) || "{}"); o[k] = 1; localStorage.setItem(ROAD_KEY, JSON.stringify(o)); } catch (e) {} }
+  function sayGm() { openHomeRoom("start"); if (!$("compose").hidden) { $("compose-text").value = "GM"; grow(); $("compose-text").focus(); } }
+  function postIn(room, text) { openHomeRoom(room); if (!$("compose").hidden) { if (text) { $("compose-text").value = text; grow(); } $("compose-text").focus(); } }
+  function gmToday() { var t = (S.track.tasks || []).filter(function (x) { return x.kind === "gm"; })[0]; return !!t && (S.track.checks || []).some(function (c) { return c[0] === t.id && c[1] === S.today && c[2] !== null; }); }
+  function roadSteps() {
+    var me = S.me;
+    return [
+      { k: "door", t: "Pick your work", s: "One click on what you do.", ok: !!me.door, go: "Pick", fn: startQuiz },
+      { k: "day", t: "Set your day", s: "Your GM time and your daily tasks.", ok: !!me.setup, go: "Set", fn: function () { renderTraining(); } },
+      { k: "gm", t: "Say GM in #start", s: "Every day at " + (me.wake || "your time") + ". Everyone sees who shows up.", ok: !!me.firstGm, go: "Say GM", fn: sayGm },
+      { k: "profile", t: "Add a photo and a short bio", s: "People help people they can see.", ok: !!(me.av && me.bio), go: "Edit", fn: function () { go("account"); } },
+      { k: "post", t: "Post in #room-one", s: "Say what you do, or what you need. Use the template.", ok: !!me.posted, go: "Post", fn: function () { openHomeRoom("roomone"); if (!$("compose").hidden) lfToggle(true); } },
+      { k: "follow", t: "Follow 3 members", s: "Open a card and accept it. Your network starts here.", ok: (me.following || 0) >= 3, go: "Find", fn: function () { openHomeRoom("roomone"); } },
+      { k: "link", t: "Share your link or QR code", s: "Everyone who joins through you: +" + S.rules.points.referral + " points.", ok: roadSeen("link") || (me.points && me.points.referrals > 0), go: "Show", fn: function () { roadMark("link"); openQr(); renderRoad(); } }
+    ];
   }
-  function renderLevel() {
-    var me = S.me, R = S.rules, per = R.per, into = me.xp % per, next = per - into;
+  function dailySteps() {
+    var me = S.me, open = (S.track.tasks || []).filter(function (t) { return t.repeat && t.kind !== "gm"; }).length;
+    return [
+      { t: "Say GM at " + (me.wake || "your time"), s: "+" + S.rules.points.gm + " points when you are on time.", ok: gmToday(), go: "Say GM", fn: sayGm },
+      { t: "Do your tasks for today", s: open ? open + " daily tasks below. Tick each one." : "Add your daily tasks below.", ok: false, go: "See", fn: function () { planTab = "today"; renderPlan(); var e = $("plan-body"); if (e) e.scrollIntoView({ behavior: "smooth", block: "start" }); } },
+      { t: "Help one member", s: "Answer a post in #room-one or pick up a job.", ok: false, go: "Open", fn: function () { openHomeRoom("roomone"); } },
+      { t: "Post a win", s: "What you got done today, in #wins.", ok: false, go: "Post", fn: function () { postIn("wins", ""); } }
+    ];
+  }
+  function renderRoad() {
+    var me = S.me, R = S.rules, per = R.per, into = me.xp % per, next = per - into, d = me.day, st = streak();
+    // what you have now
+    var stats = $("road-stats"); stats.textContent = "";
+    [["Points", me.xp.toLocaleString()], ["The Big 30", d < 1 ? "Soon" : (d > 30 ? "Done" : "Day " + d + " of 30")], ["In a row", st + (st === 1 ? " day" : " days")], ["Your network", (me.followers || 0) + " / " + (me.following || 0)]]
+      .forEach(function (x) { stats.appendChild(el("div", { class: "rstat" }, el("span", { class: "label", text: x[0] }), el("b", { text: x[1] }), x[0] === "Your network" ? el("small", { class: "note", text: "followers / following" }) : null)); });
     $("lvl-n").textContent = "Level " + me.lv;
     $("lvl-sub").textContent = me.xp.toLocaleString() + " points. " + next + " more to level " + (me.lv + 1) + ".";
     $("lvl-fill").style.width = (into / per * 100) + "%";
+    // where you are going
+    var top = rank() >= 2;
+    $("road-top-t").textContent = top ? "You made it to the top room." : "The road: level " + R.top + " opens the top room";
+    $("road-top-n").textContent = top ? "" : "You: level " + me.lv + " of " + R.top + ".";
+    $("road-top-fill").style.width = Math.min(100, me.lv / R.top * 100) + "%";
+    // what to do now
+    var steps = roadSteps(), left = steps.filter(function (x) { return !x.ok; }).length, list = $("road-list");
+    var first = left > 0, rows = first ? steps : dailySteps();
+    $("road-now-t").textContent = first ? "Your first steps: " + (steps.length - left) + " of " + steps.length + " done" : "Every day";
+    list.textContent = "";
+    var nextOne = rows.filter(function (x) { return !x.ok; })[0];
+    rows.forEach(function (x) {
+      list.appendChild(el("li", { class: (x.ok ? "ok" : "") + (x === nextOne ? " next" : "") },
+        el("span", { class: "rmark", "aria-hidden": "true", text: x.ok ? "\u2713" : "" }),
+        el("span", { class: "rtxt" }, el("b", { text: x.t }), el("small", { text: x.s })),
+        x.ok ? el("span", { class: "note", text: "Done" }) : el("button", { type: "button", class: "btn small" + (x === nextOne ? "" : " ghost"), text: x.go, onclick: x.fn })));
+    });
+    // how you get points
     var P = R.points, ul = $("lvl-rules"); ul.textContent = "";
     [["A task done", P.task], ["GM on time", P.gm], ["A day you are here", P.day], ["A message in a chat, up to " + P.messageCap + " a day", P.message], ["A goal reached", P.goal],
       ["A job done for someone", P.job], ["Someone follows you", P.follower], ["Someone joins through your link", P.referral]]
       .forEach(function (x) { ul.appendChild(el("li", null, el("b", { text: "+" + x[1] }), " " + x[0])); });
-    $("lvl-top").textContent = "Every " + per + " points is a level. " + (rank() >= 2 ? "You are in the top room." : "At level " + R.top + ", members in Room One get into the next room by themselves, with the others who made it there.");
+    $("lvl-top").textContent = "Every " + per + " points is a level. " + (top ? "" : "At level " + R.top + " you move into the top room by yourself, with the others who made it there.");
   }
+  function renderBig30() {}
+  function renderLevel() { renderRoad(); }
   function renderPlan() {
     if (!S || !$("plan-body")) return;
     renderBig30(); renderLevel();

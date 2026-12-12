@@ -305,15 +305,22 @@ const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">$
 
 function landingPage(m, ref, freeLine) {
   const join = ref ? `/join?ref=${encodeURIComponent(ref)}` : "/join";
+  const what = ref ? `/what?ref=${encodeURIComponent(ref)}` : "/what";
   return layout("Room One", `<div class="intro" aria-hidden="true">${LOGO}</div>
 <main class="gate">
   <div class="gate-in">
     <h1>Room One</h1>
     <p class="gate-line">One message. It gets done.</p>
+    <p class="gate-what">A network for people who build. Post what you need and a member who does that work picks it up. Or pick up work and get paid.</p>
+    <ol class="gate-steps" aria-label="How you start">
+      <li><b>Join</b><span>Email, name, password. One minute.</span></li>
+      <li><b>Pick your work</b><span>Ecom, sales, content, freelance and more. Set your plan and your day.</span></li>
+      <li><b>Get to work</b><span>Say GM, post what you need, help others and level up.</span></li>
+    </ol>
     ${freeLine && !m ? `<p class="gate-free">${freeLine}</p>` : ""}
     <p class="gate-enter"><a class="btn join" href="${m ? "/app" : join}">${m ? "Enter" : "Join"}</a></p>
   </div>
-  <p class="gate-links">${m ? "" : '<a href="/login">Log in</a>'}<a href="${ref ? `/what?ref=${encodeURIComponent(ref)}` : "/what"}">What is Room One</a></p>
+  <p class="gate-links">${m ? "" : '<a href="/login">Log in</a>'}<a href="${what}">What is Room One</a></p>
 </main>`, { video: true });
 }
 /** What Room One is: who it is for, why it exists, what you get, and the thirty-day test that comes first. */
@@ -337,6 +344,14 @@ function whatPage(m, free, until, ref) {
     <li><b>Your link.</b> Bring people in with your own link. When they pay, you get a share.</li>
     <li><b>Levels.</b> Work, help and show up, and your level grows. The highest levels open more.</li>
   </ul>
+
+  <h2>How you start</h2>
+  <ol>
+    <li><b>Join.</b> Your email, your name and a password.</li>
+    <li><b>Pick your work.</b> One click on what you do, then your plan in one line.</li>
+    <li><b>Set your day.</b> Your GM time and up to ten daily tasks with times.</li>
+    <li><b>Get to work.</b> Your first steps are waiting on My work, one by one.</li>
+  </ol>
 
   <h2>The Big 30</h2>
   <p>A challenge for thirty days: get up at your time, say GM, do what you say. It is not a wall in front of the door. It is how you show the room who you are.</p>
@@ -365,8 +380,8 @@ ${footer()}`, { noindex: true, video: true });
 }
 const field = (label, name, type, extra = "", help = "") =>
   `<label class="field"><span class="label">${label}</span><input id="f-${name}" name="${name}" type="${type}" required ${extra}>${help ? `<small class="help">${help}</small>` : ""}</label>`;
-/** The three steps of signing up, with the one you are on marked. */
-const joinSteps = (on) => `<ol class="steps" aria-label="Three steps">${["Your email", "Four questions", "Your account"].map((t, i) => `<li${i + 1 === on ? ' class="on" aria-current="step"' : i + 1 < on ? ' class="past"' : ""}><span>${i + 1}</span>${t}</li>`).join("")}</ol>`;
+/** The two steps of signing up, with the one you are on marked. */
+const joinSteps = (on) => `<ol class="steps" aria-label="Two steps">${["Your email", "Your account"].map((t, i) => `<li${i + 1 === on ? ' class="on" aria-current="step"' : i + 1 < on ? ' class="past"' : ""}><span>${i + 1}</span>${t}</li>`).join("")}</ol>`;
 
 const hidden = (v, names) => names.map((n) => `<input type="hidden" name="${n}" value="${esc(v[n])}">`).join("");
 const refLine = (v) => (v.refName ? `<p class="invited">Invited by ${esc(v.refName)}</p>` : "");
@@ -375,7 +390,7 @@ const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join b
 
 /** Step 1 of 3: the email. */
 function joinEmailPage(error, v, until, free) {
-  return authPage("What is your email?", "Step 1 of 3", `${joinSteps(1)}${refLine(v)}
+  return authPage("What is your email?", "Step 1 of 2", `${joinSteps(1)}${refLine(v)}
   <p class="lead">${priceLine(free, until)}</p>
   ${errLine(error)}
   <form method="post" action="/join">
@@ -386,29 +401,14 @@ function joinEmailPage(error, v, until, free) {
   </form>
   <p class="alt">Do you have an account already? <a href="/login">Log in here</a>.</p>`);
 }
-/** Step 2 of 3: the four questions. */
-function joinQuestionsPage(error, v, td) {
-  return authPage("Four questions", "Step 2 of 3", `${joinSteps(2)}
-  <p class="lead">Short answers are fine. Think about question 1: you can not change it later.</p>
+/** Step 2 of 2: name and password. After that, the app asks what you work on. */
+function joinAccountPage(error, v, until, free) {
+  return authPage("Make your account", "Step 2 of 2", `${joinSteps(2)}
+  <p class="lead">${priceLine(free, until)}</p>
   ${errLine(error)}
   <form method="post" action="/join">
     <input type="hidden" name="step" value="2">
     ${hidden(v, ["email", "ref"])}
-    ${field("1. What will you work on for 30 days?", "path", "text", `maxlength="80" placeholder="Example: sell one product in my own webshop" value="${esc(v.path)}"`, "Pick one thing. This is your path.")}
-    ${field("2. What do you want to have on day 30?", "goal", "text", `maxlength="200" placeholder="Example: my first 10 orders" value="${esc(v.goal)}"`, "One clear goal you can count.")}
-    ${field("3. What time will you get up every day?", "wake", "time", `value="${esc(v.wake || "06:00")}"`, "Every day you say GM in the chat at this time.")}
-    ${field("4. What day do you start?", "start", "date", `min="${esc(td)}" value="${esc(v.start || td)}"`, "This is day 1 of your 30 days. Today is fine.")}
-    <button class="btn big" type="submit">Next</button>
-  </form>`);
-}
-/** Step 3 of 3: name and password. */
-function joinAccountPage(error, v, until, free) {
-  return authPage("Make your account", "Step 3 of 3", `${joinSteps(3)}
-  <p class="lead">${priceLine(free, until)}</p>
-  ${errLine(error)}
-  <form method="post" action="/join">
-    <input type="hidden" name="step" value="3">
-    ${hidden(v, ["email", "path", "goal", "wake", "start", "ref"])}
     ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" placeholder="Example: Damien" value="${esc(v.name)}"`, "Other members see this name.")}
     ${field("A username", "username", "text", `maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Example: damien_h" value="${esc(v.username)}"`, "Short, no spaces. Only letters, numbers and _. Others find you with it.")}
     ${field("A password", "password", "password", 'minlength="8" maxlength="200" autocomplete="new-password"', "At least 8 characters. You need it to log in.")}
@@ -587,7 +587,7 @@ function appPage(m, env) {
     <header class="bar">
       <button type="button" class="bar-btn" id="open-nav" aria-label="Open the menu" aria-expanded="false">Menu<i class="dot" id="nav-dot" hidden></i></button>
       <i class="bar-glyph" id="bar-glyph" hidden></i>
-      <h1 class="bar-title" id="bar-title">Dashboard</h1>
+      <h1 class="bar-title" id="bar-title">My work</h1>
       <span class="bar-sub" id="bar-sub"></span>
       <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>
     </header>
@@ -937,16 +937,22 @@ function appPage(m, env) {
       <div id="door-quiz" hidden></div>
       <div id="setup-box" hidden></div>
       <div id="task-page">
-        <div class="big30" id="big30">
-          <div class="b30-top"><span class="label" id="b30-label">The Big 30</span><b id="b30-day"></b><span class="note" id="b30-sub"></span></div>
-          <div class="runbar" aria-hidden="true"><i id="b30-fill"></i></div>
-          <div class="b30-acts"><button type="button" class="btn small" id="b30-start">Open #start</button><span class="note" id="b30-streak"></span></div>
-        </div>
-        <div class="card lvl-card" id="lvl-card">
-          <div class="lvl-top"><b class="lvl-n" id="lvl-n">Level 1</b><span class="note" id="lvl-sub"></span></div>
-          <div class="meter lvl-meter" aria-hidden="true"><i id="lvl-fill"></i></div>
-          <details class="lvl-how"><summary>How you level up</summary><ul class="plain" id="lvl-rules"></ul><p class="note" id="lvl-top"></p></details>
-        </div>
+        <section class="road" id="road" aria-label="Where you are">
+          <div class="road-stats" id="road-stats"></div>
+          <div class="road-lvl">
+            <div class="road-row"><b id="lvl-n">Level 1</b><span class="note" id="lvl-sub"></span></div>
+            <div class="meter lvl-meter" aria-hidden="true"><i id="lvl-fill"></i></div>
+          </div>
+          <div class="road-top">
+            <div class="road-row"><span id="road-top-t"></span><span class="note" id="road-top-n"></span></div>
+            <div class="meter top-meter" aria-hidden="true"><i id="road-top-fill"></i></div>
+          </div>
+          <div class="road-now">
+            <h2 id="road-now-t">Do this now</h2>
+            <ol class="road-list" id="road-list"></ol>
+          </div>
+          <details class="lvl-how"><summary>How you get points</summary><ul class="plain" id="lvl-rules"></ul><p class="note" id="lvl-top"></p></details>
+        </section>
         <div class="card plan-sum" id="plan-card" hidden></div>
         <div class="plan-head">
           <h1>My work</h1>
@@ -1213,7 +1219,7 @@ async function findReferrer(env, username) {
   // Only a link of someone who has the affiliate job brings a referral.
   return affiliateOpen(env, r) ? { id: r.id, name: r.name, username: r.username } : null;
 }
-/** Sign-up in three steps on one address: email, the four questions, then name and password. */
+/** Sign-up in two steps on one address: email, then name, username and password. */
 async function handleJoin(req, env, url) {
   const f = await req.formData(), td = today(), free = freeNow(env);
   const get = (n) => String(f.get(n) || "");
@@ -1234,12 +1240,9 @@ async function handleJoin(req, env, url) {
   const exists = await env.DB.prepare("SELECT id FROM members WHERE email = ?").bind(v.email).first();
   // A known email goes straight to the password: the landing page has one field for new and existing members.
   if (exists) return html(loginPage("You already have an account. Enter your password.", v.email));
-  if (step === "1") return html(joinQuestionsPage("", v, td));
-
-  const run = checkRun(v, td);
-  if (run.error) return html(joinQuestionsPage(run.error, v, td), 400);
-  Object.assign(v, run);
-  if (step === "2") return html(joinAccountPage("", v, seats, free));
+  if (step === "1") return html(joinAccountPage("", v, seats, free));
+  // Your 30 days start today; the GM time comes from your day, which the app asks for next.
+  Object.assign(v, { path: "The Big 30", goal: "", wake: "07:00", start: td });
 
   if (v.name.length < 2 || v.name.length > 40) return html(joinAccountPage("Give a name of 2 to 40 letters.", v, seats, free), 400);
   if (!USERNAME.test(v.username)) return html(joinAccountPage("Pick a username of 3 to 20 letters, numbers or _.", v, seats, free), 400);
@@ -1398,6 +1401,11 @@ async function apiState(env, m) {
   const DB = env.DB, td = today();
   // Being here today counts. Then count the points, keep them for others to see, and open the top room at the top level.
   await DB.prepare("INSERT OR IGNORE INTO member_days (member, date) VALUES (?, ?)").bind(m.id, td).run();
+  // Older accounts without a start: their 30 days start today, so nobody is asked the old questions.
+  if (!m.path) {
+    await DB.prepare("UPDATE members SET path = 'The Big 30', start = ?, wake = COALESCE(wake, '07:00') WHERE id = ? AND path IS NULL").bind(td, m.id).run();
+    Object.assign(m, { path: "The Big 30", start: td, wake: m.wake || "07:00" });
+  }
   const pts = await countPoints(env, m), myLevel = levelOf(pts.xp);
   if (pts.xp !== m.xp) await DB.prepare("UPDATE members SET xp = ? WHERE id = ?").bind(pts.xp, m.id).run();
   if (!m.admin && m.level === 1 && myLevel >= TOP_LEVEL) { await DB.prepare("UPDATE members SET level = 2 WHERE id = ? AND level = 1").bind(m.id).run(); m.level = 2; }
@@ -1513,6 +1521,9 @@ async function apiState(env, m) {
   out.me.username = m.username || "";
   out.me.builds = m.builds || ""; out.me.seeking = m.seeking || ""; out.me.offering = m.offering || "";
   out.me.bio = m.bio || ""; out.me.skills = listOf(m.skills); out.me.socials = objOf(m.socials); out.me.av = m.avatar || 0; out.me.private = !!m.private;
+  const first = await DB.prepare(`SELECT EXISTS(SELECT 1 FROM daily WHERE member = ?1 AND gm IS NOT NULL) AS gm,
+      EXISTS(SELECT 1 FROM messages WHERE member = ?1 AND room = 'roomone' AND NOT (text LIKE 'gm' OR text LIKE 'gm %')) AS posted`).bind(m.id).first();
+  out.me.firstGm = !!first.gm; out.me.posted = !!first.posted;
   out.me.followers = followers; out.me.following = following; out.me.requests = requests; out.me.followerIds = followerIds;
   out.me.work = (await DB.prepare("SELECT COUNT(*) AS c FROM work WHERE member = ?").bind(m.id).first()).c;
   out.me.helped = (await DB.prepare("SELECT COUNT(*) AS c FROM task_people tp JOIN tasks t ON t.id = tp.task WHERE tp.member = ? AND tp.status = 'ok' AND t.result = 1").bind(m.id).first()).c;

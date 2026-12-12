@@ -853,3 +853,34 @@ html.in body{font-size:15px;line-height:1.45}
 .qr-line{margin-top:6px}
 .qr-link{font-size:13px;color:var(--lit);overflow-wrap:anywhere}
 .qrsheet .acts{justify-content:center}
+
+/* landing: what it is and how you start */
+.gate-what{margin:14px auto 0;max-width:34ch;font-size:15px;line-height:1.5;color:rgba(255,255,255,.82)}
+.gate-steps{list-style:none;counter-reset:gs;margin:22px auto 4px;padding:0;display:grid;gap:10px;text-align:left;max-width:340px}
+.gate-steps li{counter-increment:gs;display:grid;grid-template-columns:28px 1fr;column-gap:12px;align-items:baseline}
+.gate-steps li::before{content:counter(gs);grid-row:span 2;width:26px;height:26px;border-radius:50%;border:1px solid rgba(255,255,255,.45);display:grid;place-items:center;font-size:13px;color:#fff;align-self:start}
+.gate-steps b{font-size:15px;color:#fff;font-weight:600}
+.gate-steps span{font-size:13.5px;line-height:1.45;color:rgba(255,255,255,.7)}
+.gate-in{max-width:380px}
+/* My work: the road */
+.road{display:grid;gap:18px;margin-bottom:24px;padding:20px;border:1px solid rgba(169,200,255,.3);border-radius:var(--r-lg);background:linear-gradient(160deg,rgba(169,200,255,.08),rgba(255,255,255,.015))}
+.road-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.rstat{display:grid;gap:4px;padding:10px 12px;border-radius:var(--r);background:rgba(255,255,255,.04)}
+.rstat b{font-size:15px;font-weight:600;line-height:1.3}
+.road-row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin-bottom:8px}
+.road-lvl .road-row b{font-family:var(--display);font-size:22px;font-weight:400}
+.road-top .road-row span:first-child{font-size:14.5px}
+.top-meter{height:6px}
+.top-meter i{background:linear-gradient(90deg,rgba(169,200,255,.6),#fff)}
+.road-now h2{font-size:16px;margin:0 0 10px}
+.road-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.road-list li{display:grid;grid-template-columns:24px 1fr auto;gap:12px;align-items:center;padding:10px 12px;border-radius:var(--r);background:rgba(255,255,255,.03)}
+.road-list li.next{background:rgba(169,200,255,.1);outline:1px solid rgba(169,200,255,.35)}
+.road-list li.ok .rtxt b{color:var(--soft);text-decoration:line-through;text-decoration-color:rgba(255,255,255,.3)}
+.rmark{width:22px;height:22px;border-radius:50%;border:1px solid rgba(255,255,255,.35);display:grid;place-items:center;font-size:12px}
+.road-list li.ok .rmark{background:var(--lit,#a9c8ff);border-color:transparent;color:#000}
+.rtxt{display:grid;gap:2px;min-width:0}
+.rtxt b{font-size:14.5px;font-weight:600}
+.rtxt small{font-size:13px;color:var(--soft);line-height:1.4}
+@media (max-width:640px){.road{padding:16px}.road-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.road-list li{grid-template-columns:22px 1fr}.road-list li>.btn{grid-column:2;justify-self:start}.road-list li.ok>.note{display:none}}
+.rstat small{font-size:12px}
