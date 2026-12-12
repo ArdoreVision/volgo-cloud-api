@@ -8,7 +8,18 @@ const COMPANY = "Hanssens Cornerstone Capital";
 const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital, Vlissingen, the Netherlands, KvK 98133438";
 const CONTACT = "hanssenscornerstone@outlook.com";
 const SUB_OK = ["active", "trialing", "past_due"];
-const TOPICS = ["General", "Ecom"];
+const TOPICS = ["General", "Ecom", "Brand", "Cold calling", "Closing", "Freelance", "Developer", "Crypto"];
+/** The doors: the first choice on the tasks page. Each door shows the general tasks and its own. */
+const DOORS = {
+  dropship: { name: "Dropshipping", line: "Sell a product online without keeping stock.", topics: ["General", "Ecom"] },
+  brand: { name: "Build a brand", line: "Make your own brand and sell your own products.", topics: ["General", "Brand"] },
+  coldcall: { name: "Cold calling", line: "Call businesses and book appointments for them.", topics: ["General", "Cold calling"] },
+  closing: { name: "Closing", line: "Close sales calls for a business, for a share of each sale.", topics: ["General", "Closing"] },
+  freelance: { name: "Freelance", line: "Sell one skill: design, video, writing or social media.", topics: ["General", "Freelance"] },
+  developer: { name: "Developer", line: "Build websites or apps for businesses.", topics: ["General", "Developer"] },
+  crypto: { name: "Crypto work", line: "Paid work for crypto projects. No trading, no investing.", topics: ["General", "Crypto"] },
+  other: { name: "Something else", line: "Your own idea. Start with the basics and ask the room.", topics: ["General"] },
+};
 /** Where a task is done. The task's button takes the member there. */
 const TASK_GO = ["chat", "photo", "todo", "day", "profile", "none"];
 /** The level a member needs for each room: 0 the thirty days, 1 Room One, 2 Restricted. */
@@ -861,10 +872,14 @@ function appPage(m, env) {
     </section>
 
     <section class="view" id="v-training" hidden>
-      <h1>Your tasks</h1>
-      <p class="lead">Short tasks, one a day. Each task says what to do, and the button takes you to the right place.</p>
-      <div class="card next-task" id="next-task" hidden></div>
-      <div id="lesson-list"></div>
+      <div id="door-quiz" hidden></div>
+      <div id="task-page">
+        <h1>Your tasks</h1>
+        <p class="lead">Short tasks, one a day. The goal: your first paid job, as fast as you can and with as little money as possible. Each button takes you to the right place.</p>
+        <p class="door-now" id="door-now"></p>
+        <div class="card next-task" id="next-task" hidden></div>
+        <div id="lesson-list"></div>
+      </div>
       <p class="empty" id="lesson-empty">No tasks yet.</p>
       <form class="card lesson-form" id="lesson-form" data-admin hidden>
         <h2 id="lesson-form-title">New lesson</h2>
@@ -1318,10 +1333,16 @@ async function apiState(env, m) {
     latest,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
     topics: TOPICS,
-    lessons: (await DB.prepare("SELECT l.id, l.topic, l.title, l.mins, l.go, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l ORDER BY l.id LIMIT 500").bind(m.id).all())
+    doors: Object.entries(DOORS).map(([key, d]) => ({ key, name: d.name, line: d.line })),
+    // A member sees the general tasks and the tasks of their door. The owner sees all, to write and edit them.
+    lessons: (await (m.admin
+      ? DB.prepare("SELECT l.id, l.topic, l.title, l.mins, l.go, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l ORDER BY l.id LIMIT 500").bind(m.id)
+      : DB.prepare(`SELECT l.id, l.topic, l.title, l.mins, l.go, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l WHERE l.topic IN (${(DOORS[m.door] || DOORS.other).topics.map(() => "?").join(",")}) ORDER BY l.id LIMIT 500`)
+        .bind(m.id, ...(DOORS[m.door] ? DOORS[m.door].topics : ["General"]))).all())
       .results.map((l) => ({ id: l.id, topic: l.topic, title: l.title, mins: l.mins || null, go: l.go || "none", done: !!l.done })),
   };
   out.me.email = m.email;
+  out.me.door = DOORS[m.door] ? m.door : "";
   out.me.username = m.username || "";
   out.me.builds = m.builds || ""; out.me.seeking = m.seeking || ""; out.me.offering = m.offering || "";
   out.me.bio = m.bio || ""; out.me.skills = listOf(m.skills); out.me.socials = objOf(m.socials); out.me.av = m.avatar || 0; out.me.private = !!m.private;
@@ -1631,6 +1652,11 @@ async function handleApi(req, env, url, m) {
       ops.push(DB.prepare("INSERT INTO logs (member, day, did, num, up, ts) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(member, day) DO UPDATE SET did = excluded.did, num = excluded.num, up = excluded.up, ts = excluded.ts").bind(m.id, d, did, num, up, now));
     }
     await DB.batch(ops);
+    return json({ ok: true });
+  }
+  if (path === "/api/door") {
+    if (!Object.prototype.hasOwnProperty.call(DOORS, b.door)) return json({ error: "Pick one of the doors." }, 400);
+    await DB.prepare("UPDATE members SET door = ? WHERE id = ?").bind(b.door, m.id).run();
     return json({ ok: true });
   }
   if (path === "/api/task") {
