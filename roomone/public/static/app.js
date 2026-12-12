@@ -755,14 +755,14 @@
   }
   function renderBig30() {
     var me = S.me, d = me.day, inRoom = rank() >= 1;
-    $("b30-label").textContent = inRoom ? "Room One" : "The Big 30. Your test";
-    $("b30-day").textContent = inRoom ? "You are in Room One." : (!me.path ? "Set up your thirty days in #start." : (d < 1 ? "Day one is " + dateLabel(me.start) + "." : (d > 30 ? "Thirty days done. We look at your run." : "Day " + d + " of 30")));
-    $("b30-sub").textContent = inRoom ? "The network of people who get things done." : "Get up at your time, say GM in #start, do what you say. Thirty days, then Room One opens.";
-    $("b30-fill").style.width = inRoom ? "100%" : Math.max(0, Math.min(100, (d || 0) / 30 * 100)) + "%";
+    $("b30-label").textContent = "The Big 30 challenge";
+    $("b30-day").textContent = !me.path ? "Start: answer four questions." : (d < 1 ? "Day one is " + dateLabel(me.start) + "." : (d > 30 ? "Thirty days done." : "Day " + d + " of 30"));
+    $("b30-sub").textContent = "Thirty days in a row: say GM on time and do your tasks. It counts for your level.";
+    $("b30-fill").style.width = Math.max(0, Math.min(100, (d || 0) / 30 * 100)) + "%";
     var st = streak();
     $("b30-streak").textContent = st ? st + (st === 1 ? " day" : " days") + " in a row with work done." : "";
-    $("b30-start").textContent = inRoom ? "Open #room-one" : "Open #start";
-    $("b30-start").onclick = function () { openHomeRoom(inRoom ? "roomone" : "start"); };
+    $("b30-start").textContent = "Say GM";
+    $("b30-start").onclick = function () { openHomeRoom(inRoom ? "roomone" : "start"); if (!$("compose").hidden) { $("compose-text").value = "GM"; grow(); $("compose-text").focus(); } };
     // No path yet: the four questions sit on My work, under The Big 30.
     var jf = $("join-form");
     if (!me.path && jf.parentNode !== $("task-page")) $("task-page").insertBefore(jf, $("big30").nextSibling);

@@ -190,8 +190,8 @@ async function stripe(env, path, params) {
 }
 /** The day the affiliate job opens: AFFILIATE_FROM, or else the day the free months end. */
 const affiliateFrom = (env) => (isDate(env.AFFILIATE_FROM) ? env.AFFILIATE_FROM : (isDate(env.FREE_UNTIL) ? env.FREE_UNTIL : "2027-01-01"));
-/** The affiliate job is for the top level, from its opening day. The owner always sees it. */
-const affiliateOpen = (env, m) => !!m && (!!m.admin || (rank(m) >= 2 && today() >= affiliateFrom(env)));
+/** Every member has an affiliate link. Commission comes from real payments, which start when the free period ends. */
+const affiliateOpen = (env, m) => !!m;
 /** The affiliate share of each payment, in percent. Set AFFILIATE_PERCENT to change it. */
 const affDate = (env) => new Date(affiliateFrom(env) + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const affiliatePercent = (env) => { const n = Number(env.AFFILIATE_PERCENT); return Number.isFinite(n) && n >= 0 && n <= 90 ? n : 20; };
@@ -303,12 +303,14 @@ const ICONS = {
 };
 const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 
-function landingPage(m, ref) {
+function landingPage(m, ref, freeLine) {
   const join = ref ? `/join?ref=${encodeURIComponent(ref)}` : "/join";
   return layout("Room One", `<div class="intro" aria-hidden="true">${LOGO}</div>
 <main class="gate">
   <div class="gate-in">
     <h1>Room One</h1>
+    <p class="gate-line">One message. It gets done.</p>
+    ${freeLine && !m ? `<p class="gate-free">${freeLine}</p>` : ""}
     <p class="gate-enter"><a class="btn join" href="${m ? "/app" : join}">${m ? "Enter" : "Join"}</a></p>
   </div>
   <p class="gate-links">${m ? "" : '<a href="/login">Log in</a>'}<a href="${ref ? `/what?ref=${encodeURIComponent(ref)}` : "/what"}">What is Room One</a></p>
@@ -319,34 +321,28 @@ function whatPage(m, free, until, ref) {
   return layout("What is Room One | Room One", `<header class="wrap">${topBar()}</header>
 <main class="prose how">
   <h1>What is Room One?</h1>
-  <p class="how-lead">Room One is one network for entrepreneurs who are serious. You do business here, you network here and you get things done here.</p>
-
-  <h2>Who it is for</h2>
-  <p>For entrepreneurs who mean it. Most members build in ecommerce. Around that we work on crypto, on life and on development. If you want to work every day and you finish what you start, this is your place.</p>
+  <p class="how-lead">Room One is the place where one message gets things done, because the people in here do the work.</p>
 
   <h2>Why it exists</h2>
-  <p>Building alone is slow, and most groups online are full of talk. Room One is one place with people who have the same hard mindset as you: people who get things done, and who help where help is needed.</p>
+  <p>Building alone is slow, and most groups online are full of talk. In Room One you post what you need, and someone who does that work picks it up. You do business here, you find people here, and you get paid for your own work here.</p>
 
-  <h2>What you get</h2>
+  <h2>Who it is for</h2>
+  <p>For people who build: ecommerce, sales, content, freelance, webshops and more. You have a business, or you are starting one, and you finish what you start.</p>
+
+  <h2>What you get on day one</h2>
   <ul>
-    <li><b>One big network.</b> People who work the way you work.</li>
-    <li><b>People for your work.</b> Do you have a job to do? Here you find the people who fix it.</li>
-    <li><b>Business inside the platform.</b> You build, sell and team up here.</li>
-    <li><b>A system for your day.</b> A dashboard, short tasks and a chat that keep you at work.</li>
+    <li><b>The network.</b> The room-one chat, wins, teams and direct messages, from the first day.</li>
+    <li><b>Work, both ways.</b> Post a job with your price, or pick up jobs from others.</li>
+    <li><b>Your own system.</b> Your plan, your daily tasks with times, and your goals for the week, month and year.</li>
+    <li><b>Your link.</b> Bring people in with your own link. When they pay, you get a share.</li>
+    <li><b>Levels.</b> Work, help and show up, and your level grows. The highest levels open more.</li>
   </ul>
 
-  <h2>First: The Big 30</h2>
-  <p>Nobody walks straight in. You start with a test of thirty days, The Big 30. You work hard, every day:</p>
-  <ol>
-    <li><b>Say GM</b> in the chat at the time you chose to get up.</li>
-    <li><b>Do the work</b> on your one path.</li>
-    <li><b>Show it</b> in the chat. Nobody judges it. We look, so we know you are really at work.</li>
-    <li><b>Fill in your day:</b> your work, your result, your sleep and your sport.</li>
-  </ol>
-  <p>In these thirty days you prove that you are worth a seat at the table in Room One.</p>
+  <h2>The Big 30</h2>
+  <p>A challenge for thirty days: get up at your time, say GM, do what you say. It is not a wall in front of the door. It is how you show the room who you are.</p>
 
-  <h2>After The Big 30</h2>
-  <p>We look at your thirty days: the days you filled in and your GMs. When you made it, Room One opens. That is the room with everyone who finished, a place for wins, teams to build with and direct messages. From there, further rooms open by invitation.</p>
+  <h2>Who leads it</h2>
+  <p>Room One is built and led by Damien Hanssens.</p>
 
   <h2>What it costs</h2>
   <p>${free ? (until ? `Room One is free until ${until}. Join before that day and your account stays free for good. From ${until} it costs €100 a month from day one.` : "Room One is free right now.") : "Room One costs €100 a month from day one. You can cancel any month."}</p>
@@ -481,7 +477,7 @@ function termsPage(m, free, until, env) {
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Affiliate</h2>
-  <p>From ${affDate(env)}, members we invite to the highest level get a personal link. Nobody else has an affiliate link, and a link from anyone else brings no commission. When someone joins through your link and pays for Room One, you get ${affiliatePercent(env)}% of every payment they make, for as long as they pay. Free accounts pay nothing, so they bring no commission. There is one level only: you earn nothing on the people your referrals bring.</p>
+  <p>Every member gets a personal link. When someone joins through your link and pays for Room One, you get ${affiliatePercent(env)}% of every payment they make, for as long as they pay. Payments start on ${affDate(env)}; people who join before then stay free, so they bring no commission. Free accounts pay nothing, so they bring no commission. There is one level only: you earn nothing on the people your referrals bring.</p>
   <p>We pay out by bank transfer once a month, by agreement with you. You are responsible for your own taxes on what you earn. Always say that it is your own link, for example with "affiliate link" in your post or bio. Do not spam, do not make promises about income, and do not pay for or fake sign-ups. We may hold back commission that comes from fake or self-made accounts, and we may change the share for payments that come after the change.</p>
   <h2>Conduct</h2>
   <p>Be honest about your numbers. No threats, hate, harassment, scams or illegal offers. Do not share what other members write outside the platform. We may remove messages and close accounts that break these rules.</p>
@@ -535,6 +531,7 @@ function appPage(m, env) {
           <span class="cat">You</span>
           <button type="button" class="ch" data-view="profile">${icon("user")}<span>My profile</span></button>
           <button type="button" class="ch" data-view="training" aria-current="true">${icon("work")}<span>My work</span></button>
+          <button type="button" class="ch" data-view="affiliate">${icon("link")}<span>Affiliate</span></button>
         </nav>
         <nav class="nav" aria-label="The Big 30">
           <span class="cat">The Big 30</span>
@@ -549,7 +546,6 @@ function appPage(m, env) {
         ${rank(m) >= 2 ? `<nav class="nav" id="nav-top" aria-label="Restricted">
           <span class="cat">Restricted</span>
           <button type="button" class="ch" data-room="restricted"><i>#</i><span>restricted</span></button>
-          <button type="button" class="ch" data-view="affiliate">${icon("link")}<span>Affiliate</span>${affiliateOpen(env, m) ? "" : `<small>From ${affDate(env).replace(/ \d{4}$/, "")}</small>`}</button>
         </nav>` : ""}
         <nav class="nav" aria-label="Owner" data-admin hidden>
           <span class="cat">Owner</span>
@@ -1241,7 +1237,8 @@ async function handleJoin(req, env, url) {
   const taken = await env.DB.prepare("SELECT id FROM members WHERE username = ?").bind(v.username).first();
   if (taken) return html(joinAccountPage("That username is taken. Pick another.", v, seats, free), 400);
   if (password.length < 8 || password.length > 200) return html(joinAccountPage("Use a password of at least 8 characters.", v, seats, free), 400);
-  const r = await env.DB.prepare("INSERT INTO members (email, name, username, pass, path, goal, wake, start, created, referred_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  // Everyone who joins is in Room One right away.
+  const r = await env.DB.prepare("INSERT INTO members (email, name, username, pass, path, goal, wake, start, created, referred_by, level) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
     .bind(v.email, v.name, v.username, await hashPassword(password), v.path, v.goal, v.wake, v.start, Date.now(), referrer && referrer.username !== v.username ? referrer.id : null).run();
   const m = { id: r.meta.last_row_id, email: v.email, name: v.name, verified: 0 };
   const setCookie = await startSession(env, m.id);
@@ -2303,7 +2300,7 @@ async function route(req, env) {
   }
 
   const refOf = async () => { const r = await findReferrer(env, url.searchParams.get("ref")); return r ? r.username : ""; };
-  if (path === "/") return html(landingPage(m, await refOf()));
+  if (path === "/") return html(landingPage(m, await refOf(), freeNow(env) && freeUntilText(env) ? `Free for good if you join before ${freeUntilText(env)}.` : ""));
   const refPath = /^\/r\/([A-Za-z0-9_]{3,20})\/?$/.exec(path);
   if (refPath) { const r = await findReferrer(env, refPath[1]); return redirect(r ? `/?ref=${r.username}` : "/"); }
   if (path === "/what") return html(whatPage(m, freeNow(env), freeUntilText(env), await refOf()));
