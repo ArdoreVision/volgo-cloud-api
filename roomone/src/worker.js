@@ -508,9 +508,6 @@ function whatPage(m, free, until, ref) {
   <h2>The Big 30</h2>
   <p>A challenge for thirty days: get up at your time, say GM, do what you say. It is not a wall in front of the door. It is how you show the room who you are.</p>
 
-  <h2>Who leads it</h2>
-  <p>Room One is built and led by Damien Hanssens.</p>
-
   <h2>What it costs</h2>
   <p>${free ? (until ? `Room One is free until ${until}. Join before that day and your account stays free for good. From ${until} it costs €100 a month from day one.` : "Room One is free right now.") : "Room One costs €100 a month from day one. You can cancel any month."}</p>
 
@@ -562,8 +559,8 @@ function joinAccountPage(error, v, until, free) {
   <form method="post" action="/join">
     <input type="hidden" name="step" value="2">
     ${hidden(v, ["email", "ref"])}
-    ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" placeholder="Example: Damien" value="${esc(v.name)}"`, "Other members see this name.")}
-    ${field("A username", "username", "text", `maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Example: damien_h" value="${esc(v.username)}"`, "Short, no spaces. Only letters, numbers and _. Others find you with it.")}
+    ${field("Your name", "name", "text", `maxlength="40" autocomplete="name" placeholder="Example: Alex" value="${esc(v.name)}"`, "Other members see this name.")}
+    ${field("A username", "username", "text", `maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Example: alex_b" value="${esc(v.username)}"`, "Short, no spaces. Only letters, numbers and _. Others find you with it.")}
     ${field("A password", "password", "password", 'minlength="8" maxlength="200" autocomplete="new-password"', "At least 8 characters. You need it to log in.")}
     <button class="btn big" type="submit">Make my account</button>
   </form>
