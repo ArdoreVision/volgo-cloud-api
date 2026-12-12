@@ -844,3 +844,12 @@ html.in body{font-size:15px;line-height:1.45}
 .lvl-how b{color:var(--lit);display:inline-block;min-width:36px}
 .gate-line{margin:6px 0 0;font-size:clamp(17px,2.2vw,21px);color:rgba(255,255,255,.88);letter-spacing:.01em}
 .gate-free{margin:6px 0 0;font-size:14px;color:rgba(255,255,255,.7)}
+
+/* QR code */
+.pop.qrsheet{justify-items:center;text-align:center;width:min(380px,calc(100vw - 24px));gap:6px}
+.qr-box{width:min(260px,70vw);aspect-ratio:1/1;padding:0;background:#fff;border-radius:16px;overflow:hidden}
+.qr-box svg{display:block;width:100%;height:100%}
+.qrsheet b{margin-top:12px}
+.qr-line{margin-top:6px}
+.qr-link{font-size:13px;color:var(--lit);overflow-wrap:anywhere}
+.qrsheet .acts{justify-content:center}
