@@ -166,6 +166,7 @@ async function useToken(env, token, kind) {
 
 /* ---------- mail and Stripe ---------- */
 async function sendMail(env, to, subject, text) {
+  if (env.DEV === "1") console.log("[mail-dev]", to, "|", subject, "|", text.replace(/\n/g, " / "));
   if (!env.RESEND_API_KEY) return false;
   try {
     const r = await fetch("https://api.resend.com/emails", {
@@ -179,6 +180,34 @@ async function sendMail(env, to, subject, text) {
     console.error("[mail]", e);
     return false;
   }
+}
+/* ---------- a mail when something happens while you are away ---------- */
+const AWAY_MS = 3 * 60000, MAIL_GAP_MS = 30 * 60000;
+/**
+ * Mails one member about one thing (kind: one chat, one task or follows) when they are not in the app right now.
+ * One mail per kind until they come back, and never two within half an hour. Members can turn it off in Account.
+ */
+async function notify(env, to, kind, subject, lines) {
+  try {
+    const r = await env.DB.prepare("SELECT email, name, notify, active_at, verified, status FROM members WHERE id = ?").bind(to).first();
+    if (!r || !r.notify || !r.verified || r.status !== "active") return;
+    const now = Date.now();
+    if (r.active_at && now - r.active_at < AWAY_MS) return;
+    const log = await env.DB.prepare("SELECT ts FROM mail_log WHERE member = ? AND kind = ?").bind(to, kind).first();
+    if (log && (log.ts > (r.active_at || 0) || now - log.ts < MAIL_GAP_MS)) return;
+    await env.DB.prepare("INSERT INTO mail_log (member, kind, ts) VALUES (?, ?, ?) ON CONFLICT(member, kind) DO UPDATE SET ts = excluded.ts").bind(to, kind, now).run();
+    const first = String(r.name || "").split(" ")[0];
+    await sendMail(env, r.email, subject, [`Hi ${first},`, "", ...lines, "", "You get this mail because you were not in Room One when it happened. Turn these mails off in Account.", "", "Room One"].join("\n"));
+  } catch (e) { console.error("[notify]", e); }
+}
+/** A direct message: tell the other person. */
+async function notifyDm(env, m, roomId, text, photo) {
+  const x = /^dm:(\d+):(\d+)$/.exec(roomId);
+  if (!x) return;
+  const to = Number(x[1]) === m.id ? Number(x[2]) : Number(x[1]);
+  const said = String(text || "").trim();
+  const quote = said ? `"${said.length > 280 ? said.slice(0, 277) + "..." : said}"` : (photo ? "(a photo)" : "");
+  await notify(env, to, roomId, `${m.name} sent you a message in Room One`, [`${m.name} wrote to you:`, "", quote, "", `Answer here: ${ORIGIN}/app#dm/${m.id}`]);
 }
 async function stripe(env, path, params) {
   const r = await fetch(`https://api.stripe.com/v1/${path}`, {
@@ -1231,6 +1260,7 @@ function appPage(m, env) {
           </div>
           <small class="help">Write your @name or paste a link. Leave empty what you do not use.</small>
         </fieldset>
+        <label class="check"><input type="checkbox" id="pf-notify"><span><b>Mail me when I am away.</b> A message, a follow or someone for your task while you are not in Room One. One mail per chat until you are back.</span></label>
         <label class="check"><input type="checkbox" id="pf-private"><span><b>Private account.</b> Only people you accept see your bio, skills, links and work. Everyone still sees your name, photo and level.</span></label>
         <p class="note">Your level: <b id="pf-level"></b>. Your level goes up when you finish The Big 30. You cannot set it yourself.</p>
         <div class="acts"><button class="btn" type="submit">Save my profile</button><button type="button" class="btn ghost" id="pf-card">See my card</button><button type="button" class="btn ghost" data-qr>My QR code</button></div>
@@ -1581,7 +1611,8 @@ async function countPoints(env, m) {
 async function apiState(env, m) {
   const DB = env.DB, td = today();
   // Being here today counts. Then count the points, keep them for others to see, and open the top room at the top level.
-  await DB.prepare("INSERT OR IGNORE INTO member_days (member, date) VALUES (?, ?)").bind(m.id, td).run();
+  await DB.batch([DB.prepare("INSERT OR IGNORE INTO member_days (member, date) VALUES (?, ?)").bind(m.id, td),
+    DB.prepare("UPDATE members SET active_at = ? WHERE id = ?").bind(Date.now(), m.id)]);
   // Older accounts without a start: their 30 days start today, so nobody is asked the old questions.
   if (!m.path) {
     await DB.prepare("UPDATE members SET path = 'The Big 30', start = ?, wake = COALESCE(wake, '07:00') WHERE id = ? AND path IS NULL").bind(td, m.id).run();
@@ -1705,6 +1736,7 @@ async function apiState(env, m) {
   const first = await DB.prepare(`SELECT EXISTS(SELECT 1 FROM daily WHERE member = ?1 AND gm IS NOT NULL) AS gm,
       EXISTS(SELECT 1 FROM messages WHERE member = ?1 AND room = 'roomone' AND NOT (text LIKE 'gm' OR text LIKE 'gm %')) AS posted`).bind(m.id).first();
   out.me.firstGm = !!first.gm; out.me.posted = !!first.posted;
+  out.me.notify = m.notify !== 0;
   out.me.followers = followers; out.me.following = following; out.me.requests = requests; out.me.followerIds = followerIds;
   out.me.work = (await DB.prepare("SELECT COUNT(*) AS c FROM work WHERE member = ?").bind(m.id).first()).c;
   out.me.helped = (await DB.prepare("SELECT COUNT(*) AS c FROM task_people tp JOIN tasks t ON t.id = tp.task WHERE tp.member = ? AND tp.status = 'ok' AND t.result = 1").bind(m.id).first()).c;
@@ -1936,6 +1968,7 @@ async function postPhoto(req, env, m) {
   const tag = TAGS.includes(f.get("tag")) && !room.id.startsWith("dm:") ? f.get("tag") : null, now = Date.now();
   const r = await DB.prepare("INSERT INTO photos (room, member, mime, w, h, data, ts) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(room.id, m.id, mime, size[0], size[1], bytes.buffer, now).run();
   await DB.prepare("INSERT INTO messages (room, member, text, tag, ts, photo) VALUES (?, ?, ?, ?, ?, ?)").bind(room.id, m.id, text, tag, now, r.meta.last_row_id).run();
+  await notifyDm(env, m, room.id, text, true);
   return json({ ok: true, ...(await markGm(env, m, room.id, text)) });
 }
 
@@ -2199,6 +2232,7 @@ async function handleApi(req, env, url, m) {
       if (!(await follows(env, m.id, t.member))) return json({ error: "Follow this person first. Then you can say yes to their tasks." }, 403);
       if ((await taken()) >= t.spots) return json({ error: "This task has all the people it needs." }, 409);
       await DB.prepare("INSERT INTO task_people (task, member, status, ts) VALUES (?, ?, 'asked', ?) ON CONFLICT(task, member) DO NOTHING").bind(id, m.id, Date.now()).run();
+      await notify(env, t.member, `task:${id}`, `${m.name} wants to do your task in Room One`, [`${m.name} wants to do this with you:`, "", `"${t.text}"`, "", `Say yes or no here: ${ORIGIN}/app#training`]);
       return json({ ok: true });
     }
     if (path === "/api/plan/invite") {
@@ -2207,6 +2241,7 @@ async function handleApi(req, env, url, m) {
       if (!Number.isInteger(who) || who === m.id) return json({ error: "Pick a person." }, 400);
       if (!(await follows(env, who, m.id))) return json({ error: "You can only send a task to people who follow you." }, 403);
       await DB.prepare("INSERT INTO task_people (task, member, status, ts) VALUES (?, ?, 'invited', ?) ON CONFLICT(task, member) DO NOTHING").bind(id, who, Date.now()).run();
+      await notify(env, who, `task:${id}`, `${m.name} sent you a task in Room One`, [`${m.name} asks you to do this:`, "", `"${t.text}"${t.price ? ` (€${(t.price / 100).toFixed(t.price % 100 ? 2 : 0)} each)` : ""}`, "", `See it here: ${ORIGIN}/app`]);
       return json({ ok: true });
     }
     if (path === "/api/plan/answer") {
@@ -2258,6 +2293,7 @@ async function handleApi(req, env, url, m) {
     if (last && Date.now() - last.ts < 700) return json({ error: "Slow down a little." }, 429);
     const tag = TAGS.includes(b.tag) && !room.id.startsWith("dm:") ? b.tag : null;
     await DB.prepare("INSERT INTO messages (room, member, text, tag, ts) VALUES (?, ?, ?, ?, ?)").bind(room.id, m.id, text, tag, Date.now()).run();
+    await notifyDm(env, m, room.id, text, false);
     return json({ ok: true, ...(await markGm(env, m, room.id, text)) });
   }
   if (path === "/api/message/delete") {
@@ -2365,8 +2401,8 @@ async function handleApi(req, env, url, m) {
       if (!u) return json({ error: `${SOCIALS[k].name}: ${SOCIALS[k].help}` }, 400);
       socials[k] = u;
     }
-    const priv = b.private ? 1 : 0, ops = [DB.prepare("UPDATE members SET bio = ?, skills = ?, socials = ?, private = ? WHERE id = ?")
-      .bind(bio || null, skills.length ? JSON.stringify(skills) : null, Object.keys(socials).length ? JSON.stringify(socials) : null, priv, m.id)];
+    const priv = b.private ? 1 : 0, ops = [DB.prepare("UPDATE members SET bio = ?, skills = ?, socials = ?, private = ?, notify = ? WHERE id = ?")
+      .bind(bio || null, skills.length ? JSON.stringify(skills) : null, Object.keys(socials).length ? JSON.stringify(socials) : null, priv, b.notify === false ? 0 : 1, m.id)];
     // Going public lets everyone who asked in.
     if (!priv) ops.push(DB.prepare("UPDATE follows SET ok = 1 WHERE followed = ? AND ok = 0").bind(m.id));
     await DB.batch(ops);
@@ -2397,6 +2433,8 @@ async function handleApi(req, env, url, m) {
     const ok = t.private ? 0 : 1;
     await DB.prepare("INSERT INTO follows (follower, followed, ok, ts) VALUES (?, ?, ?, ?) ON CONFLICT(follower, followed) DO NOTHING").bind(m.id, id, ok, Date.now()).run();
     const now = await DB.prepare("SELECT ok FROM follows WHERE follower = ? AND followed = ?").bind(m.id, id).first();
+    await notify(env, id, "follow", now && now.ok ? `${m.name} follows you in Room One` : `${m.name} wants to follow you in Room One`,
+      [now && now.ok ? `${m.name} accepted your card and follows you now.` : `${m.name} wants to follow you. You decide.`, "", `See their card: ${ORIGIN}/app#u/${m.username || m.id}`]);
     return json({ ok: true, follow: now && now.ok ? "ok" : "asked" });
   }
   if (path === "/api/follow/answer") {
