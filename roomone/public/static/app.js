@@ -32,7 +32,7 @@
     sport: { slug: "Sport", sub: "Minutes per day.", space: "home", nav: "program" },
     sleep: { slug: "Sleep", sub: "Hours per night.", space: "home", nav: "program" },
     finance: { slug: "Finance", sub: "Money in, money out.", space: "home", nav: "program" },
-    training: { slug: "Tasks", sub: "One short task a day.", space: "home" },
+    training: { slug: "My work", sub: "Your tasks: today, this week, month and year.", space: "home" },
     affiliate: { slug: "Affiliate", sub: "Share your link. Earn when people pay.", space: "home" },
     lesson: { slug: "Task", sub: "", space: "home", nav: "training" },
     members: { slug: "Members", sub: "Owner only.", space: "home" },
@@ -185,7 +185,7 @@
   function narrow() { return window.matchMedia("(max-width:1100px)").matches; }
   function navOpen() { return $("app").classList.contains("nav-open"); }
   function syncShade() {
-    $("shade").hidden = !(navOpen() || !$("pop").hidden || (narrow() && !$("people").hidden));
+    $("shade").hidden = !(navOpen() || !$("pop").hidden || !$("tsheet").hidden || (narrow() && !$("people").hidden));
   }
   function openNav() { $("app").classList.add("nav-open"); $("open-nav").setAttribute("aria-expanded", "true"); syncShade(); }
   function closeNav() { $("app").classList.remove("nav-open"); $("open-nav").setAttribute("aria-expanded", "false"); syncShade(); }
@@ -299,10 +299,11 @@
     popBack = null;
   }
   $("pop-close").addEventListener("click", function () { closePop(); });
-  $("shade").addEventListener("click", function () { closePop(); closeNav(); if (narrow()) { peopleDrawer = false; syncPeople(); } });
+  $("shade").addEventListener("click", function () { closeSheet(); closePop(); closeNav(); if (narrow()) { peopleDrawer = false; syncPeople(); } });
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape") return;
-    if (!$("pop").hidden) closePop();
+    if (!$("tsheet").hidden) closeSheet();
+    else if (!$("pop").hidden) closePop();
     else if (navOpen()) closeNav();
     else if (narrow() && !$("people").hidden) { peopleDrawer = false; syncPeople(); }
   });
@@ -350,7 +351,11 @@
     while (day(d) && day(d).did && n < 90) { n++; d = addDays(d, -1); }
     return n;
   }
-  function tasksDone(dates) { return S.track.tasks.filter(function (t) { return t.done && dates.indexOf(t.done) > -1; }).length; }
+  function tasksDone(dates) {
+    var n = S.track.tasks.filter(function (t) { return !t.repeat.length && t.result === 1 && t.done && dates.indexOf(t.done) > -1; }).length;
+    (S.track.checks || []).forEach(function (c) { if (c[2] === 1 && dates.indexOf(c[1]) > -1) n++; });
+    return n;
+  }
 
   function stats(id, list) {
     var box = $(id);
@@ -560,11 +565,13 @@
       $("next-go").onclick = function () { go("training"); };
       taskDone = false;
     } else {
-    $("next-go").textContent = "Start the task";
-    step("st-task", taskDone, !S.lessons.length ? "There are no tasks yet." : (!next ? "Done. You did all the training tasks." : (T.task ? "Done today. Tomorrow: " + next.title + "." : "Today: " + next.title + (next.mins ? ", about " + next.mins + " min" : "") + ". The button shows you what to do.")), "next-go");
-    $("st-task").hidden = !S.lessons.length;
-    $("next-go").hidden = taskDone || !next;
-    $("next-go").onclick = next ? function () { openLesson(next.id); } : null;
+      var todays = overdue().concat(itemsOn(S.today)), left = todays.filter(function (x) { return x.ok === null; }).length;
+      taskDone = todays.length > 0 && left === 0;
+      step("st-task", taskDone, !todays.length ? "Nothing planned yet. Add what you will do today." : (taskDone ? "Done. You marked all " + todays.length + " tasks." : countLine(todays) + ". " + left + " still open."), "next-go");
+      $("st-task").hidden = false;
+      $("next-go").textContent = todays.length ? "Open My work" : "Plan my day";
+      $("next-go").hidden = taskDone;
+      $("next-go").onclick = function () { go("training"); };
     }
     step("st-show", showDone, showDone ? "Done. You wrote in the chat today." : "The button opens the chat. Write what you did, one line is enough.", "show-go");
     step("st-log", logDone, logDone ? "Done. You can change it until midnight." : "The button takes you to five short questions. Do it before midnight.", "log-jump");
@@ -615,22 +622,48 @@
   });
 
   /* tasks: the same list on the dashboard and on the work page */
+  /* ---------- My work: your own tasks, routines, goals, and people who help ---------- */
+  var DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"], DAYNAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  var planTab = "today", newDays = [];
+  function dow(d) { var n = new Date(d + "T12:00:00Z").getUTCDay(); return n === 0 ? 7 : n; }
+  function weekStart(d) { return addDays(d, 1 - dow(d)); }
+  function checkOf(id, date) { var c = (S.track.checks || []).filter(function (x) { return x[0] === id && x[1] === date; })[0]; return c ? c[2] : null; }
+  function itemsOn(date) {
+    var out = [];
+    S.track.tasks.forEach(function (t) {
+      if (t.repeat.length) { if (t.repeat.indexOf(dow(date)) > -1 && date >= t.made) out.push({ t: t, date: date, ok: checkOf(t.id, date) }); }
+      else if (t.due === date) out.push({ t: t, date: date, ok: t.result });
+    });
+    return out;
+  }
+  function overdue() { return S.track.tasks.filter(function (t) { return !t.repeat.length && t.result === null && t.due < S.today; }).map(function (t) { return { t: t, date: S.today, ok: null, late: true }; }); }
+  function goalOf(id) { return (S.track.goals || []).filter(function (g) { return g.id === id; })[0]; }
+  function euroOf(c) { return "€" + (c / 100).toFixed(c % 100 ? 2 : 0); }
+  function helpersOf(id) { return (S.track.helpers || []).filter(function (h) { return h[0] === id; }); }
+  function repeatText(r) { return r.length === 7 ? "Every day" : (r.length ? "Every " + r.map(function (d) { return DAYS[d - 1]; }).join(", ") : ""); }
+  function checkTask(t, date, ok) { api("/api/plan/check", { id: t.id, date: date, ok: ok }).then(load, fail); }
+  function taskRow(it) {
+    var t = it.t, ok = it.ok, future = it.date > S.today, bits = [];
+    if (it.late) bits.push("From " + dateLabel(t.due));
+    if (t.repeat.length) bits.push(repeatText(t.repeat));
+    var g = t.goal && goalOf(t.goal); if (g) bits.push(g.title);
+    if (t.spots) { var inn = helpersOf(t.id).filter(function (h) { return h[2] === "ok"; }).length, asks = helpersOf(t.id).filter(function (h) { return h[2] === "asked"; }).length; bits.push(inn + " of " + t.spots + " people" + (t.price ? ", " + euroOf(t.price) + " each" : "") + (asks ? ", " + asks + " asking" : "")); }
+    if (t.link) bits.push("Link"); if (t.photo) bits.push("Photo");
+    return el("div", { class: "prow" + (ok === 1 ? " done" : (ok === 0 ? " miss" : "")) },
+      el("button", { type: "button", class: "tick yes" + (ok === 1 ? " on" : ""), "aria-pressed": ok === 1 ? "true" : "false", "aria-label": "Done: " + t.text, title: "Done", disabled: future ? "" : null, text: "✓", onclick: function () { checkTask(t, it.date, ok === 1 ? null : true); } }),
+      el("button", { type: "button", class: "tick no" + (ok === 0 ? " on" : ""), "aria-pressed": ok === 0 ? "true" : "false", "aria-label": "Not done: " + t.text, title: "Not done", disabled: future ? "" : null, text: "✕", onclick: function () { checkTask(t, it.date, ok === 0 ? null : false); } }),
+      el("button", { type: "button", class: "ptitle", onclick: function () { openSheet(t); } }, el("b", { text: t.text }), bits.length ? el("small", { text: bits.join(". ") }) : null));
+  }
+  function countLine(items) { var d = items.filter(function (x) { return x.ok === 1; }).length; return items.length ? d + " of " + items.length + " done" : ""; }
   function renderTasks() {
-    var open = S.track.tasks.filter(function (t) { return !t.done; }), doneToday = S.track.tasks.filter(function (t) { return t.done === S.today; });
-    var boxes = document.querySelectorAll("[data-task-list]");
+    /* the small list of today's tasks on the dashboard and the work page */
+    var items = overdue().concat(itemsOn(S.today)), boxes = document.querySelectorAll("[data-task-list]");
     for (var i = 0; i < boxes.length; i++) {
-      var box = boxes[i];
-      box.textContent = "";
-      open.concat(doneToday).forEach(function (t) {
-        var cb = el("input", { type: "checkbox" });
-        cb.checked = !!t.done;
-        cb.addEventListener("change", function () { api("/api/task/done", { id: t.id, done: cb.checked }).then(load, fail); });
-        box.appendChild(el("div", { class: "task" + (t.done ? " done" : "") },
-          el("label", null, cb, el("span", { text: t.text })),
-          el("button", { type: "button", text: "Remove", "aria-label": "Remove task: " + t.text, onclick: function () { api("/api/task/delete", { id: t.id }).then(load, fail); } })));
-      });
-      box.appendChild(el("p", { class: "note", text: open.length || doneToday.length ? open.length + " to do, " + doneToday.length + " done today" : "Nothing on your list yet." }));
+      var box = boxes[i]; box.textContent = "";
+      items.forEach(function (it) { box.appendChild(taskRow(it)); });
+      box.appendChild(el("p", { class: "note", text: items.length ? countLine(items) + " today." : "Nothing planned for today. Add a task." }));
     }
+    renderPlan();
   }
   (function () {
     var forms = document.querySelectorAll("[data-task-form]");
@@ -639,11 +672,214 @@
         ev.preventDefault();
         var input = f.querySelector("input"), text = input.value.trim();
         if (!text) return;
-        api("/api/task", { text: text }).then(function () { input.value = ""; setStatus(""); taskDoneAt("todo"); return load(); }, fail);
+        api("/api/task", { text: text, due: S.today }).then(function () { input.value = ""; setStatus(""); taskDoneAt("todo"); return load(); }, fail);
       });
     })(forms[i]);
+    var opens = document.querySelectorAll("[data-open-work]");
+    for (var k = 0; k < opens.length; k++) opens[k].addEventListener("click", function () { go("training"); });
   })();
 
+  function renderDayChips(box, chosen, onToggle) {
+    box.textContent = "";
+    DAYS.forEach(function (d, n) {
+      var on = chosen.indexOf(n + 1) > -1;
+      box.appendChild(el("button", { type: "button", class: "dchip" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", title: DAYNAMES[n], text: d, onclick: function () { onToggle(n + 1); } }));
+    });
+  }
+  function goalOptions(sel, current) {
+    sel.textContent = "";
+    sel.appendChild(el("option", { value: "", text: "No goal" }));
+    (S.track.goals || []).filter(function (g) { return !g.done || g.id === current; }).forEach(function (g) {
+      var o = el("option", { value: String(g.id), text: g.title + " (" + g.period + ")" }); if (g.id === current) o.selected = true; sel.appendChild(o);
+    });
+  }
+  function renderPlan() {
+    if (!S || !$("plan-body")) return;
+    var tabs = document.querySelectorAll(".tab");
+    for (var i = 0; i < tabs.length; i++) tabs[i].setAttribute("aria-selected", tabs[i].getAttribute("data-tab") === planTab ? "true" : "false");
+    if (!$("plan-due").value) $("plan-due").value = S.today;
+    renderDayChips($("plan-days"), newDays, function (d) { var at = newDays.indexOf(d); if (at > -1) newDays.splice(at, 1); else newDays.push(d); renderPlan(); });
+    var gsel = $("plan-goal"), keep = gsel.value; goalOptions(gsel, Number(keep) || null);
+    $("plan-goal-wrap").hidden = !(S.track.goals || []).some(function (g) { return !g.done; });
+
+    /* goals for the week, month or year */
+    var gb = $("plan-goals"); gb.textContent = "";
+    if (planTab !== "today") {
+      var mine = (S.track.goals || []).filter(function (g) { return g.period === planTab; });
+      var list = el("div", { class: "goal-list" });
+      mine.forEach(function (g) {
+        list.appendChild(el("div", { class: "goal" + (g.done ? " done" : "") },
+          el("button", { type: "button", class: "tick yes" + (g.done ? " on" : ""), "aria-pressed": g.done ? "true" : "false", "aria-label": "Goal reached: " + g.title, text: "✓", onclick: function () { api("/api/plan/goal/done", { id: g.id, done: !g.done }).then(load, fail); } }),
+          el("b", { text: g.title }),
+          el("button", { type: "button", class: "x", "aria-label": "Remove goal: " + g.title, text: "Remove", onclick: function (ev) { var b = ev.currentTarget; if (b.getAttribute("data-sure") !== "1") { b.setAttribute("data-sure", "1"); b.textContent = "Sure?"; return; } api("/api/plan/goal/delete", { id: g.id }).then(load, fail); } })));
+      });
+      var inp = el("input", { maxlength: "100", placeholder: "Add a goal for this " + planTab + ", like: 10 sales", "aria-label": "New goal" });
+      var form = el("form", { class: "addrow goal-add" }, inp, el("button", { class: "btn ghost", type: "submit", text: "Add goal" }));
+      form.addEventListener("submit", function (ev) { ev.preventDefault(); var v = inp.value.trim(); if (!v) return; api("/api/plan/goal", { title: v, period: planTab }).then(function () { inp.value = ""; return load(); }, fail); });
+      gb.appendChild(el("section", { class: "card plan-card" }, el("div", { class: "today-head" }, el("h2", { text: "Goals this " + planTab }), el("span", { class: "note", text: mine.length ? mine.filter(function (g) { return g.done; }).length + " of " + mine.length + " reached" : "" })), list, form));
+    }
+
+    /* the tasks */
+    var body = $("plan-body"); body.textContent = "";
+    if (planTab === "today") {
+      var items = overdue().concat(itemsOn(S.today)), box = el("div", { class: "plist" });
+      items.forEach(function (it) { box.appendChild(taskRow(it)); });
+      body.appendChild(el("section", { class: "card plan-card" }, el("div", { class: "today-head" }, el("h2", { text: "Today, " + dateLabel(S.today, true) }), el("span", { class: "note", text: countLine(items) })),
+        items.length ? box : el("p", { class: "note", text: "Nothing planned for today. Add your first task above." })));
+    } else if (planTab === "week") {
+      var ws = weekStart(S.today), wk = el("div", { class: "week" });
+      for (var d = 0; d < 7; d++) {
+        var date = addDays(ws, d), its = itemsOn(date), col = el("div", { class: "wday" + (date === S.today ? " is-today" : "") }, el("div", { class: "wday-h" }, el("b", { text: DAYNAMES[d] }), el("span", { class: "note", text: countLine(its) })));
+        var lst = el("div", { class: "wday-list" });
+        its.forEach(function (it) { lst.appendChild(taskRow(it)); });
+        if (!its.length) lst.appendChild(el("p", { class: "note", text: "Nothing planned." }));
+        col.appendChild(lst);
+        wk.appendChild(col);
+      }
+      body.appendChild(wk);
+    } else {
+      var from = planTab === "month" ? S.today.slice(0, 8) + "01" : S.today.slice(0, 4) + "-01-01", n = 0, yes = 0, no = 0, months = {};
+      for (var day = from; day <= S.today && n < 400; day = addDays(day, 1), n++) {
+        itemsOn(day).forEach(function (it) { var mo = it.date.slice(0, 7); months[mo] = months[mo] || [0, 0]; if (it.ok === 1) { yes++; months[mo][0]++; } else if (it.ok === 0) { no++; months[mo][1]++; } });
+      }
+      var open = S.track.tasks.filter(function (t) { return !t.repeat.length && t.result === null && t.due > S.today && (planTab === "year" ? t.due.slice(0, 4) === S.today.slice(0, 4) : t.due.slice(0, 7) === S.today.slice(0, 7)); });
+      var stats = el("div", { class: "tally" }, el("div", null, el("b", { text: String(yes) }), el("span", { text: "Done" })), el("div", null, el("b", { text: String(no) }), el("span", { text: "Not done" })),
+        el("div", null, el("b", { text: yes + no ? Math.round(yes / (yes + no) * 100) + "%" : "–" }), el("span", { text: "Done of all you marked" })));
+      var sec = el("section", { class: "card plan-card" }, el("h2", { text: planTab === "month" ? "This month so far" : "This year so far" }), stats);
+      if (planTab === "year") {
+        var bars = el("div", { class: "ybars" });
+        for (var mth = 1; mth <= 12; mth++) {
+          var key = S.today.slice(0, 4) + "-" + ("0" + mth).slice(-2), v = months[key] || [0, 0];
+          bars.appendChild(el("div", { class: "ybar" + (key === S.today.slice(0, 7) ? " now" : ""), title: v[0] + " done, " + v[1] + " not done" }, el("i", { style: "height:" + Math.min(100, v[0] * 4) + "%" }), el("span", { text: new Date(key + "-15T12:00:00Z").toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }) })));
+        }
+        sec.appendChild(bars);
+      }
+      body.appendChild(sec);
+      if (open.length) { var ob = el("div", { class: "plist" }); open.forEach(function (t) { ob.appendChild(taskRow({ t: t, date: t.due, ok: null })); }); body.appendChild(el("section", { class: "card plan-card" }, el("h2", { text: "Still coming" }), ob)); }
+    }
+
+    /* jobs: tasks you do for others, and tasks from people you follow */
+    var jb = $("plan-jobs"); jb.textContent = "";
+    var jobs = S.track.jobs || [];
+    if (jobs.length) {
+      var jl = el("div", { class: "jobs" });
+      jobs.forEach(function (j) {
+        var who = person(j.owner) || { id: j.owner, name: "A member" }, acts = el("div", { class: "acts" });
+        var say = function (path, body) { api(path, body).then(load, fail); };
+        if (j.mine === "ok") acts.appendChild(el("span", { class: "note", text: "You are in." }));
+        if (j.mine === "ok" || j.mine === "asked") acts.appendChild(el("button", { type: "button", class: "btn ghost small", text: j.mine === "ok" ? "Leave" : "Cancel", onclick: function () { say("/api/plan/leave", { id: j.id }); } }));
+        if (j.mine === "asked") acts.insertBefore(el("span", { class: "note", text: "Asked. " + who.name.split(" ")[0] + " decides." }), acts.firstChild);
+        if (j.mine === "invited") { acts.appendChild(el("button", { type: "button", class: "btn small", text: "Accept", onclick: function () { say("/api/plan/answer", { id: j.id, yes: true }); } })); acts.appendChild(el("button", { type: "button", class: "btn ghost small", text: "Decline", onclick: function () { say("/api/plan/answer", { id: j.id, yes: false }); } })); }
+        if (!j.mine) acts.appendChild(el("button", { type: "button", class: "btn small", text: "I want to do this", onclick: function () { say("/api/plan/ask", { id: j.id }); } }));
+        var kids = [el("div", { class: "job-who" }, avatar(who, "sm"), el("span", { text: who.name + (j.mine === "invited" ? " sent you this task" : "") })), el("b", { text: j.text }),
+          el("small", { text: [j.price ? euroOf(j.price) + " each" : "Price not set", j.spots ? j.taken + " of " + j.spots + " people" : "", j.due ? "Day: " + dateLabel(j.due) : ""].filter(Boolean).join(". ") })];
+        if (j.photo) kids.push(el("img", { class: "job-img", src: "/api/taskphoto?id=" + j.id, alt: "", loading: "lazy" }));
+        if (j.link) kids.push(el("a", { href: j.link, target: "_blank", rel: "noopener noreferrer nofollow", text: shortLink(j.link) }));
+        kids.push(acts);
+        jl.appendChild(el.apply(null, ["div", { class: "job" }].concat(kids)));
+      });
+      jb.appendChild(el("section", { class: "card plan-card" }, el("div", { class: "today-head" }, el("h2", { text: "Jobs from your network" }), el("span", { class: "note", text: "Tasks people you follow want help with" })), jl));
+    }
+
+    /* ideas from your door: one tap adds it as your own task for today */
+    var ideas = (S.lessons || []).filter(function (l) { return l.topic !== "General"; }), il = $("idea-list");
+    $("plan-ideas").hidden = !ideas.length; il.textContent = "";
+    ideas.forEach(function (l) { il.appendChild(el("button", { type: "button", class: "chip idea", text: "+ " + l.title, onclick: function () { api("/api/task", { text: l.title, due: S.today }).then(function () { setStatus("Added for today: " + l.title + "."); return load(); }, fail); } })); });
+  }
+  (function () {
+    var tabs = document.querySelectorAll(".tab");
+    for (var i = 0; i < tabs.length; i++) tabs[i].addEventListener("click", function (ev) { planTab = ev.currentTarget.getAttribute("data-tab"); renderPlan(); });
+    $("plan-add").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var text = $("plan-text").value.trim();
+      if (!text) { $("plan-text").focus(); return; }
+      api("/api/task", { text: text, due: $("plan-due").value || S.today, repeat: newDays, goal: $("plan-goal").value || null }).then(function () {
+        $("plan-text").value = ""; newDays = []; setStatus(""); return load();
+      }, fail);
+    });
+  })();
+
+  /* the panel of one task: change it, add a link or photo, and get people for it */
+  var sheetTask = null;
+  function openSheet(t) { sheetTask = t; popBack = document.activeElement; renderSheet(); $("tsheet").hidden = false; syncShade(); $("ts-close").focus(); }
+  function closeSheet() { if ($("tsheet").hidden) return; $("tsheet").hidden = true; sheetTask = null; syncShade(); }
+  $("ts-close").addEventListener("click", closeSheet);
+  function renderSheet() {
+    var t = sheetTask; if (!t) return;
+    var cur = S.track.tasks.filter(function (x) { return x.id === t.id; })[0]; if (cur) t = sheetTask = cur;
+    var b = $("ts-body"); b.textContent = "";
+    var days = t.repeat.slice();
+    var title = el("input", { maxlength: "140", value: t.text, "aria-label": "Task" });
+    var due = el("input", { type: "date", value: t.due });
+    var chips = el("span", { class: "daychips" });
+    var draw = function () { renderDayChips(chips, days, function (d) { var at = days.indexOf(d); if (at > -1) days.splice(at, 1); else days.push(d); draw(); }); };
+    draw();
+    var goal = el("select"); goalOptions(goal, t.goal);
+    var link = el("input", { maxlength: "200", value: t.link, placeholder: "https://", autocapitalize: "none", spellcheck: "false" });
+    var spots = el("input", { type: "number", min: "0", max: "20", step: "1", value: t.spots ? String(t.spots) : "", placeholder: "0" });
+    var price = el("input", { type: "text", inputmode: "decimal", value: t.price ? String(t.price / 100) : "", placeholder: "Example: 25" });
+    var finished = t.result !== null && !t.repeat.length;
+    if (finished) { spots.disabled = true; price.disabled = true; }
+    b.appendChild(el("label", { class: "field" }, el("span", { class: "label", text: "Task" }), title));
+    b.appendChild(el("div", { class: "pair" }, el("label", { class: "field" }, el("span", { class: "label", text: "Day" }), due), el("label", { class: "field" }, el("span", { class: "label", text: "Goal" }), goal)));
+    b.appendChild(el("div", { class: "field" }, el("span", { class: "label", text: "Every week on (for a routine)" }), chips));
+    b.appendChild(el("label", { class: "field" }, el("span", { class: "label", text: "Link (a video, a document, a shop)" }), link));
+    var phRow = el("div", { class: "ts-photo" });
+    if (t.photo) phRow.appendChild(el("img", { src: "/api/taskphoto?id=" + t.id + "&v=" + Date.now(), alt: "Photo of this task" }));
+    var file = el("input", { type: "file", accept: "image/*" });
+    file.addEventListener("change", function () {
+      var f = file.files && file.files[0]; if (!f) return;
+      setStatus("Uploading the photo…");
+      shrink(f).then(function (r) { var fd = new FormData(); fd.append("id", t.id); fd.append("w", r.w); fd.append("h", r.h); fd.append("file", r.blob, "task.jpg"); return postForm("/api/plan/photo", fd); })
+        .then(function () { setStatus("Photo added."); return load(); }).then(renderSheet, fail);
+    });
+    phRow.appendChild(el("label", { class: "btn ghost small file-btn", text: t.photo ? "Change photo" : "Add a photo" }, file));
+    if (t.photo) phRow.appendChild(el("button", { type: "button", class: "btn ghost small", text: "Remove photo", onclick: function () { api("/api/plan/photo/remove", { id: t.id }).then(load).then(renderSheet, fail); } }));
+    b.appendChild(phRow);
+
+    b.appendChild(el("h3", { class: "ts-sub", text: "Get people for this task" }));
+    b.appendChild(el("p", { class: "note", text: "Say how many people you need and what you pay each. People who follow you can say yes. You decide who does it. You can change the price until the task is done." }));
+    b.appendChild(el("div", { class: "pair" }, el("label", { class: "field" }, el("span", { class: "label", text: "People needed" }), spots), el("label", { class: "field" }, el("span", { class: "label", text: "Price per person (€)" }), price)));
+    var hs = helpersOf(t.id);
+    if (hs.length) {
+      var hl = el("div", { class: "helpers" });
+      hs.forEach(function (h) {
+        var p = person(h[1]) || { id: h[1], name: "A member" }, acts = el("span", { class: "acts" });
+        if (h[2] === "asked") { acts.appendChild(el("button", { type: "button", class: "btn small", text: "Accept", onclick: function () { api("/api/plan/answer", { id: t.id, member: h[1], yes: true }).then(load).then(renderSheet, fail); } })); acts.appendChild(el("button", { type: "button", class: "btn ghost small", text: "Decline", onclick: function () { api("/api/plan/answer", { id: t.id, member: h[1], yes: false }).then(load).then(renderSheet, fail); } })); }
+        else acts.appendChild(el("button", { type: "button", class: "btn ghost small", text: "Remove", onclick: function () { api("/api/plan/leave", { id: t.id, member: h[1] }).then(load).then(renderSheet, fail); } }));
+        hl.appendChild(el("div", { class: "wrow" }, avatar(p, "sm"), el("span", { class: "wtxt" }, el("b", { text: p.name }), el("small", { text: h[2] === "ok" ? "Does it" : (h[2] === "asked" ? "Wants to do it" : "Sent, waiting for a yes") })), acts));
+      });
+      b.appendChild(hl);
+    }
+    /* send it to someone who follows you */
+    var fol = (S.me.followerIds || []).map(person).filter(Boolean).filter(function (p) { return !hs.some(function (h) { return h[1] === p.id; }); });
+    if (fol.length && !finished) {
+      var who = el("select", { "aria-label": "Send to" }); who.appendChild(el("option", { value: "", text: "Send to someone who follows you" }));
+      fol.forEach(function (p) { who.appendChild(el("option", { value: String(p.id), text: p.name + (p.username ? " (@" + p.username + ")" : "") })); });
+      b.appendChild(el("div", { class: "addrow" }, who, el("button", { type: "button", class: "btn ghost", text: "Send", onclick: function () {
+        if (!who.value) return;
+        api("/api/plan/invite", { id: t.id, member: Number(who.value) }).then(function () { setStatus("Sent. They see it under My work."); return load(); }).then(renderSheet, fail);
+      } })));
+    } else if (!fol.length && !finished) b.appendChild(el("p", { class: "note", text: "Nobody follows you yet. People who accept your card can get your tasks." }));
+
+    var save = el("button", { type: "button", class: "btn", text: "Save" });
+    save.addEventListener("click", function () {
+      api("/api/plan/edit", { id: t.id, text: title.value, due: due.value, repeat: days, goal: goal.value || null, link: link.value, spots: spots.value || 0, price: price.value }).then(function () { setStatus("Saved."); closeSheet(); return load(); }, fail);
+    });
+    var del = el("button", { type: "button", class: "btn ghost", text: "Delete task" });
+    del.addEventListener("click", function () { if (del.getAttribute("data-sure") !== "1") { del.setAttribute("data-sure", "1"); del.textContent = "Press again to delete"; return; } api("/api/task/delete", { id: t.id }).then(function () { closeSheet(); return load(); }, fail); });
+    var post = el("button", { type: "button", class: "btn ghost", text: "Post in the chat" });
+    post.addEventListener("click", function () {
+      var n = Number(spots.value) || 1, pr = price.value.trim();
+      api("/api/plan/edit", { id: t.id, text: title.value, due: due.value, repeat: days, goal: goal.value || null, link: link.value, spots: n, price: pr }).then(function () {
+        closeSheet(); return load();
+      }).then(function () {
+        openHomeRoom(rank() >= 1 ? "roomone" : "start"); pickTag = "Job"; renderTagRows();
+        $("compose-text").value = "I'm looking for " + n + (n === 1 ? " person" : " people") + " for: " + title.value.trim() + "." + (pr ? " €" + pr + " each." : "") + " Accept my card and say yes under My work."; grow(); $("compose-text").focus();
+      }, fail);
+    });
+    b.appendChild(el("div", { class: "acts ts-acts" }, save, post, del));
+  }
   function renderTrackers() {
     var week = lastDates(7), month = lastDates(30), M = S.track.money;
     var s7 = avg(week, "sleep"), s30 = avg(month, "sleep");
@@ -1234,8 +1470,7 @@
       quiz = null;
       return load().then(function () {
         go("training");
-        var nx = nextLesson();
-        setStatus("Your door: " + doorName(key) + "." + (nx ? " Start with: " + nx.title + "." : ""));
+        setStatus("Your door: " + doorName(key) + ". Add your first task, or take one from Ideas for your door.");
       });
     }, fail);
   }
@@ -1243,6 +1478,7 @@
     var asking = !!quiz || !S.me.door;
     $("door-quiz").hidden = !asking; $("task-page").hidden = asking;
     if (asking) { $("lesson-empty").hidden = true; if (!quiz) quiz = { i: 0, score: {}, picked: [] }; renderQuiz(); return; }
+    renderPlan();
     var dn = $("door-now"); dn.textContent = "";
     if (S.me.door) dn.appendChild(el("span", null, "Your door: ", el("b", { text: doorName(S.me.door) }), ". "));
     dn.appendChild(el("button", { type: "button", class: "linkbtn", text: S.me.door ? "Change door" : "Pick a door", onclick: startQuiz }));
@@ -1268,7 +1504,7 @@
           el("span", { class: "tl-t" }, el("b", { text: l.title }), el("small", { text: [l.done ? "Done" : (next && l.id === next.id ? "Next up" : "Open"), minsText(l.mins).toLowerCase()].filter(Boolean).join(", ") })))));
     });
     if (S.lessons.length) box.appendChild(rows);
-    $("lesson-empty").hidden = S.lessons.length > 0;
+    $("lesson-empty").hidden = true;
     $("lesson-empty").textContent = "No tasks yet. The first one is on its way.";
   }
   function showLesson() {
