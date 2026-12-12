@@ -8,16 +8,18 @@ const COMPANY = "Hanssens Cornerstone Capital";
 const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital, Vlissingen, the Netherlands, KvK 98133438";
 const CONTACT = "hanssenscornerstone@outlook.com";
 const SUB_OK = ["active", "trialing", "past_due"];
-const TOPICS = ["General", "Ecom", "Brand", "Cold calling", "Closing", "Freelance", "Developer", "Crypto"];
-const TOPIC_NAMES = { General: "Everyone", Ecom: "Dropshipping", Brand: "Build a brand", "Cold calling": "Cold calling", Closing: "Closing", Freelance: "Freelance", Developer: "Developer", Crypto: "Crypto work" };
+const TOPICS = ["General", "Ecom", "Brand", "Cold calling", "Closing", "Affiliate", "Content", "Freelance", "Developer", "Crypto"];
+const TOPIC_NAMES = { General: "Everyone", Ecom: "Dropshipping", Brand: "Branded store", "Cold calling": "Cold calling", Closing: "Closing", Freelance: "Freelance", Developer: "Webshops", Crypto: "Crypto work", Affiliate: "Affiliate", Content: "Content" };
 /** The doors: the first choice on the tasks page. Each door shows the general tasks and its own. */
 const DOORS = {
   dropship: { name: "Dropshipping", line: "Sell a product online without keeping stock.", topics: ["General", "Ecom"] },
-  brand: { name: "Build a brand", line: "Make your own brand and sell your own products.", topics: ["General", "Brand"] },
+  brand: { name: "Branded store", line: "Your own brand and store, with products from a supplier.", topics: ["General", "Brand"] },
   coldcall: { name: "Cold calling", line: "Call businesses and book appointments for them.", topics: ["General", "Cold calling"] },
   closing: { name: "Closing", line: "Close sales calls for a business, for a share of each sale.", topics: ["General", "Closing"] },
+  affiliate: { name: "Affiliate", line: "Earn a share of each sale you bring in with your own link.", topics: ["General", "Affiliate"] },
+  content: { name: "Content", line: "Make videos and posts, for your own page or paid by brands.", topics: ["General", "Content"] },
   freelance: { name: "Freelance", line: "Sell one skill: design, video, writing or social media.", topics: ["General", "Freelance"] },
-  developer: { name: "Developer", line: "Build websites or apps for businesses.", topics: ["General", "Developer"] },
+  developer: { name: "Webshops", line: "Build webshops and websites for businesses.", topics: ["General", "Developer"] },
   crypto: { name: "Crypto work", line: "Paid work for crypto projects. No trading, no investing.", topics: ["General", "Crypto"] },
   other: { name: "Something else", line: "Your own idea. Start with the basics and ask the room.", topics: ["General"] },
 };

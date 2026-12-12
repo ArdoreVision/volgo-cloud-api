@@ -794,3 +794,16 @@ html.in body{font-size:15px;line-height:1.45}
 .b30-top b{font-family:var(--display);font-size:clamp(22px,3vw,30px);font-weight:400;line-height:1.15}
 .big30 .runbar{margin:0}
 .b30-acts{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+
+/* quiz answers as square blocks, side by side and under each other */
+.quiz-a.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.quiz-a.tiles.big{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tile-q{display:grid;align-content:center;justify-items:center;gap:8px;aspect-ratio:1/1;padding:16px;text-align:center}
+.tile-q b{font-family:var(--display);font-size:clamp(18px,2.2vw,24px);font-weight:400;line-height:1.1}
+.tile-q span{font-size:13px;color:var(--soft);line-height:1.3}
+.tile-q:hover b,.tile-q:focus-visible b{color:var(--lit)}
+@media (max-width:760px){.quiz-a.tiles,.quiz-a.tiles.big{grid-template-columns:repeat(2,minmax(0,1fr))}.tile-q{padding:12px}}
+.quiz-a.tiles.big{grid-template-columns:repeat(3,minmax(0,1fr));max-width:640px}
+@media (max-width:760px){.quiz-a.tiles.big{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tile-q b{font-size:clamp(16px,1.55vw,21px);max-width:100%;overflow-wrap:anywhere}
+@media (max-width:760px){.tile-q b{font-size:18px}}

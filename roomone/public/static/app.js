@@ -1480,24 +1480,28 @@
   function lessonNo(l) { return S.lessons.indexOf(l) + 1; }
   function minsText(m) { return m ? "About " + m + (m === 1 ? " minute" : " minutes") : ""; }
   /* ---------- the doors: one minute of buttons, then pick the first door you open ---------- */
+  /* Each answer: the word, one short line, and how much it points to each door. */
   var QUIZ = [
-    { q: "What do you like most?", a: [
-      ["Talking to people", { coldcall: 3, closing: 3 }], ["Making things look good", { brand: 3, freelance: 3 }],
-      ["Building with tech", { developer: 4, crypto: 1 }], ["Products and shops", { dropship: 3, brand: 2 }], ["Online money and new tech", { crypto: 3, developer: 1 }]] },
+    { q: "Which system do you want to build?", note: "Pick the one that speaks to you most. One is best.", tiles: true, a: [
+      ["Dropshipping", { dropship: 8 }, "Sell products without stock"], ["Branded store", { brand: 8 }, "Your own brand, products from a supplier"],
+      ["Webshops", { developer: 8 }, "Build shops and sites for others"], ["Closing", { closing: 8 }, "Close sales calls"],
+      ["Cold calling", { coldcall: 8 }, "Call and book meetings"], ["Affiliate", { affiliate: 8 }, "Earn per sale with your link"],
+      ["Content", { content: 8 }, "Make videos and posts"], ["Freelance", { freelance: 8 }, "Sell one skill"],
+      ["Crypto", { crypto: 8 }, "Work for crypto projects"]] },
     { q: "How do you like to work?", a: [
-      ["On the phone and in calls", { coldcall: 3, closing: 3 }], ["Alone, behind a screen", { developer: 2, freelance: 2, dropship: 2 }],
-      ["Making content", { brand: 3, freelance: 2 }], ["A bit of everything", { dropship: 1, freelance: 1, closing: 1 }]] },
-    { q: "How much money can you put in to start?", a: [
-      ["Nothing, €0", { coldcall: 3, closing: 3, freelance: 2 }], ["Under €100", { freelance: 2, developer: 2, crypto: 1 }],
-      ["€100 to €500", { dropship: 3, brand: 1 }], ["More than €500", { brand: 3, dropship: 2 }]] },
+      ["Calls", { coldcall: 2, closing: 2 }, "On the phone, talking"], ["Behind a screen", { developer: 2, freelance: 1, dropship: 2, affiliate: 1 }, "Alone, focused"],
+      ["Making content", { content: 2, brand: 2, affiliate: 1 }, "Videos, photos, posts"], ["A bit of all", { dropship: 1, freelance: 1, closing: 1 }, "Mix it up"]] },
+    { q: "Money to start?", a: [
+      ["\u20ac0", { coldcall: 2, closing: 2, affiliate: 2, content: 1, freelance: 1 }, "Nothing at all"], ["Under \u20ac100", { freelance: 1, developer: 1, content: 1, crypto: 1 }, "A little"],
+      ["\u20ac100 to \u20ac500", { dropship: 2, brand: 1 }, "Some"], ["More", { brand: 2, dropship: 1 }, "More than \u20ac500"]] },
     { q: "What can you already do?", a: [
-      ["Sell and convince", { closing: 4, coldcall: 2 }], ["Design, video or writing", { freelance: 4, brand: 2 }],
-      ["Code or build websites", { developer: 4 }], ["Nothing yet, I learn fast", { coldcall: 2, dropship: 2, crypto: 1 }]] },
-    { q: "When do you want your first euro?", a: [
-      ["Today or this week", { coldcall: 3, freelance: 2, closing: 2 }], ["Within a month", { dropship: 2, developer: 2, crypto: 2 }],
-      ["I build for the long run", { brand: 3, developer: 1 }]] },
-    { q: "How many hours a day can you give?", a: [
-      ["1 to 2 hours", { freelance: 2, crypto: 2 }], ["3 to 5 hours", { dropship: 2, coldcall: 2, developer: 1 }], ["6 hours or more", { closing: 2, brand: 2, developer: 2 }]] }
+      ["Sell", { closing: 2, coldcall: 1 }, "Talk and convince"], ["Create", { content: 2, freelance: 1, brand: 1 }, "Design, video, writing"],
+      ["Build", { developer: 2 }, "Code or websites"], ["Nothing yet", { coldcall: 1, affiliate: 1, dropship: 1 }, "I learn fast"]] },
+    { q: "First euro when?", a: [
+      ["This week", { coldcall: 2, closing: 2, freelance: 1, content: 1 }, "As fast as I can"], ["This month", { dropship: 1, developer: 1, affiliate: 1, crypto: 1 }, "Within a month"],
+      ["Long run", { brand: 2, content: 1 }, "I build something big"]] },
+    { q: "Hours a day?", a: [
+      ["1 to 2", { freelance: 1, crypto: 1, affiliate: 1 }, "Next to work or school"], ["3 to 5", { dropship: 1, coldcall: 1, content: 1 }, "Half days"], ["6+", { closing: 1, brand: 1, developer: 1 }, "Full days"]] }
   ];
   var quiz = null;
   function doorName(k) { var d = (S.doors || []).filter(function (x) { return x.key === k; })[0]; return d ? d.name : ""; }
@@ -1512,12 +1516,14 @@
       var bar = el("div", { class: "meter quiz-meter", "aria-hidden": "true" }, el("i")); bar.firstChild.style.width = (quiz.i / QUIZ.length * 100) + "%";
       box.appendChild(bar);
       box.appendChild(el("h1", { class: "quiz-q", text: Q.q }));
-      var answers = el("div", { class: "quiz-a" });
+      if (Q.note) box.appendChild(el("p", { class: "note", text: Q.note }));
+      var answers = el("div", { class: "quiz-a tiles" + (Q.tiles ? " big" : "") });
       Q.a.forEach(function (x) {
-        answers.appendChild(el("button", { type: "button", class: "quiz-btn", text: x[0], onclick: function () {
+        answers.appendChild(el("button", { type: "button", class: "quiz-btn tile-q" }, el("b", { text: x[0] }), x[2] ? el("span", { text: x[2] }) : null));
+        answers.lastChild.addEventListener("click", function () {
           for (var k in x[1]) quiz.score[k] = (quiz.score[k] || 0) + x[1][k];
           quiz.picked.push(x[0]); quiz.i++; renderQuiz(); window.scrollTo(0, 0);
-        } }));
+        });
       });
       box.appendChild(answers);
       if (quiz.i > 0) box.appendChild(el("button", { type: "button", class: "back", text: "Back", onclick: function () { quiz = { i: 0, score: {}, picked: [] }; renderQuiz(); } }));
