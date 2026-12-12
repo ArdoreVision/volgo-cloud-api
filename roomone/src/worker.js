@@ -915,12 +915,14 @@ function appPage(m, env) {
 
     <section class="view" id="v-training" hidden>
       <div id="door-quiz" hidden></div>
+      <div id="setup-box" hidden></div>
       <div id="task-page">
         <div class="big30" id="big30">
           <div class="b30-top"><span class="label" id="b30-label">The Big 30</span><b id="b30-day"></b><span class="note" id="b30-sub"></span></div>
           <div class="runbar" aria-hidden="true"><i id="b30-fill"></i></div>
           <div class="b30-acts"><button type="button" class="btn small" id="b30-start">Open #start</button><span class="note" id="b30-streak"></span></div>
         </div>
+        <div class="card plan-sum" id="plan-card" hidden></div>
         <div class="plan-head">
           <h1>My work</h1>
           <p class="door-now" id="door-now"></p>
@@ -1365,7 +1367,7 @@ async function apiState(env, m) {
   const yearStart = td.slice(0, 4) + "-01-01";
   const [dailyRows, taskRows, moneyRows, moneySums, goalRows, checkRows, helperRows, jobRows] = await Promise.all([
     DB.prepare("SELECT date, up, gm, did, num, sleep, sport_min, sport_what, work_h FROM daily WHERE member = ? AND date >= ? ORDER BY date").bind(m.id, addDays(td, -89)).all(),
-    DB.prepare("SELECT id, text, made, done, due, repeat, goal, link, photo, spots, price, result FROM tasks WHERE member = ? AND (result IS NULL OR repeat IS NOT NULL OR COALESCE(done, due, made) >= ?) ORDER BY COALESCE(due, made), id LIMIT 1000").bind(m.id, addDays(yearStart, -7)).all(),
+    DB.prepare("SELECT id, text, made, done, due, repeat, goal, link, photo, spots, price, result, at, kind FROM tasks WHERE member = ? AND (result IS NULL OR repeat IS NOT NULL OR COALESCE(done, due, made) >= ?) ORDER BY COALESCE(due, made), id LIMIT 1000").bind(m.id, addDays(yearStart, -7)).all(),
     DB.prepare("SELECT id, date, kind, cents, note FROM money WHERE member = ? AND date >= ? ORDER BY date DESC, id DESC LIMIT 500").bind(m.id, monthStart).all(),
     DB.prepare("SELECT (date >= ?2) AS cur, kind, SUM(cents) AS cents FROM money WHERE member = ?1 AND date >= ?3 GROUP BY cur, kind").bind(m.id, monthStart, lastStart).all(),
     DB.prepare("SELECT id, title, period, done FROM goals WHERE member = ? ORDER BY id LIMIT 200").bind(m.id).all(),
@@ -1386,7 +1388,7 @@ async function apiState(env, m) {
   const track = {
     daily,
     tasks: taskRows.results.map((t) => ({ id: t.id, text: t.text, made: t.made, done: t.done, due: t.due || t.made, repeat: daysOf(t.repeat), goal: t.goal || null,
-      link: t.link || "", photo: !!t.photo, spots: t.spots || 0, price: t.price || 0, result: t.result === null || t.result === undefined ? null : t.result })),
+      link: t.link || "", photo: !!t.photo, spots: t.spots || 0, price: t.price || 0, result: t.result === null || t.result === undefined ? null : t.result, at: t.at || "", kind: t.kind || "" })),
     goals: goalRows.results.map((g) => ({ id: g.id, title: g.title, period: g.period, done: !!g.done })),
     checks: checkRows.results.map((c) => [c.task, c.date, c.ok]),
     helpers: helperRows.results.map((h) => [h.task, h.member, h.status]),
@@ -1433,6 +1435,8 @@ async function apiState(env, m) {
   };
   out.me.email = m.email;
   out.me.door = DOORS[m.door] ? m.door : "";
+  out.me.plan = m.plan ? objOf(m.plan) : null;
+  out.me.setup = !!m.setup;
   out.me.username = m.username || "";
   out.me.builds = m.builds || ""; out.me.seeking = m.seeking || ""; out.me.offering = m.offering || "";
   out.me.bio = m.bio || ""; out.me.skills = listOf(m.skills); out.me.socials = objOf(m.socials); out.me.av = m.avatar || 0; out.me.private = !!m.private;
@@ -1628,6 +1632,8 @@ async function markGm(env, m, roomId, text) {
   if (had && had.gm) return {};
   const hm = clockNow(), onTime = gmOnTime(hm, m.wake) ? 1 : 0, d = dayNumber(m.start, td);
   const ops = [DB.prepare("INSERT INTO daily (member, date, up, gm, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT(member, date) DO UPDATE SET up = excluded.up, gm = excluded.gm").bind(m.id, td, onTime, hm, Date.now())];
+  // The GM task in My work: done when on time, not done when late.
+  ops.push(DB.prepare("INSERT INTO task_checks (task, date, ok) SELECT id, ?, ? FROM tasks WHERE member = ? AND kind = 'gm' ON CONFLICT(task, date) DO UPDATE SET ok = excluded.ok").bind(td, onTime, m.id));
   if (d >= 1 && d <= 30) ops.push(DB.prepare("UPDATE logs SET up = ? WHERE member = ? AND day = ?").bind(onTime, m.id, d));
   await DB.batch(ops);
   return { gm: hm, onTime: !!onTime };
@@ -1784,7 +1790,8 @@ async function handleApi(req, env, url, m) {
   }
   if (path === "/api/door") {
     if (!Object.prototype.hasOwnProperty.call(DOORS, b.door)) return json({ error: "Pick one of the doors." }, 400);
-    await DB.prepare("UPDATE members SET door = ? WHERE id = ?").bind(b.door, m.id).run();
+    // A new system gets a new plan; the daily routine stays.
+    await DB.prepare("UPDATE members SET door = ?, plan = CASE WHEN door = ? THEN plan ELSE NULL END WHERE id = ?").bind(b.door, b.door, m.id).run();
     return json({ ok: true });
   }
   if (path === "/api/task" || path === "/api/plan/edit") {
@@ -1805,14 +1812,17 @@ async function handleApi(req, env, url, m) {
     if (!Number.isInteger(spots) || spots < 0 || spots > 20) return json({ error: "Ask for 0 to 20 people." }, 400);
     const price = b.price === undefined ? (t ? t.price || 0 : 0) : euroCents(b.price);
     if (Number.isNaN(price)) return json({ error: "Give the price as a number, like 25 or 25.50." }, 400);
+    const at = b.at === undefined ? (t ? t.at : null) : (b.at || null);
+    if (at && !/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) return json({ error: "Give the time like 07:30." }, 400);
     if (t && t.result !== null && (price !== (t.price || 0) || spots !== (t.spots || 0))) return json({ error: "This task is finished. The price and people can not change any more." }, 409);
     if (edit) {
-      await DB.prepare("UPDATE tasks SET text = ?, due = ?, repeat = ?, goal = ?, link = ?, spots = ?, price = ? WHERE id = ?").bind(text, due, repeat, goal, link, spots || null, price || null, t.id).run();
+      await DB.prepare("UPDATE tasks SET text = ?, due = ?, repeat = ?, goal = ?, link = ?, spots = ?, price = ?, at = ? WHERE id = ?").bind(text, due, repeat, goal, link, spots || null, price || null, at, t.id).run();
+      if (t.kind === "gm" && at && m.setup) await DB.prepare("UPDATE members SET wake = ? WHERE id = ? AND setup = 1").bind(at, m.id).run();
       return json({ ok: true });
     }
     const open = await DB.prepare("SELECT COUNT(*) AS c FROM tasks WHERE member = ? AND result IS NULL").bind(m.id).first();
     if (open && open.c >= 300) return json({ error: "Three hundred open tasks is the limit. Finish some first." }, 409);
-    const r = await DB.prepare("INSERT INTO tasks (member, text, made, due, repeat, goal, link, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(m.id, text, today(), due, repeat, goal, link, Date.now()).run();
+    const r = await DB.prepare("INSERT INTO tasks (member, text, made, due, repeat, goal, link, at, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(m.id, text, today(), due, repeat, goal, link, at, Date.now()).run();
     return json({ ok: true, id: r.meta.last_row_id });
   }
   if (path === "/api/task/done" || path === "/api/plan/check") {
@@ -1848,6 +1858,42 @@ async function handleApi(req, env, url, m) {
     const t = await ownTask(env, m, b.id);
     if (!t) return json({ error: "That task is not there." }, 404);
     if (t.photo) await DB.batch([DB.prepare("UPDATE tasks SET photo = NULL WHERE id = ?").bind(t.id), DB.prepare("DELETE FROM photos WHERE id = ?").bind(t.photo)]);
+    return json({ ok: true });
+  }
+  if (path === "/api/plan/about") {
+    // The plan for your system: a few short answers, kept as they are written.
+    const given = b.plan && typeof b.plan === "object" ? b.plan : {}, plan = {};
+    for (const k of Object.keys(given).slice(0, 12)) {
+      if (!/^[a-z]{2,20}$/.test(k)) continue;
+      const v = String(given[k] || "").trim().replace(/\s+/g, " ");
+      if (v.length > 200) return json({ error: "Keep each answer under 200 letters." }, 400);
+      if (v) plan[k] = v;
+    }
+    if (!plan.line) return json({ error: "Write your plan in one line first." }, 400);
+    await DB.prepare("UPDATE members SET plan = ? WHERE id = ?").bind(JSON.stringify(plan), m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/plan/routine") {
+    // The daily routine: GM at your time first, then up to ten tasks with a time, every day.
+    const list = Array.isArray(b.tasks) ? b.tasks : [], wake = String(b.wake || m.wake || "");
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(wake)) return json({ error: "Give your GM time like 07:00." }, 400);
+    const rows = [];
+    for (const x of list) {
+      const text = String((x && x.text) || "").trim().replace(/\s+/g, " "), at = String((x && x.at) || "");
+      if (!text) continue;
+      if (text.length > 140) return json({ error: "Keep each task under 140 letters." }, 400);
+      if (at && !/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) return json({ error: "Give each time like 09:30." }, 400);
+      rows.push([text, at || null]);
+    }
+    if (rows.length > 10) return json({ error: "Ten daily tasks at most. Keep it doable." }, 400);
+    const td = today(), now = Date.now(), all = "1,2,3,4,5,6,7", ops = [];
+    const gm = await DB.prepare("SELECT id FROM tasks WHERE member = ? AND kind = 'gm'").bind(m.id).first();
+    if (gm && !m.setup) ops.push(DB.prepare("UPDATE tasks SET at = ? WHERE id = ?").bind(wake, gm.id));
+    else ops.push(DB.prepare("INSERT INTO tasks (member, text, made, due, repeat, at, kind, ts) VALUES (?, 'Say GM in #start', ?, ?, ?, ?, 'gm', ?)").bind(m.id, td, td, all, wake, now));
+    for (const [text, at] of rows) ops.push(DB.prepare("INSERT INTO tasks (member, text, made, due, repeat, at, ts) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(m.id, text, td, td, all, at, now));
+    // The time is set once here; after that GM time follows the first setup.
+    ops.push(DB.prepare("UPDATE members SET setup = 1, wake = CASE WHEN setup = 0 THEN ? ELSE wake END WHERE id = ?").bind(wake, m.id));
+    await DB.batch(ops);
     return json({ ok: true });
   }
   if (path === "/api/plan/goal") {
