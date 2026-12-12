@@ -2,7 +2,7 @@
 
 const TZ = "Europe/Amsterdam";
 const COOKIE = "ro_s";
-const PRICE_CENTS = 3000;
+const PRICE_CENTS = 10000;
 const SESSION_DAYS = 30;
 const COMPANY = "Hanssens Cornerstone Capital";
 const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital, Vlissingen, the Netherlands, KvK 98133438";
@@ -349,7 +349,7 @@ function whatPage(m, free, until, ref) {
   <p>We look at your thirty days: the days you filled in and your GMs. When you made it, Room One opens. That is the room with everyone who finished, a place for wins, teams to build with and direct messages. From there, further rooms open by invitation.</p>
 
   <h2>What it costs</h2>
-  <p>${free ? (until ? `Room One is free until ${until}. Join before that day and your account stays free for good. From ${until} it costs €30 a month from day one.` : "Room One is free right now.") : "Room One costs €30 a month from day one. You can cancel any month."}</p>
+  <p>${free ? (until ? `Room One is free until ${until}. Join before that day and your account stays free for good. From ${until} it costs €100 a month from day one.` : "Room One is free right now.") : "Room One costs €100 a month from day one. You can cancel any month."}</p>
 
   <h2>What it is not</h2>
   <p>Room One does not promise that you will earn money, and nothing here is financial advice. It gives you a system and people. The work is yours.</p>
@@ -375,7 +375,7 @@ const joinSteps = (on) => `<ol class="steps" aria-label="Three steps">${["Your e
 const hidden = (v, names) => names.map((n) => `<input type="hidden" name="${n}" value="${esc(v[n])}">`).join("");
 const refLine = (v) => (v.refName ? `<p class="invited">Invited by ${esc(v.refName)}</p>` : "");
 const errLine = (error) => (error ? `<p class="err" role="alert">${esc(error)}</p>` : "");
-const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join before then and your account stays free for good.` : "Free, for good.") : "Membership is €30 a month, from day one. You pay after you confirm your email.");
+const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join before then and your account stays free for good.` : "Free, for good.") : "Membership is €100 a month, from day one. You pay after you confirm your email.");
 
 /** Step 1 of 3: the email. */
 function joinEmailPage(error, v, until, free) {
@@ -456,7 +456,7 @@ function verifyPage(m, note, devLink) {
   <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
 }
 function payPage(m, note) {
-  return authPage("One step left", no(m.id), `<p class="lead">Membership is €30 a month, from day one. Cancel any month.</p>
+  return authPage("One step left", no(m.id), `<p class="lead">Membership is €100 a month, from day one. Cancel any month.</p>
   ${m.level >= 2 ? '<p class="lead">You are invited. The next room opens when your membership starts.</p>' : ""}
   ${note ? `<p class="err" role="alert">${esc(note)}</p>` : ""}
   <p style="margin-top:28px"><a class="btn big" href="/pay">Start my membership</a></p>
@@ -477,7 +477,7 @@ function termsPage(m, free, until, env) {
   <h2>No promise of income</h2>
   <p>Room One gives you a structure and a group. It does not promise that you will earn money, and nothing on the platform is financial, legal or tax advice. What you do with your path is your own choice and your own risk.</p>
   <h2>Price and payment</h2>
-  <p>${free ? (until ? `Room One is free until ${until}. Everyone who joins before that day keeps a free account for good. From ${until}, membership costs €30 a month from day one, paid through Stripe.` : "Room One is free right now. Everyone who joins while it is free keeps a free account for good.") : `Membership costs €30 a month from day one, paid through Stripe.${until ? ` Members who joined before ${until} keep their free account.` : ""}`}</p>
+  <p>${free ? (until ? `Room One is free until ${until}. Everyone who joins before that day keeps a free account for good. From ${until}, membership costs €100 a month from day one, paid through Stripe.` : "Room One is free right now. Everyone who joins while it is free keeps a free account for good.") : `Membership costs €100 a month from day one, paid through Stripe.${until ? ` Members who joined before ${until} keep their free account.` : ""}`}</p>
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Affiliate</h2>
@@ -812,6 +812,30 @@ function appPage(m, env) {
           <li><b>Thirty days, every day.</b> Then we look at your run, and Room One opens.</li>
         </ol>
       </details>
+      <div class="b30-intro" id="b30-intro" hidden>
+        <span class="label">Before you start</span>
+        <h1>The Big 30</h1>
+        <p class="lead">Room One is one network of people who get things done. Before you get in, you show that you belong here.</p>
+        <div class="card">
+          <h2>What you do, thirty days in a row</h2>
+          <ol class="plain-ol">
+            <li><b>Get up at your time</b> and say GM here, in #start.</li>
+            <li><b>Do the tasks</b> you set in My work, and mark them done or not done.</li>
+            <li><b>Show your work</b> here: what you did, one line is enough.</li>
+            <li><b>Do what you say.</b> Every day. No excuses.</li>
+          </ol>
+        </div>
+        <div class="card">
+          <h2>What comes after</h2>
+          <ol class="plain-ol route">
+            <li><b>The Big 30.</b> Thirty days, here in #start. This is the test.</li>
+            <li><b>Room One.</b> When you made it, the network opens: the room-one chat, wins, teams and direct messages with people who get things done.</li>
+            <li><b>Higher rooms.</b> After Room One, more opens by invitation.</li>
+          </ol>
+        </div>
+        <div class="card b30-price" id="b30-price"></div>
+        <div class="acts"><button class="btn" id="b30-go" type="button">I am in. Open the chat</button></div>
+      </div>
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <div class="lockbox" id="lockbox" hidden><b id="lock-title">Opens after your thirty days.</b><span id="lock-sub"></span><a class="btn" id="lock-pay" href="/pay" hidden>Start my membership</a></div>
       <div class="tagbar" id="tagbar" hidden>
@@ -1437,6 +1461,10 @@ async function apiState(env, m) {
   out.me.door = DOORS[m.door] ? m.door : "";
   out.me.plan = m.plan ? objOf(m.plan) : null;
   out.me.setup = !!m.setup;
+  // Everyone who has an account before the free period ends keeps it free for good.
+  out.me.freeForever = isDate(env.FREE_UNTIL) && Number.isFinite(m.created) && dateOf(m.created) < env.FREE_UNTIL;
+  out.me.until = freeUntilText(env);
+  out.me.price = PRICE_CENTS;
   out.me.username = m.username || "";
   out.me.builds = m.builds || ""; out.me.seeking = m.seeking || ""; out.me.offering = m.offering || "";
   out.me.bio = m.bio || ""; out.me.skills = listOf(m.skills); out.me.socials = objOf(m.socials); out.me.av = m.avatar || 0; out.me.private = !!m.private;

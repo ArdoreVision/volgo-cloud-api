@@ -1037,6 +1037,7 @@
   try { pinOpen = localStorage.getItem("ro_pin") !== "0"; } catch (e) { /* ignore */ }
   $("pin").addEventListener("toggle", function () { if ($("pin").hidden) return; pinOpen = $("pin").open; try { localStorage.setItem("ro_pin", pinOpen ? "1" : "0"); } catch (e) { /* ignore */ } });
   function openRoom(room) {
+    $("b30-intro").hidden = true;
     closeChat();
     showView("chat");
     chat.room = room;
@@ -1061,11 +1062,32 @@
     chat.timer = setInterval(function () { poll(false); }, 3000);
     if (!narrow()) $("compose-text").focus();
   }
+  /* The first time a new member opens #start, they read what The Big 30 is. */
+  function introSeen() { try { return localStorage.getItem("ro_b30") === "1"; } catch (e) { return false; } }
+  function showIntro(on) {
+    $("b30-intro").hidden = !on;
+    $("msgs").hidden = on; $("compose").hidden = on; $("pin").hidden = on || $("pin").hidden; $("tagbar").hidden = on || $("tagbar").hidden;
+    var bar = document.querySelector(".filterbar"); if (bar) bar.hidden = on;
+    if (on) {
+      var me = S.me, pb = $("b30-price"), eu = "\u20ac" + Math.round((me.price || 10000) / 100);
+      pb.textContent = "";
+      pb.appendChild(el("h2", { text: me.freeForever ? "Your account is free, for good" : "Your membership" }));
+      pb.appendChild(el("p", { text: me.freeForever
+        ? "You joined before " + (me.until || "1 January 2027") + ". You never pay for Room One. From " + (me.until || "1 January 2027") + ", new members pay " + eu + " a month."
+        : "Membership is " + eu + " a month. Members who joined before " + (me.until || "1 January 2027") + " keep a free account." }));
+      $("b30-intro").scrollTop = 0;
+    }
+  }
+  $("b30-go").addEventListener("click", function () {
+    try { localStorage.setItem("ro_b30", "1"); } catch (e) { /* private mode */ }
+    showIntro(false); $("msgs").scrollTop = $("msgs").scrollHeight; $("compose-text").focus();
+  });
   function openHomeRoom(id) {
     var r = ROOMS[id];
     if (!r || (r.min >= 2 && rank() < r.min)) return go("program");
     if (rank() < r.min) return lockedPage("#" + r.slug, "room:" + id);
     openRoom({ id: id, kind: "room", key: "room:" + id, glyph: "#", slug: r.slug, name: "#" + r.slug, sub: r.sub, space: "home", hash: "r/" + id, hello: r.hello });
+    if (id === "start" && rank() < 1 && !introSeen()) showIntro(true);
   }
   function openDM(p) {
     openRoom({ id: "dm:" + p.id, kind: "dm", key: "dm:" + p.id, glyph: "@", slug: p.name, name: "@" + (p.username || p.name), sub: "Only the two of you can read this.", space: "dm", hash: "dm/" + p.id,
