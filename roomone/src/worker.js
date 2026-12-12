@@ -755,6 +755,7 @@ function appPage(m, env) {
       <i class="bar-glyph" id="bar-glyph" hidden></i>
       <h1 class="bar-title" id="bar-title">My work</h1>
       <span class="bar-sub" id="bar-sub"></span>
+      <button type="button" class="bar-btn bar-dm" id="bar-dm" aria-label="Messages"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<span>Messages</span><b class="badge" id="bar-dm-n" hidden></b></button>
       <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>
     </header>
     <div class="preview" id="preview-bar" hidden><span>You see Room One as a new member in The Big 30. Locked rooms are locked for you now too.</span><button class="btn small" id="preview-stop" type="button">Stop</button></div>
@@ -1297,7 +1298,7 @@ function appPage(m, env) {
       <p class="linkbox" id="reset-box" hidden></p>
       <div class="scroll-x">
         <table class="board">
-          <thead><tr><th class="label">No.</th><th class="label">Name</th><th class="label">Email</th><th class="label">State</th><th class="label">Day</th><th class="label">Logged</th><th class="label">GM on time</th><th class="label">Level</th><th class="label">Password</th><th class="label">Account</th></tr></thead>
+          <thead><tr><th class="label">No.</th><th class="label">Name</th><th class="label">Email</th><th class="label">State</th><th class="label">Day</th><th class="label">Logged</th><th class="label">GM on time</th><th class="label">Level</th><th class="label">Message</th><th class="label">Password</th><th class="label">Account</th></tr></thead>
           <tbody id="member-rows"></tbody>
         </table>
       </div>
