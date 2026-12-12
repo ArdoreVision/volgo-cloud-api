@@ -815,8 +815,45 @@
       .forEach(function (x) { ul.appendChild(el("li", null, el("b", { text: "+" + x[1] }), " " + x[0])); });
     $("lvl-top").textContent = "Every " + per + " points is a level. " + (top ? "" : "At level " + R.top + " you move into the top room by yourself, with the others who made it there.");
   }
+  /* ---------- bringing people in ---------- */
+  function shareText() {
+    var f = S.invite && S.invite.free;
+    return "I'm in Room One: a network where you post what you need and someone who does that work picks it up. " +
+      (f ? "Free for good if you join before " + f + ". " : "") + "Join me: " + myLink();
+  }
+  function fillShare(box) {
+    box.textContent = "";
+    if (!S.me.username) return;
+    var t = encodeURIComponent(shareText());
+    box.appendChild(el("a", { class: "btn small sh-wa", href: "https://wa.me/?text=" + t, target: "_blank", rel: "noopener noreferrer", text: "WhatsApp" }));
+    box.appendChild(el("a", { class: "btn small ghost", href: "https://x.com/intent/post?text=" + t, target: "_blank", rel: "noopener noreferrer", text: "Post on X" }));
+    if (navigator.share) box.appendChild(el("button", { type: "button", class: "btn small ghost", text: "Share", onclick: function () { navigator.share({ title: "Room One", text: shareText() }).catch(function () {}); } }));
+    var cp = el("button", { type: "button", class: "btn small ghost", text: "Copy message" });
+    cp.addEventListener("click", function () { copyText(shareText(), cp); });
+    box.appendChild(cp);
+  }
+  function renderInvite() {
+    var I = S.invite, box = $("invite");
+    if (!I || !S.me.setup) { box.hidden = true; return; }
+    box.hidden = false;
+    $("inv-line").textContent = (I.free ? "Room One is free for good for everyone who joins before " + I.free + ". " : "") + "Everyone who joins through your link follows you, and you get +" + S.rules.points.referral + " points.";
+    $("inv-n").textContent = String(I.mine);
+    $("inv-n-t").textContent = (I.mine === 1 ? "person joined" : "people joined") + " through you" + (I.month ? ", " + I.month + " this month" : "");
+    var sh = box.querySelector("[data-share]"); fillShare(sh);
+    var qb = el("button", { type: "button", class: "btn small ghost", text: "QR code", onclick: function () { roadMark("link"); openQr(); } }); sh.appendChild(qb);
+    var ol = $("inv-list"); ol.textContent = "";
+    if (!I.top.length) { ol.appendChild(el("li", { class: "inv-empty" }, el("span", { class: "note", text: "Nobody yet this month. Be the first on this list." }))); return; }
+    I.top.forEach(function (p, i) {
+      var li = el("li", { class: p.id === S.me.id ? "me" : "" },
+        el("span", { class: "inv-pos", text: String(i + 1) }), avatar({ name: p.name, av: p.av }, "small"),
+        el("span", { class: "inv-who" }, el("b", { text: p.name }), p.username ? el("small", { class: "note", text: "@" + p.username }) : null),
+        el("span", { class: "inv-num", text: String(p.n) }));
+      if (p.id !== S.me.id) { li.tabIndex = 0; li.setAttribute("role", "button"); li.addEventListener("click", function () { openProfile(String(p.id)); }); li.addEventListener("keydown", function (e) { if (e.key === "Enter") openProfile(String(p.id)); }); }
+      ol.appendChild(li);
+    });
+  }
   function renderBig30() {}
-  function renderLevel() { renderRoad(); }
+  function renderLevel() { renderRoad(); renderInvite(); }
   function renderPlan() {
     if (!S || !$("plan-body")) return;
     renderBig30(); renderLevel();
@@ -1959,6 +1996,7 @@
     qrBack = document.activeElement; closePop(true);
     var link = myLink(), box = $("qr-box"); box.textContent = ""; box.appendChild(qrSvg(link));
     $("qr-name").textContent = S.me.name; $("qr-handle").textContent = "@" + S.me.username + (S.me.lv ? ", level " + S.me.lv : ""); $("qr-link").textContent = link.replace(/^https?:\/\//, "");
+    fillShare($("qrsheet").querySelector("[data-share]"));
     $("qrsheet").hidden = false; syncShade(); $("qr-copy").focus();
   }
   function closeQr() { if ($("qrsheet").hidden) return; $("qrsheet").hidden = true; syncShade(); if (qrBack && qrBack.focus && document.contains(qrBack)) qrBack.focus(); }

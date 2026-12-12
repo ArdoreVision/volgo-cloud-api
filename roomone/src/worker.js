@@ -192,6 +192,7 @@ async function stripe(env, path, params) {
 }
 /** A date like 2027-01-01 as "1 January". */
 function promoDay(d) {
+  if (!isDate(d)) return "";
   const a = d.split("-").map(Number);
   return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(Date.UTC(a[0], a[1] - 1, a[2])));
 }
@@ -965,12 +966,11 @@ function appPage(m, env) {
       <details class="pin" id="pin" hidden>
         <summary>How The Big 30 works</summary>
         <ol>
-          <li><b>Say GM here every day</b> at the time you set. That is how we see you are up.</li>
-          <li><b>Show your work here every day.</b> What you did, and your number.</li>
-          <li><b>Do not be afraid to show it.</b> Nobody judges it. We only look, so we know you are really at work.</li>
+          <li><b>Say GM here every day</b> at your time. That is how we see you are up.</li>
+          <li><b>Show your work here.</b> What you did, and your number. Nobody judges it.</li>
           <li><b>Ask for help and help others.</b> This is where you meet people.</li>
-          <li><b>Log your day on the dashboard</b> before midnight.</li>
-          <li><b>Thirty days, every day.</b> Then we look at your run, and Room One opens.</li>
+          <li><b>Tick your tasks on My work.</b> Every task done counts for your level.</li>
+          <li><b>Thirty days, every day.</b> Then you have a habit that runs on its own.</li>
         </ol>
       </details>
       <div class="b30-intro" id="b30-intro" hidden>
@@ -1117,6 +1117,18 @@ function appPage(m, env) {
             <ol class="road-list" id="road-list"></ol>
           </div>
           <details class="lvl-how"><summary>How you get points</summary><ul class="plain" id="lvl-rules"></ul><p class="note" id="lvl-top"></p></details>
+        </section>
+        <section class="invite" id="invite" aria-labelledby="inv-h" hidden>
+          <div class="inv-main">
+            <h2 id="inv-h">Bring your people</h2>
+            <p class="note" id="inv-line"></p>
+            <div class="inv-count"><b id="inv-n">0</b><span id="inv-n-t">people joined through you</span></div>
+            <div class="share" data-share></div>
+          </div>
+          <div class="inv-top">
+            <h3>Most people brought in, this month</h3>
+            <ol class="inv-list" id="inv-list"></ol>
+          </div>
         </section>
         <div class="card plan-sum" id="plan-card" hidden></div>
         <div class="plan-head">
@@ -1303,6 +1315,7 @@ function appPage(m, env) {
     <span class="pop-line" id="qr-handle"></span>
     <p class="note qr-line">Scan to join Room One and follow me.</p>
     <span class="qr-link" id="qr-link"></span>
+    <div class="share" data-share></div>
     <div class="acts"><button class="btn" id="qr-copy" type="button">Copy link</button><button class="btn ghost" id="qr-save" type="button">Save image</button><button class="btn ghost" id="qr-close" type="button">Close</button></div>
   </div>
   <div class="pop tsheet" id="tsheet" role="dialog" aria-modal="true" aria-labelledby="ts-head" hidden>
@@ -1694,6 +1707,15 @@ async function apiState(env, m) {
   out.me.followers = followers; out.me.following = following; out.me.requests = requests; out.me.followerIds = followerIds;
   out.me.work = (await DB.prepare("SELECT COUNT(*) AS c FROM work WHERE member = ?").bind(m.id).first()).c;
   out.me.helped = (await DB.prepare("SELECT COUNT(*) AS c FROM task_people tp JOIN tasks t ON t.id = tp.task WHERE tp.member = ? AND tp.status = 'ok' AND t.result = 1").bind(m.id).first()).c;
+  // Bringing people in: how many joined through you, and who brought the most this month (real members only).
+  const monthMs = Date.parse(td.slice(0, 8) + "01T00:00:00+01:00");
+  out.invite = {
+    mine: (await DB.prepare("SELECT COUNT(*) AS c FROM members WHERE referred_by = ? AND verified = 1").bind(m.id).first()).c,
+    month: (await DB.prepare("SELECT COUNT(*) AS c FROM members WHERE referred_by = ? AND verified = 1 AND created >= ?").bind(m.id, monthMs).first()).c,
+    top: (await DB.prepare(`SELECT r.id, r.name, r.username, r.avatar AS av, COUNT(*) AS n FROM members j JOIN members r ON r.id = j.referred_by
+        WHERE j.verified = 1 AND j.created >= ? AND r.status != 'blocked' GROUP BY r.id ORDER BY n DESC, MIN(j.created) LIMIT 5`).bind(monthMs).all()).results,
+    free: freeNow(env) ? promoDay(env.FREE_UNTIL || "") : "",
+  };
   out.tags = TAGS;
   if (m.admin) out.allLessons = (await DB.prepare("SELECT id, topic, title, mins FROM lessons ORDER BY COALESCE(pos, 1000), id LIMIT 500").all()).results;
   out.affiliate = affiliateOpen(env, m) ? "open" : (rank(m) >= 2 ? affDate(env) : "");
