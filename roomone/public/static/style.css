@@ -807,3 +807,20 @@ html.in body{font-size:15px;line-height:1.45}
 @media (max-width:760px){.quiz-a.tiles.big{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tile-q b{font-size:clamp(16px,1.55vw,21px);max-width:100%;overflow-wrap:anywhere}
 @media (max-width:760px){.tile-q b{font-size:18px}}
+
+/* plan and daily routine */
+#setup-box{display:grid;gap:14px;max-width:760px}
+.setup-form{gap:14px}
+.setup-form .field.wide textarea{min-height:70px}
+.routine{display:grid;gap:8px}
+.rrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rrow input[type=time]{flex:none;width:110px;padding:10px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r);color:var(--ink)}
+.rrow input:not([type=time]){flex:1;min-width:180px;padding:10px 12px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r);color:var(--ink)}
+.rrow.gm .rtext{flex:1;font-weight:600}
+.rrow .x{padding:6px 12px;background:none;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--dim);cursor:pointer}
+.plan-sum{gap:8px;margin-bottom:18px}
+.plan-sum .acts{gap:14px}
+.plan-line{font-size:17px;line-height:1.4}
+.plan-bits{display:flex;flex-wrap:wrap;gap:6px}
+.ptime{flex:none;min-width:44px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--lit)}
+.rrow input[type=time]{width:140px}

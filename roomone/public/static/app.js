@@ -652,7 +652,7 @@
       if (t.repeat.length) { if (t.repeat.indexOf(dow(date)) > -1 && date >= t.made) out.push({ t: t, date: date, ok: checkOf(t.id, date) }); }
       else if (t.due === date) out.push({ t: t, date: date, ok: t.result });
     });
-    return out;
+    return out.sort(function (a, b) { return (a.t.at || "99") < (b.t.at || "99") ? -1 : ((a.t.at || "99") > (b.t.at || "99") ? 1 : 0); });
   }
   function overdue() { return S.track.tasks.filter(function (t) { return !t.repeat.length && t.result === null && t.due < S.today; }).map(function (t) { return { t: t, date: S.today, ok: null, late: true }; }); }
   function goalOf(id) { return (S.track.goals || []).filter(function (g) { return g.id === id; })[0]; }
@@ -670,6 +670,7 @@
     return el("div", { class: "prow" + (ok === 1 ? " done" : (ok === 0 ? " miss" : "")) },
       el("button", { type: "button", class: "tick yes" + (ok === 1 ? " on" : ""), "aria-pressed": ok === 1 ? "true" : "false", "aria-label": "Done: " + t.text, title: "Done", disabled: future ? "" : null, text: "✓", onclick: function () { checkTask(t, it.date, ok === 1 ? null : true); } }),
       el("button", { type: "button", class: "tick no" + (ok === 0 ? " on" : ""), "aria-pressed": ok === 0 ? "true" : "false", "aria-label": "Not done: " + t.text, title: "Not done", disabled: future ? "" : null, text: "✕", onclick: function () { checkTask(t, it.date, ok === 0 ? null : false); } }),
+      t.at ? el("span", { class: "ptime", text: t.at }) : null,
       el("button", { type: "button", class: "ptitle", onclick: function () { openSheet(t); } }, el("b", { text: t.text }), bits.length ? el("small", { text: bits.join(". ") }) : null));
   }
   function countLine(items) { var d = items.filter(function (x) { return x.ok === 1; }).length; return items.length ? d + " of " + items.length + " done" : ""; }
@@ -771,6 +772,17 @@
   function renderPlan() {
     if (!S || !$("plan-body")) return;
     renderBig30();
+    var pc = $("plan-card"), P = S.me.plan;
+    pc.hidden = !P; pc.textContent = "";
+    if (P) {
+      var bits = (PLAN[S.me.door] || PLAN.other).filter(function (f) { return P[f[0]]; }).map(function (f) { return el("span", { class: "chip", text: f[1] + ": " + P[f[0]] }); });
+      if (P.goal) bits.push(el("span", { class: "chip", text: "Day 30: " + P.goal }));
+      pc.appendChild(el("div", { class: "today-head" }, el("span", { class: "label", text: doorName(S.me.door) + ": your plan" }),
+        el("span", { class: "acts" }, el("button", { type: "button", class: "linkbtn", text: "Edit plan", onclick: function () { editingPlan = true; renderTraining(); window.scrollTo(0, 0); } }),
+          el("button", { type: "button", class: "linkbtn", text: "Add to my day", onclick: function () { editingRoutine = true; routineDraft = null; renderTraining(); window.scrollTo(0, 0); } }))));
+      pc.appendChild(el("b", { class: "plan-line", text: P.line || "" }));
+      pc.appendChild(el.apply(null, ["div", { class: "plan-bits" }].concat(bits)));
+    }
     var tabs = document.querySelectorAll(".tab");
     for (var i = 0; i < tabs.length; i++) tabs[i].setAttribute("aria-selected", tabs[i].getAttribute("data-tab") === planTab ? "true" : "false");
     if (!$("plan-due").value) $("plan-due").value = S.today;
@@ -886,7 +898,7 @@
     var b = $("ts-body"); b.textContent = "";
     var days = t.repeat.slice();
     var title = el("input", { maxlength: "140", value: t.text, "aria-label": "Task" });
-    var due = el("input", { type: "date", value: t.due });
+    var due = el("input", { type: "date", value: t.due }), atIn = el("input", { type: "time", value: t.at || "" });
     var chips = el("span", { class: "daychips" });
     var draw = function () { renderDayChips(chips, days, function (d) { var at = days.indexOf(d); if (at > -1) days.splice(at, 1); else days.push(d); draw(); }); };
     draw();
@@ -897,7 +909,8 @@
     var finished = t.result !== null && !t.repeat.length;
     if (finished) { spots.disabled = true; price.disabled = true; }
     b.appendChild(el("label", { class: "field" }, el("span", { class: "label", text: "Task" }), title));
-    b.appendChild(el("div", { class: "pair" }, el("label", { class: "field" }, el("span", { class: "label", text: "Day" }), due), el("label", { class: "field" }, el("span", { class: "label", text: "Goal" }), goal)));
+    b.appendChild(el("div", { class: "pair" }, el("label", { class: "field" }, el("span", { class: "label", text: "Day" }), due), el("label", { class: "field" }, el("span", { class: "label", text: t.kind === "gm" ? "Your GM time" : "Time" }), atIn)));
+    b.appendChild(el("label", { class: "field" }, el("span", { class: "label", text: "Goal" }), goal));
     b.appendChild(el("div", { class: "field" }, el("span", { class: "label", text: "Every week on (for a routine)" }), chips));
     b.appendChild(el("label", { class: "field" }, el("span", { class: "label", text: "Link (a video, a document, a shop)" }), link));
     var phRow = el("div", { class: "ts-photo" });
@@ -940,7 +953,7 @@
 
     var save = el("button", { type: "button", class: "btn", text: "Save" });
     save.addEventListener("click", function () {
-      api("/api/plan/edit", { id: t.id, text: title.value, due: due.value, repeat: days, goal: goal.value || null, link: link.value, spots: spots.value || 0, price: price.value }).then(function () { setStatus("Saved."); closeSheet(); return load(); }, fail);
+      api("/api/plan/edit", { id: t.id, text: title.value, due: due.value, repeat: days, goal: goal.value || null, link: link.value, spots: spots.value || 0, price: price.value, at: atIn.value }).then(function () { setStatus("Saved."); closeSheet(); return load(); }, fail);
     });
     var del = el("button", { type: "button", class: "btn ghost", text: "Delete task" });
     del.addEventListener("click", function () { if (del.getAttribute("data-sure") !== "1") { del.setAttribute("data-sure", "1"); del.textContent = "Press again to delete"; return; } api("/api/task/delete", { id: t.id }).then(function () { closeSheet(); return load(); }, fail); });
@@ -1265,8 +1278,9 @@
     if ((!text && !shot) || !chat.room) return;
     if (taskCtx && taskCtx.draft && text === taskCtx.draft.trim() && !shot) { setStatus("Fill in the text first, then press Send."); t.focus(); return; }
     $("compose-go").disabled = true;
-    (shot ? sendPhoto(text) : api("/api/room", { id: chat.room.id, text: text, tag: chat.room.kind !== "dm" ? pickTag : "" })).then(function () {
-      t.value = ""; grow(); pickTag = ""; renderTagRows(); setStatus(""); $("msgs").scrollTop = $("msgs").scrollHeight; poll(false);
+    (shot ? sendPhoto(text) : api("/api/room", { id: chat.room.id, text: text, tag: chat.room.kind !== "dm" ? pickTag : "" })).then(function (j) {
+      if (j && j.gm) { setStatus(j.onTime ? "GM at " + j.gm + ". On time. Ticked in My work." : "GM at " + j.gm + ". Later than your time."); load().catch(function () {}); }
+      t.value = ""; grow(); pickTag = ""; renderTagRows(); if (!(j && j.gm)) setStatus(""); $("msgs").scrollTop = $("msgs").scrollHeight; poll(false);
       if (chat.room) taskDoneAt(chat.room.id);
     }, fail).then(function () { $("compose-go").disabled = false; });
   }
@@ -1488,20 +1502,6 @@
       ["Cold calling", { coldcall: 8 }, "Call and book meetings"], ["Affiliate", { affiliate: 8 }, "Earn per sale with your link"],
       ["Content", { content: 8 }, "Make videos and posts"], ["Freelance", { freelance: 8 }, "Sell one skill"],
       ["Crypto", { crypto: 8 }, "Work for crypto projects"]] },
-    { q: "How do you like to work?", a: [
-      ["Calls", { coldcall: 2, closing: 2 }, "On the phone, talking"], ["Behind a screen", { developer: 2, freelance: 1, dropship: 2, affiliate: 1 }, "Alone, focused"],
-      ["Making content", { content: 2, brand: 2, affiliate: 1 }, "Videos, photos, posts"], ["A bit of all", { dropship: 1, freelance: 1, closing: 1 }, "Mix it up"]] },
-    { q: "Money to start?", a: [
-      ["\u20ac0", { coldcall: 2, closing: 2, affiliate: 2, content: 1, freelance: 1 }, "Nothing at all"], ["Under \u20ac100", { freelance: 1, developer: 1, content: 1, crypto: 1 }, "A little"],
-      ["\u20ac100 to \u20ac500", { dropship: 2, brand: 1 }, "Some"], ["More", { brand: 2, dropship: 1 }, "More than \u20ac500"]] },
-    { q: "What can you already do?", a: [
-      ["Sell", { closing: 2, coldcall: 1 }, "Talk and convince"], ["Create", { content: 2, freelance: 1, brand: 1 }, "Design, video, writing"],
-      ["Build", { developer: 2 }, "Code or websites"], ["Nothing yet", { coldcall: 1, affiliate: 1, dropship: 1 }, "I learn fast"]] },
-    { q: "First euro when?", a: [
-      ["This week", { coldcall: 2, closing: 2, freelance: 1, content: 1 }, "As fast as I can"], ["This month", { dropship: 1, developer: 1, affiliate: 1, crypto: 1 }, "Within a month"],
-      ["Long run", { brand: 2, content: 1 }, "I build something big"]] },
-    { q: "Hours a day?", a: [
-      ["1 to 2", { freelance: 1, crypto: 1, affiliate: 1 }, "Next to work or school"], ["3 to 5", { dropship: 1, coldcall: 1, content: 1 }, "Half days"], ["6+", { closing: 1, brand: 1, developer: 1 }, "Full days"]] }
   ];
   var quiz = null;
   function doorName(k) { var d = (S.doors || []).filter(function (x) { return x.key === k; })[0]; return d ? d.name : ""; }
@@ -1511,22 +1511,20 @@
     box.textContent = "";
     if (quiz.i < QUIZ.length) {
       var Q = QUIZ[quiz.i];
-      if (quiz.i === 0) box.appendChild(el("p", { class: "lead", text: "Step 1 of 2: answer six questions, only buttons. Step 2: open your first door. Then your tasks start." }));
-      box.appendChild(el("span", { class: "label", text: "Question " + (quiz.i + 1) + " of " + QUIZ.length }));
-      var bar = el("div", { class: "meter quiz-meter", "aria-hidden": "true" }, el("i")); bar.firstChild.style.width = (quiz.i / QUIZ.length * 100) + "%";
-      box.appendChild(bar);
+      box.appendChild(el("span", { class: "label", text: "Step 1 of 3: pick your system" }));
       box.appendChild(el("h1", { class: "quiz-q", text: Q.q }));
       if (Q.note) box.appendChild(el("p", { class: "note", text: Q.note }));
       var answers = el("div", { class: "quiz-a tiles" + (Q.tiles ? " big" : "") });
       Q.a.forEach(function (x) {
         answers.appendChild(el("button", { type: "button", class: "quiz-btn tile-q" }, el("b", { text: x[0] }), x[2] ? el("span", { text: x[2] }) : null));
         answers.lastChild.addEventListener("click", function () {
+          if (Q.tiles) { chooseDoor(Object.keys(x[1])[0]); return; } // one click: this is your system
           for (var k in x[1]) quiz.score[k] = (quiz.score[k] || 0) + x[1][k];
           quiz.picked.push(x[0]); quiz.i++; renderQuiz(); window.scrollTo(0, 0);
         });
       });
       box.appendChild(answers);
-      if (quiz.i > 0) box.appendChild(el("button", { type: "button", class: "back", text: "Back", onclick: function () { quiz = { i: 0, score: {}, picked: [] }; renderQuiz(); } }));
+
       if (S.me.door) box.appendChild(el("button", { type: "button", class: "back", text: "Keep my door: " + doorName(S.me.door), onclick: function () { quiz = null; renderTraining(); } }));
       var b0 = box.querySelector(".quiz-btn"); if (b0) b0.focus({ preventScroll: true });
       return;
@@ -1552,11 +1550,102 @@
       quiz = null;
       return load().then(function () {
         go("training");
-        setStatus("Your door: " + doorName(key) + ". Add your first task, or take one from Ideas for your door.");
+        setStatus("");
       });
     }, fail);
   }
+  /* ---------- step 2: your plan, step 3: your day ---------- */
+  var PLAN = {
+    dropship: [["name", "Store name", "Example: PawPure"], ["product", "Your product", "Example: a pet hair remover"], ["who", "Who it is for", "Example: dog owners with a couch"], ["price", "Your price", "Example: €24.95"], ["supplier", "Your supplier", "Example: CJdropshipping"]],
+    brand: [["name", "Brand name", "Example: Ardore"], ["niche", "Niche", "Example: streetwear for young creatives"], ["product", "First product", "Example: one long-sleeve"], ["who", "Who it is for", "Example: 18 to 25, city"], ["price", "Your price", "Example: €49"]],
+    developer: [["what", "What you build", "Example: one-page sites and webshops"], ["who", "For which businesses", "Example: salons and garages"], ["price", "Your price", "Example: €500 a site"], ["demo", "Your demo link", "https://"]],
+    closing: [["offer", "Offer you close for", "Example: a fitness coach program"], ["commission", "Your commission", "Example: 10% per sale"], ["calls", "Calls per day", "Example: 5"]],
+    coldcall: [["niche", "Who you call", "Example: garages in Zeeland"], ["client", "Who pays you", "Example: a website agency"], ["price", "Price per appointment", "Example: €50"], ["calls", "Calls per day", "Example: 30"]],
+    affiliate: [["product", "Product", "Example: a skincare set"], ["program", "Program", "Example: the brand's own program"], ["earn", "You earn per sale", "Example: €8"], ["where", "Where you post", "Example: TikTok and my bio"]],
+    content: [["niche", "Niche", "Example: home workouts"], ["platform", "Platform", "Example: TikTok"], ["posts", "Posts per day", "Example: 2"], ["brands", "Brands you want to work with", "Example: small sports brands"]],
+    freelance: [["skill", "Your skill", "Example: video editing"], ["who", "For who", "Example: coaches on Instagram"], ["price", "Your price", "Example: €40 a video"], ["where", "Where you find clients", "Example: Instagram DMs"]],
+    crypto: [["role", "Your role", "Example: community moderator"], ["projects", "Projects you like", "Example: two new games"], ["where", "Where you apply", "Example: the projects' own sites"]],
+    other: [["what", "What you build", "Example: a cleaning service"], ["who", "For who", "Example: offices in my town"]]
+  };
+  var DAILY = {
+    dropship: [["Post one video of the product", "10:00"], ["Answer every message", "13:00"], ["Check orders and ads", "17:00"]],
+    brand: [["Post one video for the brand", "10:00"], ["Work 2 hours on the store", "14:00"], ["Answer every message", "18:00"]],
+    developer: [["Build for 2 hours", "09:00"], ["Send your demo to 5 businesses", "13:00"], ["Follow up on answers", "17:00"]],
+    closing: [["Practice the call once", "09:00"], ["Do your calls", "11:00"], ["Write down what you learned", "18:00"]],
+    coldcall: [["Make your list for today", "08:30"], ["Make 30 calls", "10:00"], ["Write down your numbers", "17:00"]],
+    affiliate: [["Post one piece of content", "10:00"], ["Share your link with 5 people who need it", "14:00"], ["Check clicks and sales", "20:00"]],
+    content: [["Post one video", "10:00"], ["Film tomorrow's video", "15:00"], ["Send your work to 3 brands", "17:00"]],
+    freelance: [["Do client work for 2 hours", "09:00"], ["Message 5 possible clients", "13:00"], ["Post one example", "17:00"]],
+    crypto: [["Learn one thing about safety", "09:00"], ["Apply or do the work", "13:00"], ["Post one example", "17:00"]],
+    other: [["Work 2 hours on your plan", "09:00"], ["Talk to 3 possible customers", "14:00"]]
+  };
+  var routineDraft = null, editingPlan = false, editingRoutine = false;
+  function renderPlanForm(box) {
+    var door = S.me.door, fields = PLAN[door] || PLAN.other, cur = S.me.plan || {}, inputs = {};
+    box.appendChild(el("span", { class: "label", text: "Step 2 of 3: your plan" }));
+    box.appendChild(el("h1", { class: "quiz-q", text: doorName(door) + ": your plan" }));
+    box.appendChild(el("p", { class: "lead", text: "Write down what you build. Short answers are fine. You can change it later." }));
+    var form = el("form", { class: "card setup-form" });
+    function field(key, label, ph, wide) {
+      var inp = el(wide ? "textarea" : "input", { maxlength: "200", placeholder: ph, value: wide ? null : (cur[key] || "") });
+      if (wide) inp.value = cur[key] || "";
+      inputs[key] = inp;
+      return el("label", { class: "field" + (wide ? " wide" : "") }, el("span", { class: "label", text: label }), inp);
+    }
+    form.appendChild(field("line", "Your plan in one line", "Example: I sell one pet product to dog owners through TikTok.", true));
+    var grid = el("div", { class: "grid2" });
+    fields.forEach(function (f) { grid.appendChild(field(f[0], f[1], f[2])); });
+    grid.appendChild(field("goal", "Your goal for day 30", "Example: 10 orders"));
+    form.appendChild(grid);
+    form.appendChild(el("div", { class: "acts" }, el("button", { class: "btn", type: "submit", text: S.me.setup ? "Save my plan" : "Next: my day" }),
+      editingPlan ? el("button", { type: "button", class: "btn ghost", text: "Cancel", onclick: function () { editingPlan = false; renderTraining(); } }) : null));
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var plan = {}; for (var k in inputs) plan[k] = inputs[k].value;
+      api("/api/plan/about", { plan: plan }).then(function () { editingPlan = false; window.scrollTo(0, 0); return load(); }, fail);
+    });
+    box.appendChild(form);
+    inputs.line.focus();
+  }
+  function renderRoutineForm(box) {
+    var door = S.me.door;
+    if (!routineDraft) routineDraft = { wake: S.me.wake || "07:00", rows: editingRoutine ? [] : (DAILY[door] || DAILY.other).map(function (x) { return { text: x[0], at: x[1] }; }) };
+    box.appendChild(el("span", { class: "label", text: editingRoutine ? "Your day" : "Step 3 of 3: your day" }));
+    box.appendChild(el("h1", { class: "quiz-q", text: editingRoutine ? "Add to your day" : "Your day, every day" }));
+    box.appendChild(el("p", { class: "lead", text: "These tasks come back every day, at your times. Keep it to what you really do. Ten at most." }));
+    var form = el("form", { class: "card setup-form" }), list = el("div", { class: "routine" });
+    function draw() {
+      list.textContent = "";
+      if (!editingRoutine || !S.track.tasks.some(function (t) { return t.kind === "gm"; })) {
+        var wk = el("input", { type: "time", value: routineDraft.wake, "aria-label": "GM time" });
+        wk.addEventListener("input", function () { routineDraft.wake = wk.value; });
+        list.appendChild(el("div", { class: "rrow gm" }, wk, el("span", { class: "rtext", text: "Say GM in #start" }), el("small", { class: "note", text: "Everyone sees it. On time counts." })));
+      }
+      routineDraft.rows.forEach(function (r, n) {
+        var t = el("input", { type: "time", value: r.at, "aria-label": "Time" }), x = el("input", { maxlength: "140", value: r.text, placeholder: "What you do", "aria-label": "Task" });
+        t.addEventListener("input", function () { r.at = t.value; }); x.addEventListener("input", function () { r.text = x.value; });
+        list.appendChild(el("div", { class: "rrow" }, t, x, el("button", { type: "button", class: "x", "aria-label": "Remove", text: "Remove", onclick: function () { routineDraft.rows.splice(n, 1); draw(); } })));
+      });
+      if (routineDraft.rows.length < 10) list.appendChild(el("button", { type: "button", class: "btn ghost small", text: "+ Add a daily task", onclick: function () { routineDraft.rows.push({ text: "", at: "" }); draw(); var all = list.querySelectorAll(".rrow input:not([type=time])"); if (all.length) all[all.length - 1].focus(); } }));
+    }
+    draw();
+    form.appendChild(list);
+    form.appendChild(el("div", { class: "acts" }, el("button", { class: "btn", type: "submit", text: editingRoutine ? "Add to my day" : "Start my work" }),
+      editingRoutine ? el("button", { type: "button", class: "btn ghost", text: "Cancel", onclick: function () { editingRoutine = false; routineDraft = null; renderTraining(); } }) : null));
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      api("/api/plan/routine", { wake: routineDraft.wake, tasks: routineDraft.rows }).then(function () { routineDraft = null; editingRoutine = false; window.scrollTo(0, 0); return load(); }, fail);
+    });
+    box.appendChild(form);
+  }
   function renderTraining() {
+    var setupBox = $("setup-box"), needPlan = !quiz && S.me.door && (!S.me.plan || editingPlan), needDay = !quiz && S.me.door && !needPlan && (!S.me.setup || editingRoutine);
+    setupBox.hidden = !(needPlan || needDay); setupBox.textContent = "";
+    if (needPlan || needDay) {
+      $("door-quiz").hidden = true; $("task-page").hidden = true; $("lesson-empty").hidden = true;
+      if (needPlan) renderPlanForm(setupBox); else renderRoutineForm(setupBox);
+      return;
+    }
     var asking = !!quiz || !S.me.door;
     $("door-quiz").hidden = !asking; $("task-page").hidden = asking;
     if (asking) { $("lesson-empty").hidden = true; if (!quiz) quiz = { i: 0, score: {}, picked: [] }; renderQuiz(); return; }
