@@ -1462,6 +1462,9 @@
       if (k.indexOf("dm:") === 0) any = true; else if (k.indexOf("team:") === 0) group = true; else home = true;
     }
     $("dm-dot").hidden = !any;
+    var dmN = 0; for (var d in S.latest) if (d.indexOf("dm:") === 0 && unread(d)) dmN++;
+    $("bar-dm-n").hidden = !dmN; $("bar-dm-n").textContent = String(dmN);
+    $("bar-dm").setAttribute("aria-label", dmN ? "Messages, " + dmN + " new" : "Messages");
     $("home-dot").hidden = !home || space === "home";
     var tm = document.querySelector('#pane-home .ch[data-view="teams"]');
     if (tm) tm.classList.toggle("unread", invited && rank() >= 1);
@@ -1475,6 +1478,12 @@
     renderDmList(); renderDirect();
   }
   $("dm-search").addEventListener("input", function () { filterPeople($("dm-search").value); });
+  $("bar-dm").addEventListener("click", function () {
+    setSpace("dm");
+    if (window.matchMedia("(max-width: 760px)").matches) openNav();
+    var first = document.querySelector("#dm-list .ch.unread");
+    if (first) first.click(); else $("dm-search").focus();
+  });
   $("people-search").addEventListener("input", function () { filterPeople($("people-search").value); });
 
   /* ---------- groups ---------- */
@@ -2207,6 +2216,10 @@
         el("td", { class: "n", text: String(m.logged) }),
         el("td", { class: "n", text: String(m.ontime) }),
         el("td", null, sel),
+        el("td", null, m.owner || m.id === S.me.id || m.status === "closed" ? null : el("button", { type: "button", text: "Message", onclick: function () {
+          var p = person(m.id) || { id: m.id, name: m.name, username: m.username, level: m.level };
+          openDM(p);
+        } })),
         el("td", null, el("button", { type: "button", text: "Reset link", onclick: function () {
           api("/api/admin/reset", { member: m.id }).then(function (j) {
             $("reset-box").hidden = false;
@@ -2238,7 +2251,7 @@
     var nr = $("nav-top");
     if (nr) nr.hidden = rank() < 2;
     else if (rank() >= 2) { location.reload(); return; } // invited while the page was open: fetch the page that has the new room
-    $("rail-dm").hidden = rank() < 1;
+    $("rail-dm").hidden = rank() < 1; $("bar-dm").hidden = rank() < 1;
     var adm = document.querySelectorAll("[data-admin]");
     for (i = 0; i < adm.length; i++) adm[i].hidden = !owner();
     $("preview-bar").hidden = !(me.admin && preview);

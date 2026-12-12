@@ -1049,3 +1049,9 @@ html.in body{font-size:15px;line-height:1.45}
   .rrow:not(.gm) .x{width:34px;height:34px;padding:0;font-size:0;position:relative}
   .rrow:not(.gm) .x::before{content:"\00d7";font-size:18px;line-height:32px;color:var(--soft)}
 }
+/* messages button in the top bar, with the number of new chats */
+.bar-dm{display:inline-flex;align-items:center;gap:7px;margin-left:auto}
+.bar-dm .ic,.bar-dm svg{width:16px;height:16px}
+.bar-dm .badge{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--brand);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.bar-dm:not([hidden])~#toggle-people{margin-left:0}
+@media (max-width:420px){.bar-dm span{display:none}}
