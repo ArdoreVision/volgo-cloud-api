@@ -2140,7 +2140,7 @@
     ev.preventDefault();
     var so = {};
     SOCIAL.forEach(function (x) { so[x[0]] = $("pf-" + x[0]).value.trim(); });
-    api("/api/account/profile", { bio: $("pf-bio").value, skills: $("pf-skills").value, socials: so, private: $("pf-private").checked }).then(function (j) {
+    api("/api/account/profile", { bio: $("pf-bio").value, skills: $("pf-skills").value, socials: so, private: $("pf-private").checked, notify: $("pf-notify").checked }).then(function (j) {
       SOCIAL.forEach(function (x) { $("pf-" + x[0]).value = j.socials[x[0]] || ""; });
       setStatus("Your profile is saved."); taskDoneAt("profile"); return load();
     }, fail);
@@ -2170,7 +2170,7 @@
     $("pf-level").textContent = S.me.admin ? "Owner" : (LEVEL[S.me.level] || LEVEL[0]);
     $("follow-counts").textContent = S.me.followers + (S.me.followers === 1 ? " follower, " : " followers, ") + S.me.following + " following." + (S.me.requests ? " " + S.me.requests + (S.me.requests === 1 ? " person asks" : " people ask") + " to follow you." : "");
     if (!pfFilled) {
-      $("pf-bio").value = S.me.bio; $("pf-skills").value = S.me.skills.join(", "); $("pf-private").checked = S.me.private;
+      $("pf-bio").value = S.me.bio; $("pf-skills").value = S.me.skills.join(", "); $("pf-private").checked = S.me.private; $("pf-notify").checked = S.me.notify !== false;
       SOCIAL.forEach(function (x) { $("pf-" + x[0]).value = S.me.socials[x[0]] || ""; });
       pfFilled = true;
     }
