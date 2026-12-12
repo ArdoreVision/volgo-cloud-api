@@ -458,7 +458,7 @@
     if (me.requests) { waitRow(box, me.requests + (me.requests === 1 ? " person wants" : " people want") + " to follow you", "Accept or decline", "See", function () { go("account"); }, true); n++; }
     S.teams.filter(function (t) { return t.invited && !t.mine; }).forEach(function (t) { waitRow(box, "Invite: " + t.name, "A team wants you in", "See", function () { go("teams"); }, true); n++; });
     if (!n) box.appendChild(el("p", { class: "note", text: "No new messages. You are up to date." }));
-    box.appendChild(el("button", { type: "button", class: "btn small ghost", text: rank() >= 1 ? "Open the chat" : "Open the start chat", onclick: function () { openHomeRoom(rank() >= 1 ? "roomone" : "start"); } }));
+    box.appendChild(el("button", { type: "button", class: "btn small ghost", text: rank() >= 1 ? "Open the chat" : "Open the start chat", onclick: function () { openHomeRoom("roomone"); } }));
     $("wait-count").textContent = n ? String(n) : "";
 
     /* people who can help you, and people you can help, matched on words */
@@ -492,21 +492,21 @@
     $("quick").hidden = false;
   }
   function askHelp() {
-    openHomeRoom(rank() >= 1 ? "roomone" : "start");
+    openHomeRoom("roomone");
     pickTag = "Question"; renderTagRows();
     $("compose-text").value = "I need help with: "; grow(); $("compose-text").focus();
   }
   $("qa-help").addEventListener("click", askHelp);
   $("d-money-go").addEventListener("click", function () { go("finance"); });
   $("qa-win").addEventListener("click", function () {
-    openHomeRoom(rank() >= 1 ? "wins" : "start");
+    openHomeRoom("wins");
     if (rank() < 1) { pickTag = "Win"; renderTagRows(); }
     $("compose-text").value = "Win: "; grow(); $("compose-text").focus();
   });
-  $("qa-photo").addEventListener("click", function () { openHomeRoom(rank() >= 1 ? "roomone" : "start"); $("compose-file").click(); });
+  $("qa-photo").addEventListener("click", function () { openHomeRoom("roomone"); $("compose-file").click(); });
   $("qa-people").addEventListener("click", function () {
     if (rank() >= 1) { go("direct"); setTimeout(function () { $("people-search").focus(); }, 50); }
-    else { openHomeRoom("start"); peopleDrawer = true; peopleWide = true; syncPeople(); }
+    else { openHomeRoom("roomone"); peopleDrawer = true; peopleWide = true; syncPeople(); }
   });
 
   function renderProgram() {
@@ -631,11 +631,11 @@
   }
   $("preview-go").addEventListener("click", function () { setPreview(true); });
   $("preview-stop").addEventListener("click", function () { setPreview(false); });
-  $("show-go").addEventListener("click", function () { openHomeRoom(rank() >= 1 ? "roomone" : "start"); $("compose-text").value = "Today I did: "; grow(); $("compose-text").focus(); });
+  $("show-go").addEventListener("click", function () { openHomeRoom("roomone"); $("compose-text").value = "Today I did: "; grow(); $("compose-text").focus(); });
   $("log-jump").addEventListener("click", function () { var f = $("day-did"); f.scrollIntoView({ block: "center", behavior: "smooth" }); f.focus({ preventScroll: true }); });
   $("gm-go").addEventListener("click", function () {
     $("gm-go").disabled = true;
-    api("/api/room", { id: rank() >= 1 ? "roomone" : "start", text: "GM" }).then(load, fail).then(function () { $("gm-go").disabled = false; });
+    api("/api/room", { id: "roomone", text: "GM" }).then(load, fail).then(function () { $("gm-go").disabled = false; });
   });
   /* "Log today" on a tracker page leads to the one check-in form. */
   document.querySelector(".stage").addEventListener("click", function (ev) {
@@ -764,7 +764,7 @@
   var ROAD_KEY = "ro_road";
   function roadSeen(k) { try { return (JSON.parse(localStorage.getItem(ROAD_KEY) || "{}"))[k]; } catch (e) { return false; } }
   function roadMark(k) { try { var o = JSON.parse(localStorage.getItem(ROAD_KEY) || "{}"); o[k] = 1; localStorage.setItem(ROAD_KEY, JSON.stringify(o)); } catch (e) {} }
-  function sayGm() { openHomeRoom("start"); if (!$("compose").hidden) { $("compose-text").value = "GM"; grow(); $("compose-text").focus(); } }
+  function sayGm() { openHomeRoom("roomone"); if (!$("compose").hidden) { $("compose-text").value = "GM"; grow(); $("compose-text").focus(); } }
   function postIn(room, text) { openHomeRoom(room); if (!$("compose").hidden) { if (text) { $("compose-text").value = text; grow(); } $("compose-text").focus(); } }
   function gmToday() { var t = (S.track.tasks || []).filter(function (x) { return x.kind === "gm"; })[0]; return !!t && (S.track.checks || []).some(function (c) { return c[0] === t.id && c[1] === S.today && c[2] !== null; }); }
   function roadSteps() {
@@ -772,7 +772,7 @@
     return [
       { k: "door", t: "Pick your work", s: "One click on what you do.", ok: !!me.door, go: "Pick", fn: startQuiz },
       { k: "day", t: "Set your day", s: "Your GM time and your daily tasks.", ok: !!me.setup, go: "Set", fn: function () { renderTraining(); } },
-      { k: "gm", t: "Say GM in #start", s: "Every day at " + (me.wake || "your time") + ". Everyone sees who shows up.", ok: !!me.firstGm, go: "Say GM", fn: sayGm },
+      { k: "gm", t: "Say GM in #room-one", s: "Every day at " + (me.wake || "your time") + ". Everyone sees who shows up.", ok: !!me.firstGm, go: "Say GM", fn: sayGm },
       { k: "profile", t: "Add a photo and a short bio", s: "People help people they can see.", ok: !!(me.av && me.bio), go: "Edit", fn: function () { go("account"); } },
       { k: "post", t: "Post in #room-one", s: "Say what you do, or what you need. Use the template.", ok: !!me.posted, go: "Post", fn: function () { openHomeRoom("roomone"); if (!$("compose").hidden) lfToggle(true); } },
       { k: "follow", t: "Follow 3 members", s: "Open a card and accept it. Your network starts here.", ok: (me.following || 0) >= 3, go: "Find", fn: function () { openHomeRoom("roomone"); } },
@@ -1054,7 +1054,7 @@
       api("/api/plan/edit", { id: t.id, text: title.value, due: due.value, repeat: days, goal: goal.value || null, link: link.value, spots: n, price: pr }).then(function () {
         closeSheet(); return load();
       }).then(function () {
-        openHomeRoom(rank() >= 1 ? "roomone" : "start"); pickTag = "Job"; renderTagRows();
+        openHomeRoom("roomone"); pickTag = "Job"; renderTagRows();
         $("compose-text").value = "I'm looking for " + n + (n === 1 ? " person" : " people") + " for: " + title.value.trim() + "." + (pr ? " €" + pr + " each." : "") + " Accept my card and say yes under My work."; grow(); $("compose-text").focus();
       }, fail);
     });
@@ -1491,7 +1491,7 @@
     var t = b.getAttribute("data-tab");
     closeNav();
     if (t === "training") go("training");
-    else if (t === "chat") openHomeRoom(rank() >= 1 ? "roomone" : "start");
+    else if (t === "chat") openHomeRoom("roomone");
     else if (t === "dm") {
       setSpace("dm"); openNav();
       var first = document.querySelector("#dm-list .ch.unread");
@@ -1758,7 +1758,7 @@
       if (!editingRoutine || !S.track.tasks.some(function (t) { return t.kind === "gm"; })) {
         var wk = el("input", { type: "time", value: routineDraft.wake, "aria-label": "GM time" });
         wk.addEventListener("input", function () { routineDraft.wake = wk.value; });
-        list.appendChild(el("div", { class: "rrow gm" }, wk, el("span", { class: "rtext", text: "Say GM in #start" }), el("small", { class: "note", text: "Everyone sees it. On time counts." })));
+        list.appendChild(el("div", { class: "rrow gm" }, wk, el("span", { class: "rtext", text: "Say GM in #room-one" }), el("small", { class: "note", text: "Everyone sees it. On time counts." })));
       }
       routineDraft.rows.forEach(function (r, n) {
         var t = el("input", { type: "time", value: r.at, "aria-label": "Time" }), x = el("input", { maxlength: "140", value: r.text, placeholder: "What you do", "aria-label": "Task" });
@@ -1862,7 +1862,7 @@
   }
   $("taskbar-x").addEventListener("click", function () { taskCtx = null; setTaskBar(); });
   function doTask(l) {
-    var g = l.go || "none", room = rank() >= 1 ? "roomone" : "start";
+    var g = l.go || "none", room = "roomone";
     if (g === "chat" || g === "photo" || g === "help") {
       openHomeRoom(room);
       // A ready text that starts with a label, like "#Job", sets that label on the message.
@@ -2279,7 +2279,7 @@
       seeking: me.seeking || "", link: "", err: "", busy: false,
       wake: me.wake || "07:00", rows: null };
   }
-  var OB_STEPS = ["hi", "door", "builds", "offer", "need", "you", "day"];
+  var OB_STEPS = ["hi", "door", "builds", "offer", "need", "you"];
   function renderOnboard() {
     var box = $("ob"), need = !S.me.onboarded && !preview;
     document.body.classList.toggle("onboarding", need);
@@ -2300,7 +2300,7 @@
     var card = el("form", { class: "ob-card", novalidate: "" });
     var acts = el("div", { class: "ob-acts" });
     function back() { if (ob.i > 0) acts.appendChild(el("button", { type: "button", class: "ob-back", text: "Back", onclick: function () { obGo(ob.i - 1); } })); }
-    function next(label, ok) { acts.appendChild(el("button", { type: "submit", class: "btn ob-next", text: label || "Continue", disabled: ob.busy ? "" : null })); card.addEventListener("submit", function (e) { e.preventDefault(); if (ok && ok() === false) return; if (st === "day") obFinish(); else obGo(ob.i + 1); }); }
+    function next(label, ok) { acts.appendChild(el("button", { type: "submit", class: "btn ob-next", text: label || "Continue", disabled: ob.busy ? "" : null })); card.addEventListener("submit", function (e) { e.preventDefault(); if (ok && ok() === false) return; if (ob.i === OB_STEPS.length - 1) obFinish(); else obGo(ob.i + 1); }); }
     function q(title, sub) { card.appendChild(el("h1", { class: "ob-q", text: title })); if (sub) card.appendChild(el("p", { class: "ob-sub", text: sub })); }
     function field(prop, label, hint, max) {
       var t = el("textarea", { class: "ob-in", rows: "2", maxlength: String(max || 160), placeholder: hint || "", "aria-label": label });
@@ -2319,8 +2319,8 @@
     }
     var need = function (prop, msg) { return function () { if (String(ob[prop]).trim().length < 3) { ob.err = msg; $("ob").removeAttribute("data-step"); drawOnboard(); return false; } }; };
     if (st === "hi") {
-      q("Welcome, " + first + ".", "Before you go in, tell the room who you are. Six quick questions, about two minutes. This is what members see when they look for someone to work with.");
-      card.appendChild(el("ul", { class: "ob-list" }, el("li", { text: "What you do and what you are building" }), el("li", { text: "What you can do for others, and what you need" }), el("li", { text: "Your photo and your day" })));
+      q("Welcome, " + first + ".", "Before you go in, tell the room who you are. Five quick questions, one minute. Then you are in Room One and you can chat with everyone inside.");
+      card.appendChild(el("ul", { class: "ob-list" }, el("li", { text: "What you do and what you are building" }), el("li", { text: "What you can do for others, and what you need" }), el("li", { text: "Your photo and one link" })));
       next("Let's go");
     } else if (st === "door") {
       q("What do you do?", "Pick the one that fits you best. You can change it later.");
@@ -2352,22 +2352,22 @@
       field("seeking", "What you need", "Example: my first 10 clients");
       next("Continue", need("seeking", "Write a few words about what you need."));
     } else if (st === "you") {
-      q("Show who you are", "A face and one link. People work with people they can see. You can skip this.");
+      q("Show who you are", "A face and one link. People work with people they can see. Both are optional.");
       var row = el("div", { class: "ob-you" });
       var av = avatar(meAsPerson(), "big"); av.classList.add("ob-av");
       var pick = el("button", { type: "button", class: "btn ghost small", text: me.av ? "Change photo" : "Add a photo", onclick: function () { $("av-file").click(); } });
       row.appendChild(av); row.appendChild(el("div", { class: "ob-you-t" }, el("b", { text: me.name }), pick));
       card.appendChild(row);
       var ln = el("input", { class: "ob-in ob-one", type: "url", inputmode: "url", maxlength: "200", placeholder: "Instagram, TikTok, X, LinkedIn or your site", "aria-label": "One link to your work" });
-      ln.value = ob.link; ln.addEventListener("input", function () { ob.link = ln.value; var nb = card.querySelector(".ob-next"); if (nb) nb.textContent = me.av || ob.link.trim() ? "Continue" : "Skip for now"; });
+      ln.value = ob.link; ln.addEventListener("input", function () { ob.link = ln.value; var nb = card.querySelector(".ob-next"); });
       card.appendChild(el("label", { class: "ob-label", text: "One link to you or your work" })); card.appendChild(ln);
-      next(me.av || ob.link ? "Continue" : "Skip for now");
+      next(ob.busy ? "One moment…" : "Enter Room One");
     } else if (st === "day") {
       q("Your day, every day", "Your GM time first, then what you do each day. These come back on My work, at your times.");
       if (!ob.rows) ob.rows = (DAILY[ob.door] || DAILY.other).map(function (x) { return { text: x[0], at: x[1] }; });
       var list = el("div", { class: "routine" });
       var wk = el("input", { type: "time", value: ob.wake, "aria-label": "GM time" }); wk.addEventListener("input", function () { ob.wake = wk.value; });
-      list.appendChild(el("div", { class: "rrow gm" }, wk, el("span", { class: "rtext", text: "Say GM in #start" })));
+      list.appendChild(el("div", { class: "rrow gm" }, wk, el("span", { class: "rtext", text: "Say GM in #room-one" })));
       ob.rows.forEach(function (r, n) {
         var t = el("input", { type: "time", value: r.at, "aria-label": "Time" }), x = el("input", { maxlength: "140", value: r.text, placeholder: "What you do", "aria-label": "Task" });
         t.addEventListener("input", function () { r.at = t.value; }); x.addEventListener("input", function () { r.text = x.value; });
@@ -2382,12 +2382,17 @@
     card.appendChild(acts);
     box.appendChild(top); box.appendChild(bar); box.appendChild(card);
   }
+  function first0() { return String(S.me.name || "").split(" ")[0]; }
+  function lc(t) { t = String(t || "").trim().replace(/[.!]+$/, ""); return /^(I\b|I'|[A-Z]{2})/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1); }
   function obFinish() {
     if (ob.busy) return;
     ob.busy = true; ob.err = ""; $("ob").removeAttribute("data-step"); drawOnboard();
     var p = api("/api/onboard", { door: ob.door, builds: ob.builds, offering: ob.offering, skills: ob.skills, seeking: ob.seeking, link: ob.link.trim() });
-    if (!S.me.setup) p = p.then(function () { return api("/api/plan/routine", { wake: ob.wake, tasks: ob.rows || [] }); });
-    p.then(function () { ob = null; quiz = null; editingPlan = false; editingRoutine = false; routineDraft = null; return load(); }).then(function () { go("training"); window.scrollTo(0, 0); }, function (e) {
+    var hello = "Hey, I'm " + first0() + ". " + "I'm building " + lc(ob.builds) + ". I can help with " + lc(ob.offering) + ". Right now I need " + lc(ob.seeking) + ".";
+    p.then(function () { ob = null; quiz = null; editingPlan = false; editingRoutine = false; routineDraft = null; return load(); }).then(function () {
+      openHomeRoom("roomone"); window.scrollTo(0, 0);
+      if (!$("compose").hidden) { $("compose-text").value = hello; grow(); $("compose-text").focus(); setStatus("You are in. Say hi: your intro is ready, press Send."); }
+    }, function (e) {
       ob.busy = false; ob.err = (e && e.message) || "That did not work. Try again.";
       if (/link/i.test(ob.err)) ob.i = OB_STEPS.indexOf("you");
       $("ob").removeAttribute("data-step"); drawOnboard();
@@ -2446,7 +2451,7 @@
     else if (h.indexOf("u/") === 0 && h.length > 2) openProfile(h.slice(2));
     else if (h.indexOf("g/") === 0 && (x = team(Number(h.slice(2)))) && x.mine) openGroup(x);
     else if (PAGES[h] && h !== "lesson" && ((h !== "members" && h !== "tasksadmin") || S.me.admin)) go(h);
-    else if (veryFirst && rank() < 1) openHomeRoom("start");
+    else if (veryFirst) openHomeRoom("roomone");
     else go("program");
   }, function (e) { ready(); fail(e); });
   setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 20000);
