@@ -329,7 +329,8 @@ function offer(env) {
 }
 function landingPage(m, ref, members, env) {
   const join = m ? "/app" : ref ? `/join?ref=${encodeURIComponent(ref)}` : "/join";
-  const cta = (label = "Join Room One") => `<div class="lp-cta"><a class="btn lp-btn" href="${join}">${m ? "Enter Room One" : label}</a>${members >= 25 ? `<span class="lp-count"><i>${LOGO}</i>${members.toLocaleString("en-GB")} members inside</span>` : ""}</div>`;
+  const live = `<span class="lp-live" role="status"><i aria-hidden="true"></i><b data-live>${members.toLocaleString("en-GB")}</b> <span>${members === 1 ? "winner who is" : "winners who are"} in Room One now</span></span>`;
+  const cta = (label = "Join Room One") => `<div class="lp-cta"><a class="btn lp-btn" href="${join}">${m ? "Enter Room One" : label}</a>${live}</div>`;
   const check = (t) => `<li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l2.9 2.9 6-6.3"/></svg><span>${t}</span></li>`;
   const systems = Object.entries(DOORS).filter(([k]) => k !== "other");
   return layout("Room One | One message. It gets done.", `<header class="lp-nav">
@@ -473,7 +474,8 @@ function landingPage(m, ref, members, env) {
     <nav aria-label="Links"><a href="/what">What is Room One</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:${CONTACT}">Contact</a></nav>
   </div>
   <p>Room One does not promise income and nothing here is financial advice. What you earn depends on your own work.</p>
-</footer>`);
+</footer>
+<script src="/static/live.js" defer></script>`);
 }
 /** What Room One is: who it is for, why it exists, what you get, and the thirty-day test that comes first. */
 function whatPage(m, free, until, ref) {
@@ -2477,6 +2479,11 @@ async function route(req, env) {
   const m = await currentMember(req, env);
   const post = method === "POST";
 
+  // The live count on the sales page: members who are inside right now (email confirmed, account active).
+  if (path === "/api/live") {
+    const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM members WHERE verified = 1 AND status = 'active'").first();
+    return new Response(JSON.stringify({ n: c ? c.n : 0 }), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=10", ...HEADERS } });
+  }
   if (path.startsWith("/api/")) {
     if (!m) return json({ error: "Log in again." }, 401);
     if (gate(m, env) !== "ok") return json({ error: "Your membership is not active." }, 402);
