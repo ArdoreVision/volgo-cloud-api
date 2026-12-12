@@ -772,3 +772,18 @@ html.in body{font-size:15px;line-height:1.45}
 .wday-h{flex:none;width:150px;grid-row:auto}
 .wday-list{flex:1;min-width:0;display:grid;gap:6px}
 @media (max-width:760px){.wday{flex-direction:column;gap:8px}.wday-h{width:auto}.wday-list{width:100%}}
+
+/* the simple dashboard */
+.dcard{margin-top:16px;gap:12px}
+.d-add input{font-size:16px;padding:13px 15px}
+.d-later{margin-top:8px}
+.reach{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.rstat{display:grid;gap:2px;padding:12px 14px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r)}
+.rstat b{font-family:var(--display);font-size:24px;font-weight:400;font-variant-numeric:tabular-nums}
+.rstat span{font-size:12px;color:var(--dim)}
+.d-wide{grid-column:1/-1}
+.d-two{margin-top:0}
+.d-two .dcard{margin-top:16px}
+.reach{grid-template-columns:repeat(3,minmax(0,1fr))}
+#d-money{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:760px){.reach,#d-money{grid-template-columns:repeat(2,minmax(0,1fr))}}

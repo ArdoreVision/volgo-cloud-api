@@ -345,10 +345,17 @@
     dates.forEach(function (d) { var v = pick(d, key); if (v != null && v > 0) { t += v; c++; } });
     return c ? t / c : null;
   }
+  /** Days in a row with at least one task done. Today counts once something is done. */
+  function doneDays() {
+    var set = {};
+    S.track.tasks.forEach(function (t) { if (!t.repeat.length && t.result === 1 && t.done) set[t.done] = 1; });
+    (S.track.checks || []).forEach(function (c) { if (c[2] === 1) set[c[1]] = 1; });
+    return set;
+  }
   function streak() {
-    var d = S.today, n = 0;
-    if (!(day(d) && day(d).did)) d = addDays(d, -1);
-    while (day(d) && day(d).did && n < 90) { n++; d = addDays(d, -1); }
+    var set = doneDays(), d = S.today, n = 0;
+    if (!set[d]) d = addDays(d, -1);
+    while (set[d] && n < 400) { n++; d = addDays(d, -1); }
     return n;
   }
   function tasksDone(dates) {
@@ -432,9 +439,18 @@
         waitRow(box, "#" + ROOMS[k].slug, "New messages", "Open", (function (r) { return function () { openHomeRoom(r); }; })(k), true); n++;
       }
     }
+    (S.track.helpers || []).filter(function (h) { return h[2] === "asked"; }).forEach(function (h) {
+      var t = S.track.tasks.filter(function (x) { return x.id === h[0]; })[0], p = person(h[1]);
+      if (t && p) { waitRow(box, p.name + " wants to do a task", t.text, "See", function () { openSheet(t); }, true); n++; }
+    });
+    (S.track.jobs || []).filter(function (j) { return j.mine === "invited"; }).forEach(function (j) {
+      var p = person(j.owner);
+      waitRow(box, (p ? p.name : "Someone") + " sent you a task", j.text, "See", function () { go("training"); }, true); n++;
+    });
     if (me.requests) { waitRow(box, me.requests + (me.requests === 1 ? " person wants" : " people want") + " to follow you", "Accept or decline", "See", function () { go("account"); }, true); n++; }
     S.teams.filter(function (t) { return t.invited && !t.mine; }).forEach(function (t) { waitRow(box, "Invite: " + t.name, "A team wants you in", "See", function () { go("teams"); }, true); n++; });
-    if (!n) box.appendChild(el("p", { class: "note", text: "Nothing waiting. You are up to date." }));
+    if (!n) box.appendChild(el("p", { class: "note", text: "No new messages. You are up to date." }));
+    box.appendChild(el("button", { type: "button", class: "btn small ghost", text: rank() >= 1 ? "Open the chat" : "Open the start chat", onclick: function () { openHomeRoom(rank() >= 1 ? "roomone" : "start"); } }));
     $("wait-count").textContent = n ? String(n) : "";
 
     /* people who can help you, and people you can help, matched on words */
@@ -473,6 +489,7 @@
     $("compose-text").value = "I need help with: "; grow(); $("compose-text").focus();
   }
   $("qa-help").addEventListener("click", askHelp);
+  $("d-money-go").addEventListener("click", function () { go("finance"); });
   $("qa-win").addEventListener("click", function () {
     openHomeRoom(rank() >= 1 ? "wins" : "start");
     if (rank() < 1) { pickTag = "Win"; renderTagRows(); }
@@ -655,6 +672,47 @@
       el("button", { type: "button", class: "ptitle", onclick: function () { openSheet(t); } }, el("b", { text: t.text }), bits.length ? el("small", { text: bits.join(". ") }) : null));
   }
   function countLine(items) { var d = items.filter(function (x) { return x.ok === 1; }).length; return items.length ? d + " of " + items.length + " done" : ""; }
+  function renderDash() {
+    if (!$("d-task-list")) return;
+    var me = S.me, today = overdue().concat(itemsOn(S.today)), later = [], ws = weekStart(S.today);
+    for (var d = 1; d <= 7; d++) { var date = addDays(ws, d - 1); if (date > S.today) itemsOn(date).forEach(function (it) { later.push(it); }); }
+    var box = $("d-task-list"); box.textContent = "";
+    today.forEach(function (it) { box.appendChild(taskRow(it)); });
+    if (later.length) {
+      box.appendChild(el("span", { class: "label d-later", text: "Later this week" }));
+      later.forEach(function (it) { var r = taskRow(it); r.querySelector(".ptitle small") ? r.querySelector(".ptitle small").textContent = dateLabel(it.date) + ". " + r.querySelector(".ptitle small").textContent : r.querySelector(".ptitle").appendChild(el("small", { text: dateLabel(it.date) })); box.appendChild(r); });
+    }
+    if (!today.length && !later.length) box.appendChild(el("p", { class: "note", text: "No tasks yet. Add what you will do this week. Small steps count." }));
+    $("d-tasks-title").textContent = me.path && me.day >= 1 && me.day <= 30 ? "Day " + me.day + ": your tasks" : "Your tasks";
+    $("d-tasks-count").textContent = today.length ? countLine(today) + " today" : "";
+
+    /* what you reached on the platform */
+    var set = doneDays(), doneAll = Object.keys(set).length, nTasks = 0, ws7 = [], i;
+    for (i = 0; i < 7; i++) ws7.push(addDays(ws, i));
+    S.track.tasks.forEach(function (t) { if (!t.repeat.length && t.result === 1) nTasks++; });
+    (S.track.checks || []).forEach(function (c) { if (c[2] === 1) nTasks++; });
+    var goals = (S.track.goals || []).filter(function (g) { return g.done; }).length;
+    function stat(n, label) { return el("div", { class: "rstat" }, el("b", { text: String(n) }), el("span", { text: label })); }
+    var r = $("d-reach"); r.textContent = "";
+    [[nTasks, "Tasks done"], [tasksDone(ws7), "Done this week"], [streak(), "Days in a row"], [goals, "Goals reached"], [me.followers, me.followers === 1 ? "Person follows you" : "People follow you"], [me.helped || 0, "Jobs done for others"]]
+      .forEach(function (x) { r.appendChild(stat(x[0], x[1])); });
+    if (!doneAll) r.appendChild(el("p", { class: "note d-wide", text: "Mark your first task done and this starts to count." }));
+
+    /* your balance this month */
+    var M = S.track.money, mb = $("d-money"); mb.textContent = "";
+    var net = M.month["in"] - M.month.out, lastNet = M.last["in"] - M.last.out;
+    [[euro(M.month["in"]), "In this month"], [euro(M.month.out), "Out this month"], [euro(net), "Balance this month"], [euro(lastNet), "Last month"]].forEach(function (x) { mb.appendChild(stat(x[0], x[1])); });
+
+    /* your teams */
+    var tl = $("d-team-list"); tl.textContent = "";
+    var mine = S.teams.filter(function (t) { return t.mine; });
+    if (rank() < 1) tl.appendChild(el("p", { class: "note", text: "Teams open after your thirty days. Until then, get people per task under My work." }));
+    else {
+      mine.forEach(function (t) { waitRow(tl, t.name, t.n + (t.n === 1 ? " member" : " members"), "Open", function () { openGroup(t); }, unread("team:" + t.id)); });
+      if (!mine.length) tl.appendChild(el("p", { class: "note", text: "No team yet." }));
+      tl.appendChild(el("button", { type: "button", class: "btn small ghost", text: mine.length ? "All teams" : "Find or start a team", onclick: function () { go("teams"); } }));
+    }
+  }
   function renderTasks() {
     /* the small list of today's tasks on the dashboard and the work page */
     var items = overdue().concat(itemsOn(S.today)), boxes = document.querySelectorAll("[data-task-list]");
@@ -663,7 +721,7 @@
       items.forEach(function (it) { box.appendChild(taskRow(it)); });
       box.appendChild(el("p", { class: "note", text: items.length ? countLine(items) + " today." : "Nothing planned for today. Add a task." }));
     }
-    renderPlan();
+    renderPlan(); renderDash();
   }
   (function () {
     var forms = document.querySelectorAll("[data-task-form]");
