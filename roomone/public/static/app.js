@@ -32,9 +32,9 @@
     sport: { slug: "Sport", sub: "Minutes per day.", space: "home", nav: "program" },
     sleep: { slug: "Sleep", sub: "Hours per night.", space: "home", nav: "program" },
     finance: { slug: "Finance", sub: "Money in, money out.", space: "home", nav: "program" },
-    training: { slug: "Training", sub: "Do one, show it, mark it done.", space: "home" },
+    training: { slug: "Tasks", sub: "One short task a day.", space: "home" },
     affiliate: { slug: "Affiliate", sub: "Share your link. Earn when people pay.", space: "home" },
-    lesson: { slug: "Training", sub: "Do it, show it, mark it done.", space: "home", nav: "training" },
+    lesson: { slug: "Task", sub: "", space: "home", nav: "training" },
     members: { slug: "Members", sub: "Owner only.", space: "home" },
     teams: { slug: "Teams", sub: "Find or start a team.", space: "home", min: 1 },
     direct: { slug: "People", sub: "Find a person and write.", space: "dm", min: 1 },
@@ -550,13 +550,13 @@
     }
     ["st-gm", "st-task", "st-show", "st-log"].forEach(function (id, i) { $(id).setAttribute("data-n", String(i + 1)); });
     step("st-gm", gmDone, gmDone ? "Done at " + t.gm + (t.up ? ", on time." : ", later than your time.") + rollText
-      : "Say it in the chat when you get up." + (me.wake ? " Your time is " + me.wake + "." : "") + rollText, "gm-go");
-    step("st-task", taskDone, !S.lessons.length ? "There are no tasks yet." : (!next ? "Done. You did all the training tasks." : (T.task ? "Done today. Tomorrow: " + next.title + "." : "Today: " + next.title + ". Read it, do it, then press \u201cI did this\u201d.")), "next-go");
+      : "Press the button when you get up. It posts GM in the chat for you." + (me.wake ? " Your time is " + me.wake + "." : "") + rollText, "gm-go");
+    step("st-task", taskDone, !S.lessons.length ? "There are no tasks yet." : (!next ? "Done. You did all the training tasks." : (T.task ? "Done today. Tomorrow: " + next.title + "." : "Today: " + next.title + (next.mins ? ", about " + next.mins + " min" : "") + ". The button shows you what to do.")), "next-go");
     $("st-task").hidden = !S.lessons.length;
     $("next-go").hidden = taskDone || !next;
     $("next-go").onclick = next ? function () { openLesson(next.id); } : null;
-    step("st-show", showDone, showDone ? "Done. You wrote in the chat today." : "Write in the chat what you did. One line is enough.", "show-go");
-    step("st-log", logDone, logDone ? "Done. You can change it until midnight." : "Answer the questions below. Do it before midnight.", "log-jump");
+    step("st-show", showDone, showDone ? "Done. You wrote in the chat today." : "The button opens the chat. Write what you did, one line is enough.", "show-go");
+    step("st-log", logDone, logDone ? "Done. You can change it until midnight." : "The button takes you to five short questions. Do it before midnight.", "log-jump");
     var all = [gmDone, showDone, logDone].concat(S.lessons.length ? [taskDone] : []), n = all.filter(Boolean).length;
     $("steps-count").textContent = n === all.length ? "All done today." : n + " of " + all.length + " done";
     $("today-card").hidden = !me.path;
@@ -578,7 +578,7 @@
     var val = function (id) { var v = $(id).value.trim(); return v === "" ? null : Number(v); };
     $("day-go").disabled = true;
     api("/api/day", { did: $("day-did").value.trim(), num: val("day-num"), sleep: val("day-sleep"), work: val("day-work"), sport: val("day-sport"), what: $("day-sport-what").value.trim() })
-      .then(function () { setStatus(""); $("day-go").textContent = "Saved"; setTimeout(function () { $("day-go").textContent = "Save my day"; }, 1600); return load(); }, fail)
+      .then(function () { setStatus(""); taskDoneAt("day"); $("day-go").textContent = "Saved"; setTimeout(function () { $("day-go").textContent = "Save my day"; }, 1600); return load(); }, fail)
       .then(function () { $("day-go").disabled = false; });
   });
   function setPreview(on) {
@@ -588,7 +588,7 @@
   }
   $("preview-go").addEventListener("click", function () { setPreview(true); });
   $("preview-stop").addEventListener("click", function () { setPreview(false); });
-  $("show-go").addEventListener("click", function () { openHomeRoom(rank() >= 1 ? "roomone" : "start"); });
+  $("show-go").addEventListener("click", function () { openHomeRoom(rank() >= 1 ? "roomone" : "start"); $("compose-text").value = "Today I did: "; grow(); $("compose-text").focus(); });
   $("log-jump").addEventListener("click", function () { var f = $("day-did"); f.scrollIntoView({ block: "center", behavior: "smooth" }); f.focus({ preventScroll: true }); });
   $("gm-go").addEventListener("click", function () {
     $("gm-go").disabled = true;
@@ -628,7 +628,7 @@
         ev.preventDefault();
         var input = f.querySelector("input"), text = input.value.trim();
         if (!text) return;
-        api("/api/task", { text: text }).then(function () { input.value = ""; setStatus(""); return load(); }, fail);
+        api("/api/task", { text: text }).then(function () { input.value = ""; setStatus(""); taskDoneAt("todo"); return load(); }, fail);
       });
     })(forms[i]);
   })();
@@ -716,7 +716,7 @@
     $("tagbar").hidden = !tagged; $("filterbar").hidden = !tagged;
     pickTag = ""; showTag = ""; renderTagRows();
     if (room.id === "start") $("pin").open = pinOpen;
-    $("compose-text").value = ""; grow(); clearShot();
+    $("compose-text").value = ""; grow(); clearShot(); setTaskBar();
     $("compose-text").placeholder = "Message " + room.name;
     $("compose-text").setAttribute("aria-label", "Message " + room.name);
     peopleDrawer = false;
@@ -914,15 +914,18 @@
   function send() {
     var t = $("compose-text"), text = t.value.trim();
     if ((!text && !shot) || !chat.room) return;
+    if (taskCtx && taskCtx.draft && text === taskCtx.draft.trim() && !shot) { setStatus("Fill in the text first, then press Send."); t.focus(); return; }
     $("compose-go").disabled = true;
     (shot ? sendPhoto(text) : api("/api/room", { id: chat.room.id, text: text, tag: chat.room.kind !== "dm" ? pickTag : "" })).then(function () {
       t.value = ""; grow(); pickTag = ""; renderTagRows(); setStatus(""); $("msgs").scrollTop = $("msgs").scrollHeight; poll(false);
+      if (chat.room) taskDoneAt(chat.room.id);
     }, fail).then(function () { $("compose-go").disabled = false; });
   }
   $("compose").addEventListener("submit", function (ev) { ev.preventDefault(); send(); });
   $("compose-text").addEventListener("input", grow);
   $("compose-text").addEventListener("keydown", function (ev) {
-    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
+    // A task text with several lines: Enter goes to the next line, the Send button sends.
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && !(taskCtx && taskCtx.multi && chat.room && chat.room.id === taskCtx.room)) { ev.preventDefault(); send(); }
   });
 
   /* ---------- members list (right) ---------- */
@@ -1111,49 +1114,134 @@
 
   /* ---------- training ---------- */
   var lesson = null, editing = null;
+  /* ---------- tasks: what to do, why, and a button to the right place ---------- */
+  var GO_LABEL = { chat: "Open the chat", photo: "Post a photo in the chat", todo: "Open my to-do list", day: "Fill in my day", profile: "Open my profile", none: "" };
+  var GO_HOW = {
+    chat: "The button opens the chat with the text ready. Fill it in and press Send. Then this task is done.",
+    photo: "The button opens the chat and lets you pick a photo. Press Send. Then this task is done.",
+    todo: "The button takes you to your to-do list. Add your tasks there. Then this task is done.",
+    day: "The button takes you to the questions about your day. Save them. Then this task is done.",
+    profile: "The button opens your profile. Fill it in and save. Then this task is done.",
+    none: "Do it, then press the button below."
+  };
+  var taskCtx = null;
+  function nextLesson() { return S.lessons.filter(function (l) { return !l.done; })[0] || null; }
+  function lessonNo(l) { return S.lessons.indexOf(l) + 1; }
+  function minsText(m) { return m ? "About " + m + (m === 1 ? " minute" : " minutes") : ""; }
   function renderTraining() {
-    var box = $("lesson-list"), by = {};
+    var box = $("lesson-list"), next = nextLesson(), done = S.lessons.filter(function (l) { return l.done; }).length;
     box.textContent = "";
-    S.lessons.forEach(function (l) { (by[l.topic] = by[l.topic] || []).push(l); });
-    S.topics.forEach(function (topic) {
-      var list = by[topic];
-      if (!list) return;
-      var done = list.filter(function (l) { return l.done; }).length;
-      var rows = el("div", { class: "rows" });
-      list.forEach(function (l) {
-        rows.appendChild(el("div", { class: "row" },
-          el("div", null, el("b", { text: l.title }), el("span", { text: l.done ? "Done" : "Open" })),
-          el("div", { class: "acts" }, el("button", { class: l.done ? "btn ghost" : "btn", type: "button", text: l.done ? "Read again" : "Read", onclick: function () { openLesson(l.id); } }))));
-      });
-      box.appendChild(el("div", { class: "topic" }, el("div", { class: "topic-head" }, el("span", { class: "label", text: topic }), el("span", { class: "label", text: done + " of " + list.length + " done" })), rows));
+    var nt = $("next-task");
+    nt.textContent = "";
+    nt.hidden = !S.lessons.length;
+    if (next) {
+      nt.appendChild(el("span", { class: "label", text: "Next up, task " + lessonNo(next) + " of " + S.lessons.length }));
+      nt.appendChild(el("b", { class: "nt-title", text: next.title }));
+      nt.appendChild(el("span", { class: "note", text: [minsText(next.mins), done + " of " + S.lessons.length + " done"].filter(Boolean).join(". ") + "." }));
+      nt.appendChild(el("div", { class: "acts" }, el("button", { type: "button", class: "btn", text: "Start this task", onclick: function () { openLesson(next.id); } })));
+    } else if (S.lessons.length) {
+      nt.appendChild(el("b", { class: "nt-title", text: "All tasks done." }));
+      nt.appendChild(el("span", { class: "note", text: "Keep saying GM, showing your work and filling in your day." }));
+    }
+    var rows = el("ol", { class: "task-list" });
+    S.lessons.forEach(function (l, n) {
+      rows.appendChild(el("li", { class: (l.done ? "done" : "") + (next && l.id === next.id ? " next" : "") },
+        el("button", { type: "button", onclick: function () { openLesson(l.id); } },
+          el("span", { class: "num", "aria-hidden": "true", text: l.done ? "✓" : String(n + 1) }),
+          el("span", { class: "tl-t" }, el("b", { text: l.title }), el("small", { text: [l.done ? "Done" : (next && l.id === next.id ? "Next up" : "Open"), minsText(l.mins).toLowerCase()].filter(Boolean).join(", ") })))));
     });
+    if (S.lessons.length) box.appendChild(rows);
     $("lesson-empty").hidden = S.lessons.length > 0;
     $("lesson-empty").textContent = S.me.admin ? "No tasks yet. Write the first one." : "No tasks yet. The first one is on its way.";
   }
   function showLesson() {
-    $("lesson-view-topic").textContent = lesson.topic;
-    $("lesson-view-title").textContent = lesson.title;
-    $("lesson-view-body").textContent = lesson.body;
-    var ok = typeof lesson.link === "string" && lesson.link.indexOf("https://") === 0;
+    var l = lesson, inList = S.lessons.filter(function (x) { return x.id === l.id; })[0];
+    $("lesson-view-topic").textContent = ["Task " + (inList ? lessonNo(inList) : "") + " of " + S.lessons.length, minsText(l.mins)].filter(Boolean).join(". ");
+    $("lesson-view-title").textContent = l.title;
+    $("lesson-view-why").textContent = l.why ? "Why: " + l.why : "";
+    $("lesson-view-why").hidden = !l.why;
+    var ol = $("lesson-view-steps"); ol.textContent = "";
+    String(l.body || "").split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (x, n) {
+      ol.appendChild(el("li", null, el("span", { class: "num", "aria-hidden": "true", text: String(n + 1) }), el("div", null, el("b", { text: x }))));
+    });
+    var ok = typeof l.link === "string" && l.link.indexOf("https://") === 0;
     $("lesson-view-linkrow").hidden = !ok;
-    if (ok) $("lesson-view-link").setAttribute("href", lesson.link);
-    $("lesson-done").textContent = lesson.done ? "Done. Press to undo" : "I did this";
-    $("lesson-done").className = lesson.done ? "btn ghost" : "btn";
+    if (ok) $("lesson-view-link").setAttribute("href", l.link);
+    var g = l.go || "none";
+    $("lesson-go-btn").textContent = GO_LABEL[g] || "";
+    $("lesson-go-btn").hidden = !GO_LABEL[g];
+    $("lesson-how").textContent = GO_HOW[g] || GO_HOW.none;
+    $("lesson-done").textContent = g === "none" ? "I did it" : "I did it already";
+    $("lesson-done").className = g === "none" ? "btn" : "btn ghost";
+    $("lesson-do").hidden = !!l.done;
+    $("lesson-next").hidden = !l.done;
+    var nx = nextLesson();
+    $("lesson-next-text").textContent = "Done. " + (nx ? "Next: " + nx.title + "." : "That was the last task.");
+    $("lesson-next-go").hidden = !nx;
+    $("lesson-next-go").onclick = nx ? function () { openLesson(nx.id); } : null;
   }
+  function finishTask(id, title) {
+    return api("/api/lesson/done", { id: id, done: true }).then(function () {
+      return load().then(function () {
+        var nx = nextLesson();
+        setStatus("Task done: " + title + "." + (nx ? " Next: " + nx.title + "." : ""));
+      });
+    });
+  }
+  function setTaskBar() {
+    var on = !!(taskCtx && chat.room && chat.room.id === taskCtx.room);
+    $("taskbar").hidden = !on;
+    if (on) $("taskbar-text").textContent = "Task: " + taskCtx.title + ". Fill in the text, then press the Send button. Then the task is done.";
+  }
+  $("taskbar-x").addEventListener("click", function () { taskCtx = null; setTaskBar(); });
+  function doTask(l) {
+    var g = l.go || "none", room = rank() >= 1 ? "roomone" : "start";
+    if (g === "chat" || g === "photo") {
+      openHomeRoom(room);
+      taskCtx = { id: l.id, title: l.title, room: room, draft: l.draft || "", multi: /\n/.test(l.draft || "") };
+      if (l.draft) { $("compose-text").value = l.draft; grow(); }
+      setTaskBar();
+      if (g === "photo") $("compose-file").click();
+      else { var t = $("compose-text"); t.focus(); var at = t.value.indexOf(": "); try { t.setSelectionRange(at > -1 ? at + 2 : t.value.length, at > -1 ? at + 2 : t.value.length); } catch (e) { /* ignore */ } }
+    } else if (g === "todo") {
+      taskCtx = { id: l.id, title: l.title, room: "todo" };
+      go("program");
+      setTimeout(function () { var f = document.querySelector("#task-card [data-task-form] input"); f.scrollIntoView({ block: "center", behavior: "smooth" }); f.focus({ preventScroll: true }); }, 60);
+      setStatus("Task: " + l.title + ". Add your tasks here. Then the task is done.");
+    } else if (g === "day") {
+      taskCtx = { id: l.id, title: l.title, room: "day" };
+      go("program");
+      setTimeout(function () { var f = $("day-did"); f.scrollIntoView({ block: "center", behavior: "smooth" }); f.focus({ preventScroll: true }); }, 60);
+    } else if (g === "profile") {
+      taskCtx = { id: l.id, title: l.title, room: "profile" };
+      go("account");
+    }
+  }
+  /** Called after something is saved. When it was the place of the open task, the task is done. */
+  function taskDoneAt(where) {
+    if (!taskCtx || taskCtx.room !== where) return;
+    var t = taskCtx; taskCtx = null; setTaskBar();
+    finishTask(t.id, t.title).catch(fail);
+  }
+  $("lesson-go-btn").addEventListener("click", function () { if (lesson) doTask(lesson); });
   function openLesson(id) {
     api("/api/lesson?id=" + id).then(function (j) { lesson = j; showLesson(); go("lesson"); renderAll(); }, fail);
   }
   $("lesson-back").addEventListener("click", function () { go("training"); });
   $("lesson-done").addEventListener("click", function () {
     if (!lesson) return;
-    api("/api/lesson/done", { id: lesson.id, done: !lesson.done }).then(function () { lesson.done = !lesson.done; showLesson(); return load(); }, fail);
+    api("/api/lesson/done", { id: lesson.id, done: true }).then(function () { lesson.done = true; return load(); }).then(showLesson, fail);
+  });
+  $("lesson-undo").addEventListener("click", function () {
+    if (!lesson) return;
+    api("/api/lesson/done", { id: lesson.id, done: false }).then(function () { lesson.done = false; return load(); }).then(showLesson, fail);
   });
   function resetLessonForm() {
     editing = null;
     $("lesson-form-title").textContent = "New lesson";
     $("lesson-save").textContent = "Publish";
     $("lesson-cancel").hidden = true;
-    $("lesson-title").value = ""; $("lesson-body").value = ""; $("lesson-link").value = "";
+    $("lesson-title").value = ""; $("lesson-body").value = ""; $("lesson-link").value = ""; $("lesson-why").value = ""; $("lesson-draft").value = ""; $("lesson-mins").value = ""; $("lesson-go").value = "chat";
   }
   $("lesson-edit").addEventListener("click", function () {
     if (!lesson) return;
@@ -1162,6 +1250,7 @@
     $("lesson-save").textContent = "Save";
     $("lesson-cancel").hidden = false;
     $("lesson-topic").value = lesson.topic; $("lesson-title").value = lesson.title; $("lesson-body").value = lesson.body; $("lesson-link").value = lesson.link || "";
+    $("lesson-why").value = lesson.why || ""; $("lesson-draft").value = lesson.draft || ""; $("lesson-mins").value = lesson.mins || ""; $("lesson-go").value = lesson.go || "none";
     go("training"); renderAll();
     $("lesson-title").focus();
   });
@@ -1174,7 +1263,8 @@
   });
   $("lesson-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    var body = { topic: $("lesson-topic").value, title: $("lesson-title").value.trim(), body: $("lesson-body").value.trim(), link: $("lesson-link").value.trim() };
+    var body = { topic: $("lesson-topic").value, title: $("lesson-title").value.trim(), body: $("lesson-body").value.trim(), link: $("lesson-link").value.trim(),
+      why: $("lesson-why").value.trim(), go: $("lesson-go").value, draft: $("lesson-draft").value, mins: $("lesson-mins").value };
     if (editing !== null) body.id = editing;
     $("lesson-save").disabled = true;
     api("/api/admin/lesson", body).then(function () { resetLessonForm(); setStatus(""); return load(); }, fail).then(function () { $("lesson-save").disabled = false; });
@@ -1338,7 +1428,7 @@
     SOCIAL.forEach(function (x) { so[x[0]] = $("pf-" + x[0]).value.trim(); });
     api("/api/account/profile", { bio: $("pf-bio").value, skills: $("pf-skills").value, socials: so, private: $("pf-private").checked }).then(function (j) {
       SOCIAL.forEach(function (x) { $("pf-" + x[0]).value = j.socials[x[0]] || ""; });
-      setStatus("Your profile is saved."); return load();
+      setStatus("Your profile is saved."); taskDoneAt("profile"); return load();
     }, fail);
   });
   $("pf-card").addEventListener("click", function () { openPop(meAsPerson()); });

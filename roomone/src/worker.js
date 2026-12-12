@@ -9,6 +9,8 @@ const COMPANY_LINE = "Room One is a service by Hanssens Cornerstone Capital, Vli
 const CONTACT = "hanssenscornerstone@outlook.com";
 const SUB_OK = ["active", "trialing", "past_due"];
 const TOPICS = ["General", "Ecom"];
+/** Where a task is done. The task's button takes the member there. */
+const TASK_GO = ["chat", "photo", "todo", "day", "profile", "none"];
 /** The level a member needs for each room: 0 the thirty days, 1 Room One, 2 Restricted. */
 const ROOM_LEVEL = { start: 0, roomone: 1, wins: 1, restricted: 2 };
 /** Names of the levels. A member is only ever sent the names up to Room One, unless they were invited further. */
@@ -517,7 +519,7 @@ function appPage(m, env) {
           <span class="cat">You</span>
           <button type="button" class="ch" data-view="program" aria-current="true">${icon("dash")}<span>Dashboard</span></button>
           <button type="button" class="ch" data-view="profile">${icon("user")}<span>My profile</span></button>
-          <button type="button" class="ch" data-view="training">${icon("book")}<span>Training</span></button>
+          <button type="button" class="ch" data-view="training">${icon("book")}<span>Tasks</span></button>
         </nav>
         <nav class="nav" aria-label="The Big 30">
           <span class="cat">The Big 30</span>
@@ -599,7 +601,7 @@ function appPage(m, env) {
         <div class="today-head"><h2>Today, do these four things</h2><span class="note" id="steps-count"></span></div>
         <ol class="todo">
           <li id="st-gm"><span class="num" aria-hidden="true">1</span><div><b>Say GM</b><span id="st-gm-sub"></span></div><button class="btn small" id="gm-go" type="button">Say GM</button></li>
-          <li id="st-task"><span class="num" aria-hidden="true">2</span><div><b>Do one training task</b><span id="st-task-sub"></span></div><button class="btn small" id="next-go" type="button">Open the task</button></li>
+          <li id="st-task"><span class="num" aria-hidden="true">2</span><div><b>Do today's task</b><span id="st-task-sub"></span></div><button class="btn small" id="next-go" type="button">Start the task</button></li>
           <li id="st-show"><span class="num" aria-hidden="true">3</span><div><b>Show your work in the chat</b><span id="st-show-sub"></span></div><button class="btn small" id="show-go" type="button">Open the chat</button></li>
           <li id="st-log"><span class="num" aria-hidden="true">4</span><div><b>Fill in your day</b><span id="st-log-sub"></span></div><button class="btn small" id="log-jump" type="button">Go to the questions</button></li>
         </ol>
@@ -774,6 +776,7 @@ function appPage(m, env) {
         <span class="note">Label:</span>
         <div class="tagset" id="tag-pick"></div>
       </div>
+      <div class="taskbar" id="taskbar" hidden><span id="taskbar-text"></span><button type="button" class="shot-x" id="taskbar-x">Stop</button></div>
       <div class="shot" id="shot" hidden><img id="shot-img" alt="The photo you are about to send"><span id="shot-note">Photo ready</span><button type="button" class="shot-x" id="shot-x">Remove photo</button></div>
       <form class="compose" id="compose">
         <label class="pic" title="Add a photo">${icon("photo")}<span class="sr">Add a photo</span><input type="file" id="compose-file" accept="image/*"></label>
@@ -858,28 +861,46 @@ function appPage(m, env) {
     </section>
 
     <section class="view" id="v-training" hidden>
-      <h1>Read it. Do it. Show it.</h1>
-      <p class="lead">Short tasks. Do one the same day, post it in the chat, mark it done.</p>
+      <h1>Your tasks</h1>
+      <p class="lead">Short tasks, one a day. Each task says what to do, and the button takes you to the right place.</p>
+      <div class="card next-task" id="next-task" hidden></div>
       <div id="lesson-list"></div>
       <p class="empty" id="lesson-empty">No tasks yet.</p>
       <form class="card lesson-form" id="lesson-form" data-admin hidden>
         <h2 id="lesson-form-title">New lesson</h2>
         <label class="field"><span class="label">Topic</span><select id="lesson-topic">${TOPICS.map((t) => `<option>${t}</option>`).join("")}</select></label>
         <label class="field"><span class="label">Title</span><input id="lesson-title" maxlength="100" required></label>
-        <label class="field"><span class="label">Lesson</span><textarea id="lesson-body" maxlength="8000" required></textarea></label>
+        <label class="field"><span class="label">Why it matters (one line)</span><input id="lesson-why" maxlength="160" placeholder="Example: one product keeps you focused."></label>
+        <label class="field"><span class="label">Steps, one per line</span><textarea id="lesson-body" maxlength="8000" required placeholder="Pick one product.&#10;Post it in the chat."></textarea></label>
+        <div class="pair">
+          <label class="field"><span class="label">Where they do it</span><select id="lesson-go"><option value="chat">In the chat</option><option value="photo">A photo in the chat</option><option value="todo">On the to-do list</option><option value="day">In Fill in your day</option><option value="profile">On their profile</option><option value="none">Nowhere in Room One</option></select></label>
+          <label class="field"><span class="label">Minutes it takes</span><input id="lesson-mins" type="number" min="1" max="600" step="1" placeholder="15"></label>
+        </div>
+        <label class="field"><span class="label">Ready text for the chat (optional)</span><textarea id="lesson-draft" maxlength="500" placeholder="My product: &#10;My price: "></textarea><small class="help">This text is put in the chat box for them to fill in.</small></label>
         <label class="field"><span class="label">Link (optional, https)</span><input id="lesson-link" type="url" maxlength="300" placeholder="https://"></label>
         <div class="acts"><button class="btn" id="lesson-save" type="submit">Publish</button><button class="btn ghost" id="lesson-cancel" type="button" hidden>Cancel</button></div>
       </form>
     </section>
 
     <section class="view" id="v-lesson" hidden>
-      <button class="back" id="lesson-back" type="button">Back to training</button>
-      <span class="label" id="lesson-view-topic">Training</span>
+      <button class="back" id="lesson-back" type="button">All tasks</button>
+      <span class="label" id="lesson-view-topic">Task</span>
       <h1 id="lesson-view-title"></h1>
-      <div class="lesson-body" id="lesson-view-body"></div>
+      <p class="lead" id="lesson-view-why" hidden></p>
+      <ol class="todo task-steps" id="lesson-view-steps"></ol>
       <p id="lesson-view-linkrow" hidden><a class="btn ghost" id="lesson-view-link" target="_blank" rel="noopener noreferrer">Open the link</a></p>
-      <div class="acts" style="margin-top:28px">
-        <button class="btn" id="lesson-done" type="button">Mark done</button>
+      <div class="card task-do" id="lesson-do">
+        <p id="lesson-how"></p>
+        <div class="acts">
+          <button class="btn" id="lesson-go-btn" type="button">Do it now</button>
+          <button class="btn ghost" id="lesson-done" type="button">I did it already</button>
+        </div>
+      </div>
+      <div class="card task-next" id="lesson-next" hidden>
+        <b id="lesson-next-text">Done.</b>
+        <div class="acts"><button class="btn" id="lesson-next-go" type="button">Next task</button><button class="btn ghost" id="lesson-undo" type="button">Not done yet</button></div>
+      </div>
+      <div class="acts" style="margin-top:20px">
         <button class="btn ghost" id="lesson-edit" type="button" data-admin hidden>Edit</button>
         <button class="btn ghost" id="lesson-delete" type="button" data-admin hidden>Delete</button>
       </div>
@@ -1297,8 +1318,8 @@ async function apiState(env, m) {
     latest,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
     topics: TOPICS,
-    lessons: (await DB.prepare("SELECT l.id, l.topic, l.title, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l ORDER BY l.id LIMIT 500").bind(m.id).all())
-      .results.map((l) => ({ id: l.id, topic: l.topic, title: l.title, done: !!l.done })),
+    lessons: (await DB.prepare("SELECT l.id, l.topic, l.title, l.mins, l.go, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l ORDER BY l.id LIMIT 500").bind(m.id).all())
+      .results.map((l) => ({ id: l.id, topic: l.topic, title: l.title, mins: l.mins || null, go: l.go || "none", done: !!l.done })),
   };
   out.me.email = m.email;
   out.me.username = m.username || "";
@@ -1539,7 +1560,7 @@ async function handleApi(req, env, url, m) {
   }
   if (path === "/api/lesson" && !post) {
     const id = Number(url.searchParams.get("id"));
-    const l = Number.isInteger(id) ? await DB.prepare("SELECT id, topic, title, body, link FROM lessons WHERE id = ?").bind(id).first() : null;
+    const l = Number.isInteger(id) ? await DB.prepare("SELECT id, topic, title, body, link, why, go, draft, mins FROM lessons WHERE id = ?").bind(id).first() : null;
     if (!l) return json({ error: "That lesson does not exist." }, 404);
     const d = await DB.prepare("SELECT 1 AS y FROM lesson_done WHERE member = ? AND lesson = ?").bind(m.id, id).first();
     return json({ ...l, done: !!d });
@@ -1841,11 +1862,15 @@ async function handleApi(req, env, url, m) {
     if (title.length < 2 || title.length > 100) return json({ error: "Give a title of 2 to 100 letters." }, 400);
     if (body.length < 1 || body.length > 8000) return json({ error: "Write the lesson, up to 8000 letters." }, 400);
     if (link && !/^https:\/\/[^\s"'<>]{4,290}$/.test(link)) return json({ error: "The link must start with https://" }, 400);
+    const why = String(b.why || "").trim().replace(/\s+/g, " "), goTo = TASK_GO.includes(b.go) ? b.go : "none", draft = String(b.draft || "").slice(0, 500);
+    const mins = b.mins === "" || b.mins == null ? null : Number(b.mins);
+    if (why.length > 160) return json({ error: "Keep the why under 160 letters." }, 400);
+    if (mins !== null && !(Number.isInteger(mins) && mins >= 1 && mins <= 600)) return json({ error: "Minutes is a whole number from 1 to 600." }, 400);
     if (id === null) {
-      await DB.prepare("INSERT INTO lessons (topic, title, body, link, ts) VALUES (?, ?, ?, ?, ?)").bind(topic, title, body, link || null, Date.now()).run();
+      await DB.prepare("INSERT INTO lessons (topic, title, body, link, why, go, draft, mins, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(topic, title, body, link || null, why || null, goTo, draft || null, mins, Date.now()).run();
     } else {
       if (!Number.isInteger(id)) return json({ error: "That lesson does not exist." }, 404);
-      await DB.prepare("UPDATE lessons SET topic = ?, title = ?, body = ?, link = ? WHERE id = ?").bind(topic, title, body, link || null, id).run();
+      await DB.prepare("UPDATE lessons SET topic = ?, title = ?, body = ?, link = ?, why = ?, go = ?, draft = ?, mins = ? WHERE id = ?").bind(topic, title, body, link || null, why || null, goTo, draft || null, mins, id).run();
     }
     return json({ ok: true });
   }
