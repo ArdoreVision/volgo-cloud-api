@@ -605,6 +605,30 @@ function appPage(m, env) {
         </ol>
       </section>
 
+      <div class="quick" id="quick" hidden>
+        <button type="button" class="qa" id="qa-help">${icon("chat")}<span><b>Ask for help</b><small>Someone here can fix it</small></span></button>
+        <button type="button" class="qa" id="qa-win">${icon("sport")}<span><b>Share a win</b><small>Show the number</small></span></button>
+        <button type="button" class="qa" id="qa-photo">${icon("photo")}<span><b>Show your work</b><small>Post a photo</small></span></button>
+        <button type="button" class="qa" id="qa-people">${icon("people")}<span><b>Find people</b><small>By skill or name</small></span></button>
+      </div>
+
+      <div class="cols3">
+        <section class="card" id="wait-card">
+          <div class="today-head"><h2>Waiting for you</h2><span class="note" id="wait-count"></span></div>
+          <div class="wait" id="wait-list"></div>
+        </section>
+        <section class="card" id="match-card">
+          <h2>People for you</h2>
+          <div class="match" id="match-list"></div>
+        </section>
+        <section class="card" id="strength-card">
+          <div class="today-head"><h2>Your card</h2><span class="note" id="strength-count"></span></div>
+          <div class="meter" aria-hidden="true"><i id="strength-fill"></i></div>
+          <p class="note" id="strength-why">A full card gets you found. People help who they can see.</p>
+          <div class="wait" id="strength-list"></div>
+        </section>
+      </div>
+
       <div class="cols">
         <form class="card" id="join-form" hidden>
           <h2>First, four questions</h2>
@@ -869,7 +893,7 @@ function appPage(m, env) {
         <h2>Your profile</h2>
         <p class="note" style="margin-top:-8px">This is your business card. People see it when they click your name.</p>
         <div class="av-edit">
-          <span class="av huge" id="me-av"></span>
+          <span class="av huge" id="pf-av"></span>
           <div class="av-acts">
             <label class="btn ghost file-btn">Upload a photo<input type="file" id="av-file" accept="image/*"></label>
             <button type="button" class="btn ghost" id="av-remove" hidden>Remove photo</button>
@@ -976,21 +1000,23 @@ function appPage(m, env) {
           <div class="vc-who"><b id="pop-name"></b><span class="pop-line" id="pop-handle"></span></div>
           <span class="vc-lvl" id="pop-level"></span>
         </div>
-        <p class="vc-bio" id="pop-bio"></p>
+        <p class="vc-status" id="pop-bio"></p>
+        <p class="vc-look" id="pop-look"></p>
         <div class="vc-skills" id="pop-skills"></div>
-        <div class="pop-card" id="pop-card"></div>
-        <div class="vc-social" id="pop-social"></div>
-        <div class="vc-foot"><span class="vc-mark">${LOGO}<span>Room One</span></span><button type="button" class="vc-turn" id="pop-turn">Turn over ${icon("turn")}</button></div>
+        <div class="vc-foot"><span class="vc-links" id="pop-social"></span><button type="button" class="vc-turn" id="pop-turn">Turn over ${icon("turn")}</button></div>
       </div>
       <div class="face back" id="pop-back">
-        <span class="vc-logo">${LOGO}</span>
-        <button class="btn vc-follow" id="pop-follow" type="button">Follow</button>
+        <span class="vc-logo">${LOGO}<span>Room One</span></span>
+        <button class="btn vc-follow" id="pop-follow" type="button">Accept card</button>
         <p class="vc-counts" id="pop-counts"></p>
-        <div class="vc-acts">
-          <button class="btn ghost" id="pop-msg" type="button">Send a warm intro</button>
-          <button class="btn ghost" id="pop-work" type="button">See profile and work</button>
+        <div class="vc-foot">
+          <span class="vc-acts">
+            <button class="btn ghost small" id="pop-msg" type="button">Message</button>
+            <button class="btn ghost small" id="pop-work" type="button">Profile and work</button>
+            <button class="btn ghost small" id="pop-close" type="button">Close</button>
+          </span>
+          <button type="button" class="vc-turn" id="pop-turn-back">Turn over ${icon("turn")}</button>
         </div>
-        <div class="vc-foot"><button class="btn ghost" id="pop-close" type="button">Close</button><button type="button" class="vc-turn" id="pop-turn-back">Turn over ${icon("turn")}</button></div>
       </div>
     </div>
   </div>
@@ -1279,6 +1305,7 @@ async function apiState(env, m) {
   out.me.builds = m.builds || ""; out.me.seeking = m.seeking || ""; out.me.offering = m.offering || "";
   out.me.bio = m.bio || ""; out.me.skills = listOf(m.skills); out.me.socials = objOf(m.socials); out.me.av = m.avatar || 0; out.me.private = !!m.private;
   out.me.followers = followers; out.me.following = following; out.me.requests = requests;
+  out.me.work = (await DB.prepare("SELECT COUNT(*) AS c FROM work WHERE member = ?").bind(m.id).first()).c;
   out.tags = TAGS;
   out.affiliate = affiliateOpen(env, m) ? "open" : (rank(m) >= 2 ? affDate(env) : "");
   if (m.admin) {
