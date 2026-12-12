@@ -374,7 +374,16 @@ function landingPage(m, ref, members, env) {
   const cta = (label = "Join Room One") => `<div class="lp-cta"><a class="btn lp-btn" href="${join}">${m ? "Enter Room One" : label}</a>${live}</div>`;
   const check = (t) => `<li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l2.9 2.9 6-6.3"/></svg><span>${t}</span></li>`;
   const systems = Object.entries(DOORS).filter(([k]) => k !== "other");
-  return layout("Room One | One message. It gets done.", `<header class="lp-nav">
+  return layout("Room One | One message. It gets done.", `<div class="opening" id="opening" aria-hidden="true">
+  <div class="op-glow"></div>
+  <div class="op-in">
+    <div class="op-mark">${LOGO}</div>
+    <p class="op-line op-1">One message.</p>
+    <p class="op-line op-2">It gets done.</p>
+  </div>
+</div>
+<script src="/static/intro.js"></script>
+<header class="lp-nav">
   <a class="lp-logo" href="/">${LOGO}<span>Room One</span></a>
   <nav aria-label="Page"><a href="#get">What you get</a><a href="#systems">Systems</a><a href="#how">How it works</a><a href="#price">Price</a><a href="#faq">FAQ</a></nav>
   <div class="lp-nav-acts">${m ? "" : '<a class="lp-login" href="/login">Log in</a>'}<a class="btn small lp-btn" href="${join}">${m ? "Enter" : "Join"}</a></div>
