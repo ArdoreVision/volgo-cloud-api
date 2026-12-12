@@ -45,7 +45,7 @@
   var S = null;
   var chat = { room: null, last: 0, timer: null, msgs: [], polls: 0, busy: false, members: null };
   var formDate = null;
-  var view = "program", space = "home", current = "view:program", lastHome = { view: "program" };
+  var view = "training", space = "home", current = "view:training", lastHome = { view: "training" };
 
   function setStatus(text) {
     var s = $("status");
@@ -161,6 +161,7 @@
   }
   /** Opens a page that is not a chat. */
   function go(v) {
+    if (v === "program") v = "training"; // the dashboard is gone: My work is the home page
     if (v === "profile") return openProfile(String(S.me.id));
     var pg = PAGES[v];
     if (pg.min && rank() < pg.min) return lockedPage(pg.slug, "view:" + v);
@@ -619,7 +620,7 @@
   function setPreview(on) {
     preview = on;
     try { sessionStorage.setItem("ro_preview", on ? "1" : "0"); } catch (e) { /* ignore */ }
-    location.hash = "program"; location.reload();
+    location.hash = "training"; location.reload();
   }
   $("preview-go").addEventListener("click", function () { setPreview(true); });
   $("preview-stop").addEventListener("click", function () { setPreview(false); });
@@ -751,8 +752,25 @@
       var o = el("option", { value: String(g.id), text: g.title + " (" + g.period + ")" }); if (g.id === current) o.selected = true; sel.appendChild(o);
     });
   }
+  function renderBig30() {
+    var me = S.me, d = me.day, inRoom = rank() >= 1;
+    $("b30-label").textContent = inRoom ? "Room One" : "The Big 30. Your test";
+    $("b30-day").textContent = inRoom ? "You are in Room One." : (!me.path ? "Set up your thirty days in #start." : (d < 1 ? "Day one is " + dateLabel(me.start) + "." : (d > 30 ? "Thirty days done. We look at your run." : "Day " + d + " of 30")));
+    $("b30-sub").textContent = inRoom ? "The network of people who get things done." : "Get up at your time, say GM in #start, do what you say. Thirty days, then Room One opens.";
+    $("b30-fill").style.width = inRoom ? "100%" : Math.max(0, Math.min(100, (d || 0) / 30 * 100)) + "%";
+    var st = streak();
+    $("b30-streak").textContent = st ? st + (st === 1 ? " day" : " days") + " in a row with work done." : "";
+    $("b30-start").textContent = inRoom ? "Open #room-one" : "Open #start";
+    $("b30-start").onclick = function () { openHomeRoom(inRoom ? "roomone" : "start"); };
+    // No path yet: the four questions sit on My work, under The Big 30.
+    var jf = $("join-form");
+    if (!me.path && jf.parentNode !== $("task-page")) $("task-page").insertBefore(jf, $("big30").nextSibling);
+    jf.hidden = !!me.path;
+    $("b30-day").textContent = !me.path && !inRoom ? "Start: answer four questions." : $("b30-day").textContent;
+  }
   function renderPlan() {
     if (!S || !$("plan-body")) return;
+    renderBig30();
     var tabs = document.querySelectorAll(".tab");
     for (var i = 0; i < tabs.length; i++) tabs[i].setAttribute("aria-selected", tabs[i].getAttribute("data-tab") === planTab ? "true" : "false");
     if (!$("plan-due").value) $("plan-due").value = S.today;
@@ -1967,6 +1985,7 @@
       locks[i].classList.toggle("locked", shut);
       locks[i].querySelector("small").hidden = !shut;
     }
+    $("nav-room").hidden = rank() < 1;
     var nr = $("nav-top");
     if (nr) nr.hidden = rank() < 2;
     else if (rank() >= 2) { location.reload(); return; } // invited while the page was open: fetch the page that has the new room
