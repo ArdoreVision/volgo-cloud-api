@@ -842,3 +842,5 @@ html.in body{font-size:15px;line-height:1.45}
 .lvl-how summary{cursor:pointer;color:var(--soft);font-size:14px}
 .lvl-how ul{margin:10px 0 6px;display:grid;gap:4px}
 .lvl-how b{color:var(--lit);display:inline-block;min-width:36px}
+.gate-line{margin:6px 0 0;font-size:clamp(17px,2.2vw,21px);color:rgba(255,255,255,.88);letter-spacing:.01em}
+.gate-free{margin:6px 0 0;font-size:14px;color:rgba(255,255,255,.7)}
