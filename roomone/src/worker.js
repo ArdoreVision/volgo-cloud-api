@@ -188,7 +188,7 @@ async function stripe(env, path, params) {
   if (!r.ok) throw new Error(`Stripe ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
   return j;
 }
-/** The day the affiliate job opens: AFFILIATE_FROM, or else the day the free months end. */
+/** The day the affiliate commission starts: AFFILIATE_FROM, or else the day the free months end. */
 const affiliateFrom = (env) => (isDate(env.AFFILIATE_FROM) ? env.AFFILIATE_FROM : (isDate(env.FREE_UNTIL) ? env.FREE_UNTIL : "2027-01-01"));
 /** Every member has an affiliate link. Commission comes from real payments, which start when the free period ends. */
 const affiliateOpen = (env, m) => !!m;
@@ -274,10 +274,11 @@ ${body}
 </body>
 </html>`;
 }
-const topBar = () => `<div class="top"><a class="mark" href="/">Room One</a></div>`;
-const footer = () => `<footer class="wrap">
-  <div class="foot">
-    <a href="/what">What is Room One</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:${CONTACT}">Contact</a>
+const topBar = () => `<div class="lp-nav lp-nav-in"><a class="lp-logo" href="/">${LOGO}<span>Room One</span></a></div>`;
+const footer = () => `<footer class="lp-foot">
+  <div class="lp-foot-in">
+    <a class="lp-logo" href="/">${LOGO}<span>Room One</span></a>
+    <nav aria-label="Links"><a href="/what">What is Room One</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:${CONTACT}">Contact</a></nav>
   </div>
 </footer>`;
 
@@ -303,25 +304,158 @@ const ICONS = {
 };
 const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 
-function landingPage(m, ref, freeLine) {
-  const join = ref ? `/join?ref=${encodeURIComponent(ref)}` : "/join";
-  const what = ref ? `/what?ref=${encodeURIComponent(ref)}` : "/what";
-  return layout("Room One", `<div class="intro" aria-hidden="true">${LOGO}</div>
-<main class="gate">
-  <div class="gate-in">
-    <h1>Room One</h1>
-    <p class="gate-line">One message. It gets done.</p>
-    <p class="gate-what">A network for people who build. Post what you need and a member who does that work picks it up. Or pick up work and get paid.</p>
-    <ol class="gate-steps" aria-label="How you start">
-      <li><b>Join</b><span>Email, name, password. One minute.</span></li>
-      <li><b>Pick your work</b><span>Ecom, sales, content, freelance and more. Set your plan and your day.</span></li>
-      <li><b>Get to work</b><span>Say GM, post what you need, help others and level up.</span></li>
+/** The sales page: what Room One is, who it is for, what you get, one price, and the questions people ask. */
+function landingPage(m, ref, members) {
+  const join = m ? "/app" : ref ? `/join?ref=${encodeURIComponent(ref)}` : "/join";
+  const cta = (label = "Join Room One") => `<div class="lp-cta"><a class="btn lp-btn" href="${join}">${m ? "Enter Room One" : label}</a>${members >= 25 ? `<span class="lp-count"><i>${LOGO}</i>${members.toLocaleString("en-GB")} members inside</span>` : ""}</div>`;
+  const check = (t) => `<li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l2.9 2.9 6-6.3"/></svg><span>${t}</span></li>`;
+  const systems = Object.entries(DOORS).filter(([k]) => k !== "other");
+  return layout("Room One | One message. It gets done.", `<header class="lp-nav">
+  <a class="lp-logo" href="/">${LOGO}<span>Room One</span></a>
+  <nav aria-label="Page"><a href="#get">What you get</a><a href="#systems">Systems</a><a href="#how">How it works</a><a href="#price">Price</a><a href="#faq">FAQ</a></nav>
+  <div class="lp-nav-acts">${m ? "" : '<a class="lp-login" href="/login">Log in</a>'}<a class="btn small lp-btn" href="${join}">${m ? "Enter" : "Join"}</a></div>
+</header>
+<main class="lp">
+  <section class="lp-hero">
+    <div class="lp-hero-bg" aria-hidden="true"><video autoplay muted loop playsinline preload="metadata" poster="/static/room.jpg"><source src="/static/room.mp4" type="video/mp4"></video></div>
+    <div class="lp-hero-in">
+      <h1>One message.<br>It gets done.</h1>
+      <p class="lp-sub">Room One is the network where people who build get things done for each other. Post what you need. Someone in here does it. Pick up work and get paid.</p>
+      ${cta()}
+      <ul class="lp-claims">
+        ${check("A network of people who do the work")}
+        ${check("Your own system: plan, daily tasks, goals")}
+        ${check("Jobs both ways, at a price you set")}
+      </ul>
+    </div>
+  </section>
+
+  <section class="lp-sec lp-narrow">
+    <h2>Building alone is slow</h2>
+    <p>You know what you want to build. But you do everything yourself, you lose days on things someone else does in an hour, and the groups online are full of talk.</p>
+    <p>In Room One you post <b>one message</b>: what you need, who you need, what you pay. A member who does that work picks it up. You do the same for others, and you get paid for it.</p>
+    <p class="lp-punch">Fewer people talking. More people doing.</p>
+  </section>
+
+  <section class="lp-sec lp-narrow">
+    <h2>Is this you?</h2>
+    <ul class="lp-you">
+      <li>You want to <b>start or grow a business</b> online</li>
+      <li>You are <b>stuck doing everything alone</b></li>
+      <li>You need a <b>website, video, closer or caller</b> and don't know who</li>
+      <li>You have a <b>skill people pay for</b>, but no clients yet</li>
+      <li>You want a <b>plan for every day</b>, not more videos to watch</li>
+      <li>You want to be around <b>people who finish what they start</b></li>
+    </ul>
+    <p>Then Room One is built for you.</p>
+    ${cta()}
+  </section>
+
+  <section class="lp-stats" aria-label="Room One in numbers">
+    <div><b>1</b><span>network</span></div>
+    <div><b>9</b><span>systems to pick from</span></div>
+    <div><b>30</b><span>day challenge</span></div>
+    <div><b>100</b><span>levels to climb</span></div>
+  </section>
+
+  <section class="lp-sec" id="get">
+    <h2>What you get</h2>
+    <div class="lp-feat">
+      <div class="lp-feat-txt">
+        <h3>The network</h3>
+        <p>The room-one chat, wins, teams and direct messages from day one. Everyone has a card with their skills and their work. Follow people, build your circle.</p>
+        <ul class="lp-list">${check("Post what you need with one template")}${check("Find people by skill")}${check("Teams for bigger jobs")}</ul>
+      </div>
+      <div class="lp-feat-pic" aria-hidden="true"><div class="lp-mock"><span class="lp-mock-h"># room-one</span><p><b>Anna</b> I'm looking for a video editor who understands TikTok ads and can do it for €40 a video.</p><p><b>Bram</b> I can. Here is my work. Sent you a DM.</p><p><b>Anna</b> Done. Thank you.</p></div></div>
+    </div>
+    <div class="lp-feat flip">
+      <div class="lp-feat-txt">
+        <h3>Work, both ways</h3>
+        <p>Turn any task into a job: how many people, what you pay. People who follow you ask to join, you accept. Or pick up jobs from others and get paid for your skill.</p>
+        <ul class="lp-list">${check("You set the price")}${check("You choose who joins")}${check("Every job done counts for your level")}</ul>
+      </div>
+      <div class="lp-feat-pic" aria-hidden="true"><div class="lp-mock"><span class="lp-mock-h">#Job</span><p><b>Build a landing page</b></p><p>2 spots. €250 each.</p><p class="lp-mock-tag">1 of 2 taken</p></div></div>
+    </div>
+    <div class="lp-feat">
+      <div class="lp-feat-txt">
+        <h3>Your own system</h3>
+        <p>Pick what you do, write your plan in one line, set your day. Your tasks come back at your times. Your goals for the week, month and year. You tick them off. Your level grows.</p>
+        <ul class="lp-list">${check("Daily tasks with times")}${check("Goals for week, month and year")}${check("Points and levels for real work")}</ul>
+      </div>
+      <div class="lp-feat-pic" aria-hidden="true"><div class="lp-mock"><span class="lp-mock-h">Today</span><p>07:00 Say GM ✓</p><p>10:00 Post one video ✓</p><p>13:00 Answer every message</p><p class="lp-mock-tag">Level 4</p></div></div>
+    </div>
+  </section>
+
+  <section class="lp-sec" id="systems">
+    <h2>Pick your system</h2>
+    <p class="lp-lead">One click on what you do. You get a plan, daily tasks and the people who do the same.</p>
+    <div class="lp-grid">${systems.map(([, d]) => `<div class="lp-card"><h3>${esc(d.name)}</h3><p>${esc(d.line)}</p></div>`).join("")}</div>
+  </section>
+
+  <section class="lp-sec lp-narrow">
+    <h2>You get access to</h2>
+    <div class="lp-access">
+      <div><h3>The network</h3><ul class="lp-list">${check("room-one, wins and teams")}${check("Direct messages")}${check("Your business card and QR code")}</ul></div>
+      <div><h3>The work</h3><ul class="lp-list">${check("Post jobs at your price")}${check("Pick up jobs from others")}${check("Your own link: 20% of every payment it brings")}</ul></div>
+      <div><h3>The system</h3><ul class="lp-list">${check("Your plan and your day")}${check("The Big 30 challenge")}${check("Levels, and the top room at level 100")}</ul></div>
+    </div>
+  </section>
+
+  <section class="lp-sec" id="how">
+    <h2>How it works</h2>
+    <ol class="lp-steps">
+      <li><h3>Join</h3><p>Email, name, password. Then your membership. One minute.</p></li>
+      <li><h3>Pick your work</h3><p>Choose your system, write your plan, set your GM time and your daily tasks.</p></li>
+      <li><h3>Get to work</h3><p>Say GM every day. Post what you need. Help others. Your first steps wait for you inside.</p></li>
     </ol>
-    ${freeLine && !m ? `<p class="gate-free">${freeLine}</p>` : ""}
-    <p class="gate-enter"><a class="btn join" href="${m ? "/app" : join}">${m ? "Enter" : "Join"}</a></p>
+  </section>
+
+  <section class="lp-sec" id="price">
+    <h2>One price</h2>
+    <div class="lp-price">
+      <div class="lp-price-card">
+        <span class="lp-price-tag">Room One membership</span>
+        <p class="lp-amount"><b>€100</b><span>a month</span></p>
+        <ul class="lp-list">${check("The whole network from day one")}${check("Jobs both ways")}${check("Your system, The Big 30 and levels")}${check("Your own link: 20% per payment")}${check("Cancel any month")}</ul>
+        <a class="btn lp-btn lp-wide" href="${join}">${m ? "Enter Room One" : "Join Room One"}</a>
+      </div>
+      <div class="lp-or">
+        <h3>Or stay where you are</h3>
+        <p>Do it all alone. Look for people in groups where nobody answers. Watch another video. Start again next month.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="lp-sec lp-narrow">
+    <h2>Who leads it</h2>
+    <p>Room One is built and led by <b>Damien Hanssens</b>. He builds webshops, websites and apps, and he built Room One for the people he wanted to work with.</p>
+  </section>
+
+  <section class="lp-sec lp-narrow" id="faq">
+    <h2>Questions</h2>
+    <div class="lp-faq">
+      <details><summary>What is Room One?</summary><p>A paid network for people who build. You post what you need and a member who does that work picks it up. You get your own system for every day, and you can pick up paid work from others.</p></details>
+      <details><summary>Is it for beginners?</summary><p>Yes. Inside you pick your system with one click, and your first steps are laid out one by one. You don't need experience. You need to show up.</p></details>
+      <details><summary>What does it cost?</summary><p>€100 a month, paid through Stripe. There is one price. You can cancel any month from your account.</p></details>
+      <details><summary>What happens after I join?</summary><p>You confirm your email, start your membership, pick your system and set your day. Then you say GM, post in room-one and get to work.</p></details>
+      <details><summary>Will I make money?</summary><p>Nobody can promise that, and we don't. Room One gives you a system and people. The work is yours.</p></details>
+      <details><summary>How does the link work?</summary><p>Every member gets a link and a QR code. When someone joins through it and pays, you get 20% of their payment, every month they stay. One level only.</p></details>
+    </div>
+    <p class="lp-note">Still a question? Mail <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
+  </section>
+
+  <section class="lp-end">
+    <h2>One message.<br>It gets done.</h2>
+    ${cta()}
+  </section>
+</main>
+<footer class="lp-foot">
+  <div class="lp-foot-in">
+    <a class="lp-logo" href="/">${LOGO}<span>Room One</span></a>
+    <nav aria-label="Links"><a href="/what">What is Room One</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:${CONTACT}">Contact</a></nav>
   </div>
-  <p class="gate-links">${m ? "" : '<a href="/login">Log in</a>'}<a href="${what}">What is Room One</a></p>
-</main>`, { video: true });
+  <p>Room One does not promise income and nothing here is financial advice. What you earn depends on your own work.</p>
+</footer>`);
 }
 /** What Room One is: who it is for, why it exists, what you get, and the thirty-day test that comes first. */
 function whatPage(m, free, until, ref) {
@@ -370,13 +504,13 @@ ${footer()}`);
 }
 
 function authPage(title, label, inner, m) {
-  return layout(`${title} | Room One`, `<header class="wrap">${topBar()}</header>
-<main class="auth">
+  return layout(`${title} | Room One`, `<header>${topBar()}</header>
+<main class="auth glow">
   <span class="label">${esc(label)}</span>
   <h1>${esc(title)}</h1>
   ${inner}
 </main>
-${footer()}`, { noindex: true, video: true });
+${footer()}`, { noindex: true });
 }
 const field = (label, name, type, extra = "", help = "") =>
   `<label class="field"><span class="label">${label}</span><input id="f-${name}" name="${name}" type="${type}" required ${extra}>${help ? `<small class="help">${help}</small>` : ""}</label>`;
@@ -386,7 +520,7 @@ const joinSteps = (on) => `<ol class="steps" aria-label="Two steps">${["Your ema
 const hidden = (v, names) => names.map((n) => `<input type="hidden" name="${n}" value="${esc(v[n])}">`).join("");
 const refLine = (v) => (v.refName ? `<p class="invited">Invited by ${esc(v.refName)}</p>` : "");
 const errLine = (error) => (error ? `<p class="err" role="alert">${esc(error)}</p>` : "");
-const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join before then and your account stays free for good.` : "Free, for good.") : "Membership is €100 a month, from day one. You pay after you confirm your email.");
+const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join before then and your account stays free for good.` : "Free, for good.") : "Membership is €100 a month. You pay after you confirm your email. Cancel any month.");
 
 /** Step 1 of 3: the email. */
 function joinEmailPage(error, v, until, free) {
@@ -452,10 +586,16 @@ function verifyPage(m, note, devLink) {
   <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
 }
 function payPage(m, note) {
-  return authPage("One step left", no(m.id), `<p class="lead">Membership is €100 a month, from day one. Cancel any month.</p>
-  ${m.level >= 2 ? '<p class="lead">You are invited. The next room opens when your membership starts.</p>' : ""}
-  ${note ? `<p class="err" role="alert">${esc(note)}</p>` : ""}
-  <p style="margin-top:28px"><a class="btn big" href="/pay">Start my membership</a></p>
+  const check = (t) => `<li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l2.9 2.9 6-6.3"/></svg><span>${t}</span></li>`;
+  return authPage("One step left", "Your membership", `<div class="lp-price-card pay-card">
+    <span class="lp-price-tag">Room One membership</span>
+    <p class="lp-amount"><b>€100</b><span>a month</span></p>
+    <ul class="lp-list">${check("The whole network from day one")}${check("Jobs both ways, at your price")}${check("Your system, The Big 30 and levels")}${check("Your own link: 20% per payment")}${check("Cancel any month")}</ul>
+    ${m.level >= 2 ? '<p class="note">You are invited. The next room opens when your membership starts.</p>' : ""}
+    ${note ? `<p class="err" role="alert">${esc(note)}</p>` : ""}
+    <a class="btn lp-btn lp-wide" href="/pay">Start my membership</a>
+    <p class="note pay-safe">You pay safely through Stripe.</p>
+  </div>
   <form method="post" action="/logout"><button class="btn ghost" type="submit">Log out</button></form>`, m);
 }
 function messagePage(title, text, m) {
@@ -473,7 +613,7 @@ function termsPage(m, free, until, env) {
   <h2>No promise of income</h2>
   <p>Room One gives you a structure and a group. It does not promise that you will earn money, and nothing on the platform is financial, legal or tax advice. What you do with your path is your own choice and your own risk.</p>
   <h2>Price and payment</h2>
-  <p>${free ? (until ? `Room One is free until ${until}. Everyone who joins before that day keeps a free account for good. From ${until}, membership costs €100 a month from day one, paid through Stripe.` : "Room One is free right now. Everyone who joins while it is free keeps a free account for good.") : `Membership costs €100 a month from day one, paid through Stripe.${until ? ` Members who joined before ${until} keep their free account.` : ""}`}</p>
+  <p>${free ? (until ? `Room One is free until ${until}. Everyone who joins before that day keeps a free account for good. From ${until}, membership costs €100 a month from day one, paid through Stripe.` : "Room One is free right now. Everyone who joins while it is free keeps a free account for good.") : `Membership costs €100 a month from day one, paid through Stripe.${until ? ` Members who joined before ${until} keep their free account.` : " Members who joined while Room One was free keep their free account."}`}</p>
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Affiliate</h2>
@@ -1183,7 +1323,8 @@ function appPage(m, env) {
 async function confirmMember(env, m) {
   if (m.verified) return;
   const admin = isAdmin(env, m.email);
-  const free = !admin && joinedFree(env, m) ? 1 : 0;
+  // A free account given earlier stays free.
+  const free = !admin && (m.free || joinedFree(env, m)) ? 1 : 0;
   const status = admin || free || subOk(m) || freeNow(env) ? "active" : "pending";
   await env.DB.prepare("UPDATE members SET verified = 1, free = ?, status = ? WHERE id = ?").bind(free, status, m.id).run();
 }
@@ -1515,7 +1656,7 @@ async function apiState(env, m) {
   out.me.xp = pts.xp; out.me.lv = myLevel; out.me.points = pts.parts;
   out.rules = { points: POINTS, per: LEVEL_POINTS, top: TOP_LEVEL };
   // Everyone who has an account before the free period ends keeps it free for good.
-  out.me.freeForever = isDate(env.FREE_UNTIL) && Number.isFinite(m.created) && dateOf(m.created) < env.FREE_UNTIL;
+  out.me.freeForever = !!m.free;
   out.me.until = freeUntilText(env);
   out.me.price = PRICE_CENTS;
   out.me.username = m.username || "";
@@ -2325,7 +2466,10 @@ async function route(req, env) {
   }
 
   const refOf = async () => { const r = await findReferrer(env, url.searchParams.get("ref")); return r ? r.username : ""; };
-  if (path === "/") return html(landingPage(m, await refOf(), freeNow(env) && freeUntilText(env) ? `Free for good if you join before ${freeUntilText(env)}.` : ""));
+  if (path === "/") {
+    const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM members WHERE verified = 1 AND status = 'active'").first();
+    return html(landingPage(m, await refOf(), c ? c.n : 0));
+  }
   const refPath = /^\/r\/([A-Za-z0-9_]{3,20})\/?$/.exec(path);
   if (refPath) {
     // Someone with an account scans a link or QR code: open that person's profile in the app.

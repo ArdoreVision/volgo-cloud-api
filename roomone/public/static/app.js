@@ -22,7 +22,7 @@
   var LEVEL = ["The Big 30", "Room One"];
   var ROOMS = {
     start: { slug: "start", min: 0, sub: "Say GM. Show your work. Ask for help.", hello: "This is where you start." },
-    roomone: { slug: "room-one", min: 1, sub: "For everyone who finished the thirty days.", hello: "Welcome to Room One." },
+    roomone: { slug: "room-one", min: 1, sub: "The network. Post what you need, help others.", hello: "Welcome to Room One." },
     wins: { slug: "wins", min: 1, sub: "Share a win. Show the number.", hello: "Welcome to #wins." }
   };
   /* Pages that are not chats. `space` is the part of the left rail they belong to. */
@@ -1121,8 +1121,8 @@
       pb.textContent = "";
       pb.appendChild(el("h2", { text: me.freeForever ? "Your account is free, for good" : "Your membership" }));
       pb.appendChild(el("p", { text: me.freeForever
-        ? "You joined before " + (me.until || "1 January 2027") + ". You never pay for Room One. From " + (me.until || "1 January 2027") + ", new members pay " + eu + " a month."
-        : "Membership is " + eu + " a month. Members who joined before " + (me.until || "1 January 2027") + " keep a free account." }));
+        ? "You joined while Room One was free. You never pay for it. New members pay " + eu + " a month."
+        : "Membership is " + eu + " a month. Cancel any month from your account." }));
       $("b30-intro").scrollTop = 0;
     }
   }
