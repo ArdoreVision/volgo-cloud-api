@@ -15,6 +15,8 @@
     // Commission on payments through a member's link counts from this day.
     "AFFILIATE_FROM": "2026-12-12",
     // The December offer: join before this day and the first month is €30 (then €100). Remove or empty to end it.
+    // The Big 30 comes back on this day; before it, it is out of sight and everyone's thirty days start on it.
+    "BIG30_FROM": "2027-01-01",
     "PROMO_UNTIL": "2027-01-01",
     "ADMIN_EMAILS": "d.hanssens02@gmail.com,damienhanssens@outlook.com,hanssenscornerstone@outlook.com",
     "MAIL_FROM": "Room One <hallo@thevolgo.app>",

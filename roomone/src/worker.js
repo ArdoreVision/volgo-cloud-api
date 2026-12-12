@@ -225,6 +225,9 @@ function promoDay(d) {
   const a = d.split("-").map(Number);
   return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(Date.UTC(a[0], a[1] - 1, a[2])));
 }
+/** The Big 30 runs from BIG30_FROM (2027-01-01). Before that day it is out of sight, and everyone's thirty days start on it. */
+const big30On = (env) => !isDate(env.BIG30_FROM) || today() >= env.BIG30_FROM;
+const runStart = (env, m) => (isDate(env.BIG30_FROM) && (!m.start || m.start < env.BIG30_FROM) ? env.BIG30_FROM : m.start);
 const promoOn = (env) => !freeNow(env) && isDate(env.PROMO_UNTIL) && today() < env.PROMO_UNTIL;
 function promoText(env) {
   if (!isDate(env.PROMO_UNTIL)) return "";
@@ -416,7 +419,7 @@ function landingPage(m, ref, members, env) {
   <section class="lp-stats" aria-label="Room One in numbers">
     <div><b>1</b><span>network</span></div>
     <div><b>9</b><span>systems to pick from</span></div>
-    <div><b>30</b><span>day challenge</span></div>
+    ${big30On(env) ? '<div><b>30</b><span>day challenge</span></div>' : '<div><b>1</b><span>message to get it done</span></div>'}
     <div><b>100</b><span>levels to climb</span></div>
   </section>
 
@@ -459,7 +462,7 @@ function landingPage(m, ref, members, env) {
     <div class="lp-access">
       <div><h3>The network</h3><ul class="lp-list">${check("room-one, wins and teams")}${check("Direct messages")}${check("Your business card and QR code")}</ul></div>
       <div><h3>The work</h3><ul class="lp-list">${check("Post jobs at your price")}${check("Pick up jobs from others")}${check("Your own link: 20% of every payment it brings")}</ul></div>
-      <div><h3>The system</h3><ul class="lp-list">${check("Your plan and your day")}${check("The Big 30 challenge")}${check("Levels, and the top room at level 100")}</ul></div>
+      <div><h3>The system</h3><ul class="lp-list">${check("Your plan and your day")}${big30On(env) ? check("The Big 30 challenge") : check("Your daily GM and your streak")}${check("Levels, and the top room at level 100")}</ul></div>
     </div>
   </section>
 
@@ -516,7 +519,7 @@ function landingPage(m, ref, members, env) {
 <script src="/static/live.js" defer></script>`);
 }
 /** What Room One is: who it is for, why it exists, what you get, and the thirty-day test that comes first. */
-function whatPage(m, free, until, ref) {
+function whatPage(m, free, until, ref, env) {
   return layout("What is Room One | Room One", `<header class="wrap">${topBar()}</header>
 <main class="prose how">
   <h1>What is Room One?</h1>
@@ -545,8 +548,8 @@ function whatPage(m, free, until, ref) {
     <li><b>Get to work.</b> Your first steps are waiting on My work, one by one.</li>
   </ol>
 
-  <h2>The Big 30</h2>
-  <p>A challenge for thirty days: get up at your time, say GM, do what you say. It is not a wall in front of the door. It is how you show the room who you are.</p>
+${big30On(env) ? `  <h2>The Big 30</h2>
+  <p>A challenge for thirty days: get up at your time, say GM, do what you say. It is not a wall in front of the door. It is how you show the room who you are.</p>` : ""}
 
   <h2>What it costs</h2>
   <p>${free ? (until ? `Room One is free until ${until}. Join before that day and your account stays free for good. From ${until} it costs €100 a month from day one.` : "Room One is free right now.") : "Room One costs €100 a month from day one. You can cancel any month."}</p>
@@ -711,6 +714,7 @@ ${footer()}`);
 
 function appPage(m, env) {
   return layout("Room One", `<div class="splash" id="splash" role="status" aria-label="Loading Room One">${LOGO}</div>
+<div class="ob" id="ob" hidden></div>
 <div class="app" id="app">
   <nav class="rail" aria-label="Spaces">
     <button type="button" class="pill" id="rail-home" data-space="home" title="Room One" aria-label="Room One">${LOGO}<i class="dot" id="home-dot" hidden></i></button>
@@ -729,8 +733,8 @@ function appPage(m, env) {
           <button type="button" class="ch" data-view="training" aria-current="true">${icon("work")}<span>My work</span></button>
           <button type="button" class="ch" data-view="affiliate">${icon("link")}<span>Affiliate</span></button>
         </nav>
-        <nav class="nav" aria-label="The Big 30">
-          <span class="cat">The Big 30</span>
+        <nav class="nav" aria-label="Start">
+          <span class="cat">${big30On(env) ? "The Big 30" : "Start"}</span>
           <button type="button" class="ch" data-room="start"><i>#</i><span>start</span></button>
         </nav>
         <nav class="nav" id="nav-room" aria-label="Room One"${rank(m) < 1 ? " hidden" : ""}>
@@ -1698,7 +1702,7 @@ async function apiState(env, m) {
   }
   const out = {
     today: td,
-    me: { id: m.id, name: m.name, level: lvl, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(m.start, td), days },
+    me: { id: m.id, name: m.name, level: lvl, free: !!m.free, admin: !!m.admin, sub: subOk(m), path: m.path, goal: m.goal, wake: m.wake, start: m.start, day: dayNumber(runStart(env, m), td), days },
     track,
     todo: await (async () => {
       const [task, msgs] = await Promise.all([
@@ -1745,6 +1749,9 @@ async function apiState(env, m) {
       EXISTS(SELECT 1 FROM messages WHERE member = ?1 AND room = 'roomone' AND NOT (text LIKE 'gm' OR text LIKE 'gm %')) AS posted`).bind(m.id).first();
   out.me.firstGm = !!first.gm; out.me.posted = !!first.posted;
   out.me.notify = m.notify !== 0;
+  out.big30 = big30On(env);
+  out.big30From = isDate(env.BIG30_FROM) ? promoDay(env.BIG30_FROM) : "";
+  out.me.onboarded = !!(m.onboarded || m.admin);
   out.me.followers = followers; out.me.following = following; out.me.requests = requests; out.me.followerIds = followerIds;
   out.me.work = (await DB.prepare("SELECT COUNT(*) AS c FROM work WHERE member = ?").bind(m.id).first()).c;
   out.me.helped = (await DB.prepare("SELECT COUNT(*) AS c FROM task_people tp JOIN tasks t ON t.id = tp.task WHERE tp.member = ? AND tp.status = 'ok' AND t.result = 1").bind(m.id).first()).c;
@@ -1763,12 +1770,13 @@ async function apiState(env, m) {
   if (m.admin) {
     // The owner sees who shows up: the run day, days logged and GMs on time.
     const [all, runs] = await Promise.all([
-      DB.prepare("SELECT id, name, username, email, level, status, free, verified, sub_status, start FROM members ORDER BY id LIMIT 1000").all(),
+      DB.prepare("SELECT id, name, username, email, level, status, free, verified, sub_status, start, door, builds, offering, seeking, onboarded FROM members ORDER BY id LIMIT 1000").all(),
       DB.prepare("SELECT member, COUNT(*) AS logged, SUM(up) AS ontime FROM logs GROUP BY member").all(),
     ]);
     const run = new Map(runs.results.map((r) => [r.member, r]));
     out.members = all.results.map((x) => ({ id: x.id, name: x.name, username: x.username || "", email: x.email, level: Math.min(2, x.level), status: x.status, free: !!x.free, verified: !!x.verified, sub: SUB_OK.includes(x.sub_status), owner: isAdmin(env, x.email),
-      day: dayNumber(x.start, td), logged: run.has(x.id) ? run.get(x.id).logged : 0, ontime: run.has(x.id) ? run.get(x.id).ontime || 0 : 0 }));
+      door: DOORS[x.door] ? DOORS[x.door].name : "", builds: x.builds || "", offering: x.offering || "", seeking: x.seeking || "", onboarded: !!x.onboarded,
+      day: dayNumber(runStart(env, x), td), logged: run.has(x.id) ? run.get(x.id).logged : 0, ontime: run.has(x.id) ? run.get(x.id).ontime || 0 : 0 }));
   }
   return json(out);
 }
@@ -2101,6 +2109,28 @@ async function handleApi(req, env, url, m) {
       ops.push(DB.prepare("INSERT INTO logs (member, day, did, num, up, ts) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(member, day) DO UPDATE SET did = excluded.did, num = excluded.num, up = excluded.up, ts = excluded.ts").bind(m.id, d, did, num, up, now));
     }
     await DB.batch(ops);
+    return json({ ok: true });
+  }
+  if (path === "/api/onboard") {
+    // The questions before you enter: what you do, what you build, what you offer, what you need, where people see you.
+    const door = String(b.door || ""), clean = (x, n) => String(x || "").trim().replace(/\s+/g, " ").slice(0, n);
+    const builds = clean(b.builds, 160), offering = clean(b.offering, 160), seeking = clean(b.seeking, 160);
+    const skills = (Array.isArray(b.skills) ? b.skills : String(b.skills || "").split(",")).map((x) => clean(x, 30)).filter(Boolean).slice(0, 8);
+    if (!Object.prototype.hasOwnProperty.call(DOORS, door)) return json({ error: "Pick what you do." }, 400);
+    if (builds.length < 3) return json({ error: "Say in a few words what you are building." }, 400);
+    if (offering.length < 3) return json({ error: "Say in a few words what you can do for others." }, 400);
+    if (seeking.length < 3) return json({ error: "Say in a few words what you need." }, 400);
+    const socials = objOf(m.socials) || {};
+    if (b.link) {
+      const u = webLink(String(b.link));
+      if (!u) return json({ error: "That link does not work. Try one like instagram.com/yourname." }, 400);
+      const host = new URL(u).hostname.replace(/^www\./, "");
+      const key = /instagram\.com$/.test(host) ? "instagram" : /(x|twitter)\.com$/.test(host) ? "x" : /tiktok\.com$/.test(host) ? "tiktok" : /linkedin\.com$/.test(host) ? "linkedin" : /youtube\.com$|youtu\.be$/.test(host) ? "youtube" : "website";
+      socials[key] = u;
+    }
+    const plan = m.door === door && m.plan ? m.plan : JSON.stringify({ line: builds });
+    await DB.prepare("UPDATE members SET door = ?, plan = ?, builds = ?, offering = ?, seeking = ?, skills = ?, socials = ?, onboarded = 1 WHERE id = ?")
+      .bind(door, plan, builds, offering, seeking, skills.length ? JSON.stringify(skills) : null, Object.keys(socials).length ? JSON.stringify(socials) : null, m.id).run();
     return json({ ok: true });
   }
   if (path === "/api/door") {
@@ -2577,7 +2607,7 @@ async function route(req, env) {
     if (m) return redirect(`/app#u/${refPath[1].toLowerCase()}`);
     const r = await findReferrer(env, refPath[1]); return redirect(r ? `/?ref=${r.username}` : "/");
   }
-  if (path === "/what") return html(whatPage(m, freeNow(env), freeUntilText(env), await refOf()));
+  if (path === "/what") return html(whatPage(m, freeNow(env), freeUntilText(env), await refOf(), env));
   if (path === "/how") return redirect("/what");
   if (path === "/terms") return html(termsPage(m, freeNow(env), freeUntilText(env), env));
   if (path === "/privacy") return html(privacyPage(m));
