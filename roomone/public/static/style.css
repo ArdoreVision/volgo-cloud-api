@@ -1008,3 +1008,13 @@ html.in body{font-size:15px;line-height:1.45}
 .lp-deal{display:inline-flex;gap:8px;align-items:baseline;margin-bottom:22px;padding:8px 16px;border-radius:999px;background:rgba(43,89,255,.18);border:1px solid rgba(72,112,255,.6);color:var(--ink);text-decoration:none;font-size:14px}
 .lp-deal b{font-family:var(--display);color:#fff}
 .lp-deal:hover{background:rgba(43,89,255,.3)}
+/* the live count */
+.lp-live{display:inline-flex;align-items:center;gap:10px;font-size:14px;color:var(--soft)}
+.lp-live>i{position:relative;width:10px;height:10px;border-radius:50%;background:#35d07f;box-shadow:0 0 10px rgba(53,208,127,.8)}
+.lp-live>i::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid rgba(53,208,127,.6);animation:livering 1.8s ease-out infinite}
+.lp-live b{font-family:var(--display);font-size:17px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.lp-live.bump b{animation:livebump .6s ease}
+@keyframes livering{from{transform:scale(.6);opacity:1}to{transform:scale(1.6);opacity:0}}
+@keyframes livebump{40%{color:#35d07f;transform:scale(1.12)}}
+.lp-live b{display:inline-block}
+@media (prefers-reduced-motion:reduce){.lp-live>i::after{animation:none}}
