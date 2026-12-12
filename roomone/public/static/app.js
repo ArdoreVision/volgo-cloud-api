@@ -226,6 +226,7 @@
     var on = !p.follow;
     api("/api/follow", { id: p.id, on: on }).then(function (j) {
       p.follow = j.follow;
+      if (on && j.follow) setTimeout(function () { taskDoneAt("people"); }, 0);
       setStatus(j.follow === "asked" ? "Asked. " + p.name.split(" ")[0] + " has a private account and decides." : "");
       done(); load().catch(function () {});
     }, fail);
@@ -726,7 +727,7 @@
     $("tagbar").hidden = !tagged; $("filterbar").hidden = !tagged;
     pickTag = ""; showTag = ""; renderTagRows();
     if (room.id === "start") $("pin").open = pinOpen;
-    $("compose-text").value = ""; grow(); clearShot(); setTaskBar();
+    $("compose-text").value = ""; grow(); clearShot(); setTaskBar(); lfToggle(false);
     $("compose-text").placeholder = "Message " + room.name;
     $("compose-text").setAttribute("aria-label", "Message " + room.name);
     peopleDrawer = false;
@@ -854,6 +855,32 @@
       filt.appendChild(el("button", { type: "button", class: "tg" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", text: t === "All" ? "All" : "#" + t, onclick: function () { showTag = t === "All" ? "" : t; renderTagRows(); renderMsgs(false); } }));
     });
   }
+  /* ---------- "I'm looking for…": fill in the blanks, then edit it in the chat box ---------- */
+  function lfText() {
+    var who = $("lf-who").value.trim(), knows = $("lf-knows").value.trim(), price = $("lf-price").value.trim();
+    if (!who) return "";
+    return "I'm looking for " + who + (knows ? " who understands " + knows : "") + (price ? (knows ? " and can do it for " : " who can do it for ") + price : "") + ".";
+  }
+  function lfPreview() { var t = lfText(); $("lf-prev").textContent = t || "I'm looking for … who understands … and can do it for …"; $("lf-prev").classList.toggle("muted", !t); }
+  function lfToggle(on) {
+    $("lf").hidden = !on; $("lf-open").setAttribute("aria-expanded", on ? "true" : "false");
+    if (on) { if (!$("lf-who").value && S && S.me.seeking) $("lf-who").value = S.me.seeking.charAt(0).toLowerCase() + S.me.seeking.slice(1); lfPreview(); $("lf-who").focus(); }
+  }
+  $("lf-open").addEventListener("click", function () { lfToggle($("lf").hidden); });
+  $("lf-x").addEventListener("click", function () { lfToggle(false); $("compose-text").focus(); });
+  ["lf-who", "lf-knows", "lf-price"].forEach(function (id) {
+    $(id).addEventListener("input", lfPreview);
+    $(id).addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); $("lf-use").click(); } });
+  });
+  $("lf-use").addEventListener("click", function () {
+    var t = lfText();
+    if (!t) { setStatus("Fill in who you are looking for first."); $("lf-who").focus(); return; }
+    var c = $("compose-text");
+    c.value = c.value.trim() ? c.value.replace(/\s+$/, "") + "\n" + t : t;
+    if (chat.room && chat.room.kind !== "dm") { pickTag = "Job"; renderTagRows(); }
+    lfToggle(false); grow(); setStatus(""); c.focus(); c.setSelectionRange(c.value.length, c.value.length);
+  });
+
   /* ---------- photos ---------- */
   var shot = null;
   /* Make the photo smaller in the browser: at most 1600 pixels wide or high, as JPEG. This also drops camera data such as location. */
@@ -1125,13 +1152,15 @@
   /* ---------- training ---------- */
   var lesson = null, editing = null;
   /* ---------- tasks: what to do, why, and a button to the right place ---------- */
-  var GO_LABEL = { chat: "Open the chat", photo: "Post a photo in the chat", todo: "Open my to-do list", day: "Fill in my day", profile: "Open my profile", none: "" };
+  var GO_LABEL = { chat: "Open the chat", photo: "Post a photo in the chat", todo: "Open my to-do list", day: "Fill in my day", profile: "Open my profile", people: "Show people who can help me", help: "Open the chat", none: "" };
   var GO_HOW = {
     chat: "The button opens the chat with the text ready. Fill it in and press Send. Then this task is done.",
     photo: "The button opens the chat and lets you pick a photo. Press Send. Then this task is done.",
     todo: "The button takes you to your to-do list. Add your tasks there. Then this task is done.",
     day: "The button takes you to the questions about your day. Save them. Then this task is done.",
     profile: "The button opens your profile. Fill it in and save. Then this task is done.",
+    people: "The button shows the people who can help you. Open a card, turn it over, press Accept card. After three cards this task is done.",
+    help: "The button opens the chat. Find a #Question or #Job, answer it and press Send. Then this task is done.",
     none: "Do it, then press the button below."
   };
   var taskCtx = null;
@@ -1279,15 +1308,18 @@
   function setTaskBar() {
     var on = !!(taskCtx && chat.room && chat.room.id === taskCtx.room);
     $("taskbar").hidden = !on;
-    if (on) $("taskbar-text").textContent = "Task: " + taskCtx.title + ". Fill in the text, then press the Send button. Then the task is done.";
+    if (on) $("taskbar-text").textContent = "Task: " + taskCtx.title + ". " + (taskCtx.help ? "Find a #Question or #Job above, answer it and press Send." : "Fill in the text, then press the Send button.") + " Then the task is done.";
   }
   $("taskbar-x").addEventListener("click", function () { taskCtx = null; setTaskBar(); });
   function doTask(l) {
     var g = l.go || "none", room = rank() >= 1 ? "roomone" : "start";
-    if (g === "chat" || g === "photo") {
+    if (g === "chat" || g === "photo" || g === "help") {
       openHomeRoom(room);
-      taskCtx = { id: l.id, title: l.title, room: room, draft: l.draft || "", multi: /\n/.test(l.draft || "") };
-      if (l.draft) { $("compose-text").value = l.draft; grow(); }
+      // A ready text that starts with a label, like "#Job", sets that label on the message.
+      var draft = l.draft || "", lab = /^#(\w+)\n/.exec(draft);
+      if (lab && S.tags.indexOf(lab[1]) > -1 && chat.room.kind !== "dm") { pickTag = lab[1]; renderTagRows(); draft = draft.slice(lab[0].length); }
+      taskCtx = { id: l.id, title: l.title, room: room, draft: draft, multi: /\n/.test(draft), help: g === "help" };
+      if (draft) { $("compose-text").value = draft; grow(); }
       setTaskBar();
       if (g === "photo") $("compose-file").click();
       else { var t = $("compose-text"); t.focus(); var at = t.value.indexOf(": "); try { t.setSelectionRange(at > -1 ? at + 2 : t.value.length, at > -1 ? at + 2 : t.value.length); } catch (e) { /* ignore */ } }
@@ -1300,6 +1332,11 @@
       taskCtx = { id: l.id, title: l.title, room: "day" };
       go("program");
       setTimeout(function () { var f = $("day-did"); f.scrollIntoView({ block: "center", behavior: "smooth" }); f.focus({ preventScroll: true }); }, 60);
+    } else if (g === "people") {
+      taskCtx = { id: l.id, title: l.title, room: "people", need: 3, got: 0 };
+      go("program");
+      setTimeout(function () { $("match-card").scrollIntoView({ block: "center", behavior: "smooth" }); }, 60);
+      setStatus("Task: " + l.title + ". Open a card, turn it over and press Accept card. Three cards and the task is done.");
     } else if (g === "profile") {
       taskCtx = { id: l.id, title: l.title, room: "profile" };
       go("account");
@@ -1308,6 +1345,7 @@
   /** Called after something is saved. When it was the place of the open task, the task is done. */
   function taskDoneAt(where) {
     if (!taskCtx || taskCtx.room !== where) return;
+    if (taskCtx.need && ++taskCtx.got < taskCtx.need) { setStatus("Card accepted. " + (taskCtx.need - taskCtx.got) + " more for your task."); return; }
     var t = taskCtx; taskCtx = null; setTaskBar();
     finishTask(t.id, t.title).catch(fail);
   }
