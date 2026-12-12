@@ -22,7 +22,7 @@ const DOORS = {
   other: { name: "Something else", line: "Your own idea. Start with the basics and ask the room.", topics: ["General"] },
 };
 /** Where a task is done. The task's button takes the member there. */
-const TASK_GO = ["chat", "photo", "todo", "day", "profile", "none"];
+const TASK_GO = ["chat", "photo", "todo", "day", "profile", "people", "help", "none"];
 /** The level a member needs for each room: 0 the thirty days, 1 Room One, 2 Restricted. */
 const ROOM_LEVEL = { start: 0, roomone: 1, wins: 1, restricted: 2 };
 /** Names of the levels. A member is only ever sent the names up to Room One, unless they were invited further. */
@@ -294,6 +294,7 @@ const ICONS = {
   people: '<circle cx="6" cy="5.4" r="2.3"/><path d="M1.8 13c.4-2.3 2-3.6 4.2-3.6s3.8 1.3 4.2 3.6M10.7 3.3a2.3 2.3 0 0 1 0 4.3M12.1 9.7c1.2.5 1.9 1.6 2.2 3.3"/>',
   chat: '<path d="M3.2 3h9.6A1.7 1.7 0 0 1 14.5 4.7v5.1a1.7 1.7 0 0 1-1.7 1.7H8.2l-3.3 2.4v-2.4H3.2a1.7 1.7 0 0 1-1.7-1.7V4.7A1.7 1.7 0 0 1 3.2 3z"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
+  search: '<circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4l3.6 3.6"/>',
   turn: '<path d="M2.6 8a5.4 5.4 0 0 1 9.4-3.6M13.4 8A5.4 5.4 0 0 1 4 11.6M12.3 1.9v2.8H9.5M3.7 14.1v-2.8h2.8"/>',
   user: '<circle cx="8" cy="5.3" r="2.8"/><path d="M2.6 14c.5-2.9 2.6-4.5 5.4-4.5s4.9 1.6 5.4 4.5"/>',
   photo: '<rect x="1.8" y="3" width="12.4" height="10" rx="2.2"/><circle cx="5.7" cy="6.6" r="1.2"/><path d="M14.2 10.4l-3.4-3.3-6.2 5.9"/>',
@@ -790,9 +791,20 @@ function appPage(m, env) {
         <div class="tagset" id="tag-pick"></div>
       </div>
       <div class="taskbar" id="taskbar" hidden><span id="taskbar-text"></span><button type="button" class="shot-x" id="taskbar-x">Stop</button></div>
+      <div class="lf" id="lf" hidden>
+        <div class="lf-head"><b>I'm looking for…</b><span class="note">Fill in the blanks. You can still change the text before you send it.</span></div>
+        <div class="lf-grid">
+          <label class="field"><span class="label">I'm looking for</span><input id="lf-who" maxlength="80" placeholder="someone who runs TikTok ads"></label>
+          <label class="field"><span class="label">Who understands</span><input id="lf-knows" maxlength="80" placeholder="pet products"></label>
+          <label class="field"><span class="label">And can do it for</span><input id="lf-price" maxlength="40" placeholder="€50 a video"></label>
+        </div>
+        <p class="lf-prev" id="lf-prev"></p>
+        <div class="acts"><button type="button" class="btn small" id="lf-use">Put it in the chat</button><button type="button" class="btn ghost small" id="lf-x">Close</button></div>
+      </div>
       <div class="shot" id="shot" hidden><img id="shot-img" alt="The photo you are about to send"><span id="shot-note">Photo ready</span><button type="button" class="shot-x" id="shot-x">Remove photo</button></div>
       <form class="compose" id="compose">
         <label class="pic" title="Add a photo">${icon("photo")}<span class="sr">Add a photo</span><input type="file" id="compose-file" accept="image/*"></label>
+        <button type="button" class="pic lf-open" id="lf-open" title="I'm looking for…" aria-expanded="false">${icon("search")}<span class="sr">Write: I'm looking for…</span></button>
         <textarea id="compose-text" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message"></textarea>
         <button class="btn" id="compose-go" type="submit">Send</button>
       </form>
@@ -896,7 +908,7 @@ function appPage(m, env) {
         <label class="field"><span class="label">Why it matters (one line)</span><input id="lesson-why" maxlength="160" placeholder="Example: one product keeps you focused."></label>
         <label class="field"><span class="label">Steps, one per line</span><textarea id="lesson-body" maxlength="8000" required placeholder="Pick one product.&#10;Post it in the chat."></textarea></label>
         <div class="pair">
-          <label class="field"><span class="label">Where they do it</span><select id="lesson-go"><option value="chat">In the chat</option><option value="photo">A photo in the chat</option><option value="todo">On the to-do list</option><option value="day">In Fill in your day</option><option value="profile">On their profile</option><option value="none">Nowhere in Room One</option></select></label>
+          <label class="field"><span class="label">Where they do it</span><select id="lesson-go"><option value="chat">In the chat</option><option value="photo">A photo in the chat</option><option value="todo">On the to-do list</option><option value="day">In Fill in your day</option><option value="profile">On their profile</option><option value="people">Accept cards of people who can help</option><option value="help">Help someone in the chat</option><option value="none">Nowhere in Room One</option></select></label>
           <label class="field"><span class="label">Minutes it takes</span><input id="lesson-mins" type="number" min="1" max="600" step="1" placeholder="15"></label>
         </div>
         <label class="field"><span class="label">Ready text for the chat (optional)</span><textarea id="lesson-draft" maxlength="500" placeholder="My product: &#10;My price: "></textarea><small class="help">This text is put in the chat box for them to fill in.</small></label>
@@ -1344,7 +1356,7 @@ async function apiState(env, m) {
     topicNames: TOPIC_NAMES,
     doors: Object.entries(DOORS).map(([key, d]) => ({ key, name: d.name, line: d.line })),
     // A member sees the general tasks and the tasks of their door. The owner sees all, to write and edit them.
-    lessons: (await DB.prepare(`SELECT l.id, l.topic, l.title, l.mins, l.go, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l WHERE l.topic IN (${(DOORS[m.door] || DOORS.other).topics.map(() => "?").join(",")}) ORDER BY l.id LIMIT 500`)
+    lessons: (await DB.prepare(`SELECT l.id, l.topic, l.title, l.mins, l.go, EXISTS(SELECT 1 FROM lesson_done d WHERE d.lesson = l.id AND d.member = ?) AS done FROM lessons l WHERE l.topic IN (${(DOORS[m.door] || DOORS.other).topics.map(() => "?").join(",")}) ORDER BY COALESCE(l.pos, 1000), l.id LIMIT 500`)
         .bind(m.id, ...(DOORS[m.door] ? DOORS[m.door].topics : ["General"])).all())
       .results.map((l) => ({ id: l.id, topic: l.topic, title: l.title, mins: l.mins || null, go: l.go || "none", done: !!l.done })),
   };
@@ -1356,7 +1368,7 @@ async function apiState(env, m) {
   out.me.followers = followers; out.me.following = following; out.me.requests = requests;
   out.me.work = (await DB.prepare("SELECT COUNT(*) AS c FROM work WHERE member = ?").bind(m.id).first()).c;
   out.tags = TAGS;
-  if (m.admin) out.allLessons = (await DB.prepare("SELECT id, topic, title, mins FROM lessons ORDER BY id LIMIT 500").all()).results;
+  if (m.admin) out.allLessons = (await DB.prepare("SELECT id, topic, title, mins FROM lessons ORDER BY COALESCE(pos, 1000), id LIMIT 500").all()).results;
   out.affiliate = affiliateOpen(env, m) ? "open" : (rank(m) >= 2 ? affDate(env) : "");
   if (m.admin) {
     // The owner sees who shows up: the run day, days logged and GMs on time.

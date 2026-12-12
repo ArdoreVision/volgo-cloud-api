@@ -676,3 +676,16 @@ html.in body{font-size:15px;line-height:1.45}
 .door-now{margin-top:8px;color:var(--soft)}
 .linkbtn{padding:0;background:none;border:0;color:var(--lit);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit}
 @media (max-width:760px){.doors{grid-template-columns:1fr}}
+
+/* "I'm looking for…" */
+.compose .lf-open{margin-left:-4px;border:0;background:none}
+.compose .lf-open[aria-expanded="true"]{color:var(--lit);background:rgba(169,200,255,.1)}
+.lf{flex:none;display:grid;gap:12px;margin:0 24px 8px;padding:14px 16px;background:var(--glass2);border:1px solid rgba(169,200,255,.4);border-radius:16px}
+.lf[hidden]{display:none}
+.lf-head{display:grid;gap:2px}
+.lf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.lf .field input{padding:9px 11px}
+.lf-prev{padding:10px 12px;background:var(--glass);border:1px dashed var(--line2);border-radius:var(--r);line-height:1.45}
+.lf-prev.muted{color:var(--dim)}
+@media (max-width:760px){.lf{margin:0 10px 8px}.lf-grid{grid-template-columns:1fr}}
+@media (max-width:760px){.lf{gap:8px;padding:12px;max-height:60vh;overflow:auto}.lf-head .note,.lf-prev{display:none}.lf .field{gap:4px}}
