@@ -282,6 +282,15 @@
     }
     fillCounts(p);
     $("pop-msg").hidden = !!p.self || rank() < 1 || !(p.level >= 1 || p.owner);
+    var myTeams = (S.teams || []).filter(function (t) { return t.mine; });
+    $("pop-team").hidden = !!p.self || !p.username || !myTeams.length || rank() < 1;
+    $("pop-team").textContent = myTeams.length === 1 ? "Invite to " + myTeams[0].name : "Invite to a team";
+    $("pop-team").onclick = function () {
+      var t = myTeams.length === 1 ? myTeams[0] : null;
+      if (!t) { closePop(); go("teams"); setStatus("Open your team and invite @" + p.username + "."); return; }
+      $("pop-team").disabled = true;
+      api("/api/team/invite", { id: t.id, username: p.username }).then(function () { $("pop-team").textContent = "Invited to " + t.name; load(); }, function (e) { $("pop-team").disabled = false; fail(e); });
+    };
     $("pop-msg").onclick = function () {
       closePop(true); closeNav(); peopleDrawer = false; openDM(p);
       var first = p.name.split(" ")[0];
@@ -504,8 +513,8 @@
   $("qa-help").addEventListener("click", askHelp);
   $("d-money-go").addEventListener("click", function () { go("finance"); });
   $("qa-win").addEventListener("click", function () {
-    openHomeRoom("wins");
-    if (rank() < 1) { pickTag = "Win"; renderTagRows(); }
+    openHomeRoom("roomone");
+    pickTag = "Win"; renderTagRows();
     $("compose-text").value = "Win: "; grow(); $("compose-text").focus();
   });
   $("qa-photo").addEventListener("click", function () { openHomeRoom("roomone"); $("compose-file").click(); });
@@ -790,7 +799,7 @@
       { t: "Say GM at " + (me.wake || "your time"), s: "+" + S.rules.points.gm + " points when you are on time.", ok: gmToday(), go: "Say GM", fn: sayGm },
       { t: "Do your tasks for today", s: open ? open + " daily tasks below. Tick each one." : "Add your daily tasks below.", ok: false, go: "See", fn: function () { planTab = "today"; renderPlan(); var e = $("plan-body"); if (e) e.scrollIntoView({ behavior: "smooth", block: "start" }); } },
       { t: "Help one member", s: "Answer a post in #room-one or pick up a job.", ok: false, go: "Open", fn: function () { openHomeRoom("roomone"); } },
-      { t: "Post a win", s: "What you got done today, in #wins.", ok: false, go: "Post", fn: function () { postIn("wins", ""); } }
+      { t: "Post a win", s: "What you got done today, in Room One.", ok: false, go: "Post", fn: function () { postIn("roomone", "Win: "); pickTag = "Win"; renderTagRows(); } }
     ];
   }
   function renderRoad() {
@@ -1146,14 +1155,15 @@
     $("lockbox").hidden = true; $("msgs").hidden = false; $("compose").hidden = false;
     $("pin").hidden = room.id !== "start" || !S.big30;
     var homeTab = room.id === "roomone" || room.id === "wins";
-    $("hometabs").hidden = !homeTab; $("story").hidden = room.id !== "roomone";
+    $("hometabs").hidden = true; $("story").hidden = room.id !== "roomone";
+    $("plus").hidden = room.kind === "dm"; closeActs();
     if (homeTab) {
       setBar("", "Home", "");
       var hb = document.querySelectorAll("#hometabs button");
       for (var hi = 0; hi < hb.length; hi++) hb[hi].setAttribute("aria-current", hb[hi].getAttribute("data-home") === room.id ? "page" : "false");
     }
     var tagged = room.kind !== "dm";
-    $("tagbar").hidden = true; $("filterbar").hidden = !tagged; $("tag-open").hidden = !tagged; $("tag-open").setAttribute("aria-expanded", "false");
+    $("tagbar").hidden = true; $("filterbar").hidden = !tagged; $("tag-open").hidden = true; $("tag-open").setAttribute("aria-expanded", "false");
     if (room.who) { var g = $("bar-glyph"); g.textContent = ""; g.appendChild(avatar(room.who, "sm")); g.hidden = false; g.classList.add("has-av"); } else $("bar-glyph").classList.remove("has-av");
     pickTag = ""; showTag = ""; renderTagRows();
     if (room.id === "start") $("pin").open = pinOpen;
@@ -1513,6 +1523,19 @@
   }
   $("dm-search").addEventListener("input", function () { filterPeople($("dm-search").value); });
   $("side-x").addEventListener("click", closeNav);
+  function closeActs() { $("acts").hidden = true; $("plus").setAttribute("aria-expanded", "false"); $("plus").classList.remove("on"); }
+  $("plus").addEventListener("click", function () {
+    var on = $("acts").hidden; $("acts").hidden = !on; $("plus").setAttribute("aria-expanded", on ? "true" : "false"); $("plus").classList.toggle("on", on);
+  });
+  $("acts").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-act]"); if (!b) return;
+    var a = b.getAttribute("data-act"), t = $("compose-text");
+    closeActs();
+    if (a === "team") { go("teams"); setTimeout(function () { var n = $("team-name"); if (n) { n.scrollIntoView({ block: "center" }); if (!narrow()) n.focus(); } }, 120); return; }
+    if (a === "work") { lfToggle(true); return; }
+    pickTag = a === "ask" ? "Question" : "Win"; renderTagRows();
+    t.value = a === "win" ? "Win: " : ""; grow(); t.focus();
+  });
   $("xnav").addEventListener("click", function (e) {
     var b = e.target.closest(".xi"); if (!b) return;
     var x = b.getAttribute("data-x");
