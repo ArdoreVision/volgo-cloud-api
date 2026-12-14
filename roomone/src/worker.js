@@ -1392,6 +1392,21 @@ function appPage(m, env) {
     <section class="xcard" id="x-room"></section>
     <section class="xcard" id="x-follow"></section>
   </aside>
+  <div class="xdraw-bg" id="xdraw-bg" hidden></div>
+  <aside class="xdraw" id="xdraw" aria-label="Menu" hidden>
+    <div class="xd-me" id="xd-me"></div>
+    <nav class="xd-list">
+      <button type="button" data-xd="profile">${icon("user")}<span>Profile</span></button>
+      <button type="button" data-xd="teams">${icon("people")}<span>Teams</span></button>
+      <button type="button" data-xd="affiliate">${icon("link")}<span>Affiliate</span></button>
+      ${m.admin ? `<button type="button" data-xd="members">${icon("book")}<span>Members</span></button>
+      <button type="button" data-xd="tasksadmin">${icon("work")}<span>Write tasks</span></button>` : ""}
+    </nav>
+    <div class="xd-foot">
+      <button type="button" data-xd="account">Account</button>
+      <form method="post" action="/logout"><button type="submit">Log out</button></form>
+    </div>
+  </aside>
   <div class="shade" id="shade" hidden></div>
   <div class="pop qrsheet" id="qrsheet" role="dialog" aria-modal="true" aria-labelledby="qr-name" hidden>
     <div class="qr-box" id="qr-box"></div>
