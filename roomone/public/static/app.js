@@ -1141,7 +1141,8 @@
     $("lockbox").hidden = true; $("msgs").hidden = false; $("compose").hidden = false;
     $("pin").hidden = room.id !== "start" || !S.big30;
     var tagged = room.kind !== "dm";
-    $("tagbar").hidden = !tagged; $("filterbar").hidden = !tagged;
+    $("tagbar").hidden = true; $("filterbar").hidden = !tagged; $("tag-open").hidden = !tagged; $("tag-open").setAttribute("aria-expanded", "false");
+    if (room.who) { var g = $("bar-glyph"); g.textContent = ""; g.appendChild(avatar(room.who, "sm")); g.hidden = false; g.classList.add("has-av"); } else $("bar-glyph").classList.remove("has-av");
     pickTag = ""; showTag = ""; renderTagRows();
     if (room.id === "start") $("pin").open = pinOpen;
     $("compose-text").value = ""; grow(); clearShot(); setTaskBar(); lfToggle(false);
@@ -1213,6 +1214,11 @@
       if (full || j.messages.length) renderMsgs(full && chat.polls === 1);
     }, function () { chat.busy = false; });
   }
+  function ago(ts) {
+    var d = Date.now() - ts, m = Math.floor(d / 60000);
+    if (m < 1) return "now"; if (m < 60) return m + "m"; var h = Math.floor(m / 60); if (h < 24) return h + "h";
+    var dd = Math.floor(h / 24); return dd < 7 ? dd + "d" : new Date(ts).toLocaleDateString([], { day: "numeric", month: "short" });
+  }
   function sameDay(a, b) { var x = new Date(a), y = new Date(b); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); }
   function clock(ts) { return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
   function dayLabel(ts) {
@@ -1232,31 +1238,33 @@
     }
     var shown = chat.msgs.filter(function (m) { return !showTag || m.tag === showTag; });
     if (showTag && !shown.length) box.appendChild(el("p", { class: "empty", style: "padding:20px 24px", text: "No messages with #" + showTag + " yet." }));
-    shown.forEach(function (m) {
+    var dm = room.kind === "dm";
+    shown.forEach(function (m, n) {
       var who = person(m.member) || { id: m.member, name: m.name, username: m.username, level: 0, gone: true };
+      var mine = m.member === S.me.id, nx = shown[n + 1];
       if (!prev || !sameDay(prev.ts, m.ts)) box.appendChild(el("div", { class: "day", text: dayLabel(m.ts) }));
       var first = !prev || prev.member !== m.member || m.ts - prev.ts > 7 * 60000 || !sameDay(prev.ts, m.ts);
+      var last = !nx || nx.member !== m.member || nx.ts - m.ts > 7 * 60000 || !sameDay(nx.ts, m.ts);
       var open = who.gone ? null : function () { openPop(who); };
-      var row = el("div", { class: "msg" + (first ? " first" : "") });
+      var row = el("div", { class: "msg bub" + (mine ? " mine" : " theirs") + (first ? " first" : "") + (last ? " last" : "") });
       var body = el("div", { class: "msg-body" });
-      if (first) {
-        row.appendChild(el("button", { type: "button", class: "av-btn", "aria-label": "Profile of " + m.name, onclick: open, disabled: who.gone ? "" : null }, avatar({ name: m.name, owner: who.owner })));
+      // their face next to the last bubble of a run, like any messenger
+      if (!mine) row.appendChild(last ? el("button", { type: "button", class: "av-btn", "aria-label": "Profile of " + m.name, onclick: open, disabled: who.gone ? "" : null }, avatar(who.gone ? { name: m.name } : who, "sm")) : el("span", { class: "av-gap", "aria-hidden": "true" }));
+      if (first && !mine && !dm) {
         body.appendChild(el("header", null,
           el("button", { type: "button", class: "name", text: m.name, onclick: open, disabled: who.gone ? "" : null }),
-          who.owner ? el("span", { class: "tag", text: "Owner" }) : null,
-          el("time", { text: (sameDay(m.ts, Date.now()) ? "Today at " : "") + clock(m.ts) })));
-        if (who.seeking && room.kind !== "dm") body.appendChild(el("span", { class: "looks", text: "Looks for: " + who.seeking }));
-      } else {
-        row.appendChild(el("time", { class: "msg-t", text: clock(m.ts) }));
+          who.owner ? el("span", { class: "tag", text: "Owner" }) : null));
+        if (who.seeking) body.appendChild(el("span", { class: "looks", text: "Looks for: " + who.seeking }));
       }
       if (m.photo) {
         var src = "/api/photo?id=" + m.photo, img = el("img", { src: src, alt: "Photo from " + m.name, loading: "lazy", width: m.pw || null, height: m.ph || null });
         if (stick) img.addEventListener("load", function () { box.scrollTop = box.scrollHeight; });
         body.appendChild(el("button", { type: "button", class: "photo", "aria-label": "Open photo from " + m.name, onclick: function (ev) { ev.stopPropagation(); openPhoto(src, "Photo from " + m.name); } }, img));
       }
-      if (m.text || m.tag) body.appendChild(el("p", null, m.tag ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null, m.text));
+      if (m.text || m.tag) body.appendChild(el("p", { class: "bubble" }, m.tag ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null, m.text));
+      if (last) body.appendChild(el("time", { class: "msg-when", text: clock(m.ts) }));
       row.appendChild(body);
-      if (m.member === S.me.id || S.me.admin) {
+      if (mine || S.me.admin) {
         var x = el("button", { type: "button", class: "msg-x", text: "Remove" });
         x.addEventListener("click", function (ev) {
           ev.stopPropagation();
@@ -1451,9 +1459,14 @@
       return x !== y ? y - x : (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1);
     });
     box.textContent = "";
+    var D = S.dmLast || {};
     list.slice(0, 200).forEach(function (p) {
-      box.appendChild(el("button", { type: "button", class: "ch person" + (unread("dm:" + p.id) ? " unread" : ""), "data-person": String(p.id), title: p.username ? "@" + p.username : p.name },
-        avatar(p, "sm"), el("span", { text: p.name })));
+      var k = "dm:" + p.id, last = D[k], un = unread(k);
+      var line = last ? (last.me ? "You: " : "") + (last.t || (last.photo ? "Sent a photo" : "")) : (p.builds ? p.builds : p.username ? "@" + p.username : "Say hi");
+      box.appendChild(el("button", { type: "button", class: "ch person inbox-row" + (un ? " unread" : ""), "data-person": String(p.id), title: p.username ? "@" + p.username : p.name },
+        avatar(p, "md"),
+        el("span", { class: "ib-txt" }, el("b", { text: p.name }), el("small", { text: line })),
+        el("span", { class: "ib-side" }, last ? el("time", { text: ago(last.ts) }) : null, un ? el("i", { class: "ib-dot", "aria-label": "New" }) : null)));
     });
     $("dm-empty").hidden = list.length > 0;
     $("dm-empty").textContent = q ? "Nobody by that name." : "No other members yet.";
@@ -1486,6 +1499,8 @@
     renderDmList(); renderDirect();
   }
   $("dm-search").addEventListener("input", function () { filterPeople($("dm-search").value); });
+  $("side-x").addEventListener("click", closeNav);
+  $("tag-open").addEventListener("click", function () { var on = $("tagbar").hidden; $("tagbar").hidden = !on; $("tag-open").setAttribute("aria-expanded", on ? "true" : "false"); });
   $("tabs").addEventListener("click", function (e) {
     var b = e.target.closest(".mtab"); if (!b) return;
     var t = b.getAttribute("data-tab");

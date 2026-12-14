@@ -732,7 +732,7 @@ function appPage(m, env) {
   </nav>
 
   <aside class="side">
-    <header class="side-head" id="side-head">Room One</header>
+    <header class="side-head"><span id="side-head">Room One</span><button type="button" class="side-x" id="side-x" aria-label="Close menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
     <div class="side-scroll">
       <div class="pane" id="pane-home">
         <nav class="nav" aria-label="You">
@@ -1068,8 +1068,9 @@ function appPage(m, env) {
       <form class="compose" id="compose">
         <label class="pic" title="Add a photo">${icon("photo")}<span class="sr">Add a photo</span><input type="file" id="compose-file" accept="image/*"></label>
         <button type="button" class="pic lf-open" id="lf-open" title="I'm looking for…" aria-expanded="false">${icon("search")}<span class="sr">Write: I'm looking for…</span></button>
+        <button type="button" class="pic" id="tag-open" title="Add a label" aria-expanded="false" hidden>#<span class="sr">Add a label</span></button>
         <textarea id="compose-text" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message"></textarea>
-        <button class="btn" id="compose-go" type="submit">Send</button>
+        <button class="send" id="compose-go" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
       </form>
       <p class="hint">Enter sends. Shift and Enter makes a new line. Paste or drop a photo to add it.</p>
       <div class="lightbox" id="lightbox" hidden><img id="lightbox-img" alt=""><button type="button" class="btn ghost" id="lightbox-x">Close</button></div>
@@ -1667,6 +1668,15 @@ async function apiState(env, m) {
     if (!x) latest[r.room] = r.id;
     else if (Number(x[1]) === m.id || Number(x[2]) === m.id) latest[`dm:${Number(x[1]) === m.id ? x[2] : x[1]}`] = r.id;
   }
+  // The last message of each of your chats, for the inbox: who said it, what, and when.
+  const dmLast = {}, dmIds = Object.entries(latest).filter(([k]) => k.startsWith("dm:")).map(([, id]) => id);
+  if (dmIds.length) {
+    const rows = await DB.prepare(`SELECT id, room, member, text, photo, ts FROM messages WHERE id IN (${dmIds.map(() => "?").join(",")})`).bind(...dmIds).all();
+    for (const r of rows.results) {
+      const x = /^dm:(\d+):(\d+)$/.exec(r.room);
+      if (x) dmLast[`dm:${Number(x[1]) === m.id ? x[2] : x[1]}`] = { t: String(r.text || "").slice(0, 120), photo: !!r.photo, me: r.member === m.id, ts: r.ts };
+    }
+  }
   const days = {};
   for (const l of mine.results) days[l.day] = { did: l.did, num: l.num, up: !!l.up };
   // The member's own dashboard. Nobody else gets this.
@@ -1730,7 +1740,7 @@ async function apiState(env, m) {
         builds: open ? p.builds || "" : "", seeking: open ? p.seeking || "" : "", offering: open ? p.offering || "" : "", skills: open ? listOf(p.skills) : [],
         av: p.avatar || 0, private: !!p.private, lv: levelOf(p.xp || 0), follow: followOk.has(p.id) ? "ok" : (followAsked.has(p.id) ? "asked" : ""), owner: isAdmin(env, p.email) && !!p.verified };
     }),
-    latest,
+    latest, dmLast,
     teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
     topics: TOPICS,
     topicNames: TOPIC_NAMES,

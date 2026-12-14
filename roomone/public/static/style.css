@@ -1149,3 +1149,78 @@ html.op-done .lp-nav{animation:lpFade .8s ease .2s both}
 @keyframes lpRise{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
 @keyframes lpFade{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.opening{display:none}html.op-done .lp-hero-in>*,html.op-done .lp-nav{animation:none}}
+/* ---------- chat like a messenger: bubbles, faces, a round composer ---------- */
+.msg.bub{display:flex;align-items:flex-end;gap:8px;padding:1px 16px;grid-template-columns:none}
+.msg.bub:hover,.msg.bub.sel{background:none}
+.msg.bub.first{margin-top:12px;padding-top:0}
+.msg.bub .av-btn,.msg.bub .av-gap{flex:none;width:28px;align-self:flex-end;margin-bottom:18px}
+.msg.bub:not(.last) .av-btn{margin-bottom:0}
+.msg.bub .av-gap{height:1px}
+.msg.bub .av.sm{width:28px;height:28px;border-radius:50%;font-size:11px}
+.msg.bub .msg-body{display:flex;flex-direction:column;align-items:flex-start;max-width:min(78%,560px);min-width:0}
+.msg.bub.mine{justify-content:flex-end}
+.msg.bub.mine .msg-body{align-items:flex-end}
+.msg.bub header{margin:0 0 3px 12px;gap:6px}
+.msg.bub header .name{font-size:12.5px;color:var(--soft);font-weight:600}
+.msg.bub .looks{margin:0 0 4px 12px;font-size:11.5px;color:var(--dim)}
+.bubble{margin:0;padding:9px 14px;border-radius:20px;background:#1f2128;color:#eef0f4!important;font-size:15px;line-height:1.42;max-width:100%!important}
+.mine .bubble{background:var(--brand);color:#fff!important}
+/* a run of bubbles from one person: the corners on the speaker's side close up */
+.theirs:not(.first) .bubble{border-top-left-radius:6px}
+.theirs:not(.last) .bubble{border-bottom-left-radius:6px}
+.mine:not(.first) .bubble{border-top-right-radius:6px}
+.mine:not(.last) .bubble{border-bottom-right-radius:6px}
+.msg.bub .photo{margin:2px 0;border-radius:18px;overflow:hidden}
+.msg.bub .photo img{border-radius:18px;max-width:min(260px,100%)}
+.msg-when{margin:3px 10px 0;font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+.mine .tg-in{background:rgba(255,255,255,.2);color:#fff;border-color:transparent}
+.msg.bub .msg-x{top:-10px;right:16px}
+.msgs .start{justify-items:center;text-align:center;padding:32px 24px 12px}
+.msgs .start .av.big{border-radius:50%;width:76px;height:76px}
+.msgs .start b{font-size:20px}
+.day{justify-content:center;margin:18px 16px 6px;font-size:11.5px;letter-spacing:.02em}
+.day::before,.day::after{content:none!important}
+/* the composer: one round field, photo left, send as a round arrow */
+.compose{margin:0 14px;padding:5px 5px 5px 8px;border-radius:26px;background:#121318;border-color:rgba(255,255,255,.1);align-items:center}
+.compose:focus-within{border-color:rgba(72,112,255,.6);box-shadow:0 0 0 3px rgba(43,89,255,.18)}
+.compose .pic{margin-left:0;width:36px;height:36px;font-weight:600;font-size:16px}
+.compose textarea{padding:8px 4px;font-size:15.5px}
+.send{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;border:0;background:var(--brand);color:#fff;cursor:pointer;transition:transform .12s,background .15s}
+.send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.send:hover{background:var(--brand2)}
+.send:active{transform:scale(.92)}
+.send:disabled{opacity:.5}
+.hint{margin:6px 30px 10px}
+/* the inbox: faces, last message, time, a dot when it's new */
+.inbox-row{display:grid!important;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:10px 12px!important;border-radius:14px;height:auto!important;min-height:64px}
+.inbox-row .av.md{width:48px;height:48px;border-radius:50%;font-size:17px}
+.ib-txt{display:grid;gap:2px;min-width:0;text-align:left}
+.ib-txt b{font-size:15px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-txt small{font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inbox-row.unread .ib-txt b{font-weight:700}
+.inbox-row.unread .ib-txt small{color:var(--ink);font-weight:600}
+.ib-side{display:grid;justify-items:end;gap:6px}
+.ib-side time{font-size:12px;color:var(--dim)}
+.ib-dot{width:9px;height:9px;border-radius:50%;background:var(--brand2)}
+.inbox-row.unread::after{display:none}
+/* the bar shows their face in a chat with one person */
+#bar-glyph.has-av{display:inline-flex;color:inherit}
+#bar-glyph.has-av .av{width:30px;height:30px;border-radius:50%;font-size:12px}
+@media (max-width:760px){
+  .hint{display:none}
+  .compose{margin:0 10px calc(8px + env(safe-area-inset-bottom))}
+  .msg.bub .msg-body{max-width:80%}
+  .filterbar{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+}
+.inbox-row small{border:0!important;padding:0!important;background:none!important;border-radius:0!important;margin:0!important}
+.bar:has(#bar-glyph.has-av) #bar-title{text-transform:none;font-family:inherit;font-weight:600;letter-spacing:0}
+@media (max-width:760px){
+  /* the menu and the inbox open full screen, like an app */
+  .side{width:calc(100vw - 68px)}
+}
+.compose #tag-open{background:none;border:0;color:var(--soft);font-family:inherit}
+.compose #tag-open[aria-expanded="true"]{color:var(--brand2)}
+.side-head{display:flex;align-items:center;justify-content:space-between}
+.side-x{display:none;width:36px;height:36px;margin-right:-8px;border:0;border-radius:50%;background:rgba(255,255,255,.06);color:var(--ink);cursor:pointer}
+.side-x svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+@media (max-width:760px){.side-x{display:grid;place-items:center}}
