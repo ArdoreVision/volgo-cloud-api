@@ -1413,3 +1413,31 @@ html.in,html.in body{height:100%;height:100dvh}
 }
 .msgs.feed>:first-child{margin-top:0}
 @media (max-width:760px){.post-acts{gap:14px}.post:last-child{padding-bottom:90px}}
+/* ---------- cleaner: titles like X, Home with the logo, quiet posts ---------- */
+.bar-title{text-transform:none;font-family:inherit;font-weight:800;font-size:20px;letter-spacing:-.01em}
+.bar-logo{display:none}
+@media (max-width:760px){
+  .bar.is-home .bar-title{display:none}
+  .bar.is-home .bar-logo{display:grid;place-items:center;flex:1;margin-right:34px;color:var(--ink)}
+  .bar.is-home .bar-logo .logo{width:28px;height:28px}
+  .bar{border-bottom:1px solid var(--line);background:rgba(0,0,0,.8)}
+}
+.post-main header{position:relative;padding-right:28px}
+.post-more{position:absolute;right:-6px;top:-4px;width:30px;height:28px;border:0;border-radius:999px;background:none;color:var(--soft);font:inherit;font-size:16px;letter-spacing:1px;cursor:pointer}
+.post-more:hover{color:var(--brand2);background:rgba(43,89,255,.1)}
+.post-del{justify-self:start;margin-top:6px;padding:7px 12px;border:1px solid rgba(255,90,90,.35);border-radius:999px;background:rgba(255,80,80,.08);color:#ff9a9a;font:inherit;font-size:13px;cursor:pointer}
+.post-acts{gap:28px;margin-top:6px}
+.pa{padding:7px}
+.pa svg{width:19px;height:19px}
+/* the faces on Home: smaller */
+.story{gap:12px;padding:10px 14px}
+.st{width:56px}
+.st-ring{width:54px;height:54px;padding:2px}
+.st-ring .av.md,.st-plus{width:46px;height:46px;font-size:16px}
+.st-plus{font-size:22px}
+.st small{font-size:11px}
+/* view titles on pages: sentence case, bold, like X */
+.view h1:not(.ob-q){text-transform:none;font-family:inherit;font-weight:800;letter-spacing:-.015em}
+#v-chat.home .filterbar,#v-chat.home .tagbar{display:none!important}
+.post-text{overflow-wrap:break-word}
+.post-text .mlink{word-break:normal;overflow-wrap:anywhere}
