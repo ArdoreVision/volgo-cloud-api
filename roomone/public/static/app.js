@@ -1170,7 +1170,7 @@
     pickTag = ""; showTag = ""; renderTagRows();
     if (room.id === "start") $("pin").open = pinOpen;
     $("compose-text").value = ""; grow(); clearShot(); setTaskBar(); lfToggle(false);
-    $("compose-text").placeholder = "Message " + room.name;
+    $("compose-text").placeholder = room.id === "roomone" ? "What do you need, or what do you want to say?" : "Message " + room.name;
     $("compose-text").setAttribute("aria-label", "Message " + room.name);
     peopleDrawer = false;
     syncPeople(); renderUnread();
@@ -1262,7 +1262,53 @@
     if (sameDay(ts, now - 86400000)) return "Yesterday";
     return new Date(ts).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
   }
+  /* Home reads like X: one post per message, newest on top, with a reply that opens a chat with the writer. */
+  function renderFeed(jump) {
+    var box = $("msgs"), keep = jump ? 0 : box.scrollTop;
+    box.textContent = ""; box.classList.add("feed");
+    var shown = chat.msgs.slice().reverse();
+    if (!shown.length) box.appendChild(el("p", { class: "feed-empty", text: "No posts yet. Be the first." }));
+    shown.forEach(function (m) {
+      var who = person(m.member) || { id: m.member, name: m.name, username: m.username, level: 0, gone: true };
+      var mine = m.member === S.me.id, open = who.gone ? null : function () { openPop(who); };
+      var row = el("article", { class: "post" });
+      row.appendChild(el("button", { type: "button", class: "post-av", "aria-label": "Profile of " + m.name, onclick: open, disabled: who.gone ? "" : null }, avatar(who.gone ? { name: m.name } : who, "md")));
+      var main = el("div", { class: "post-main" });
+      main.appendChild(el("header", null,
+        el("button", { type: "button", class: "post-name", text: m.name, onclick: open, disabled: who.gone ? "" : null }),
+        who.owner ? el("span", { class: "post-badge", "aria-label": "Owner", title: "Owner" }) : null,
+        el("span", { class: "post-meta", text: (who.username ? "@" + who.username + " · " : "") + ago(m.ts) })));
+      if (m.text || m.tag) { var bp = el("p", { class: "post-text" }, m.tag ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null); linked(bp, m.text || ""); main.appendChild(bp); }
+      if (m.photo) {
+        var src = "/api/photo?id=" + m.photo;
+        main.appendChild(el("button", { type: "button", class: "post-photo", "aria-label": "Open photo from " + m.name, onclick: function () { openPhoto(src, "Photo from " + m.name); } }, el("img", { src: src, alt: "Photo from " + m.name, loading: "lazy", width: m.pw || null, height: m.ph || null })));
+      }
+      var acts = el("div", { class: "post-acts" });
+      if (!mine && !who.gone && rank() >= 1) acts.appendChild(el("button", { type: "button", class: "pa", "aria-label": "Reply to " + m.name + " in a chat", onclick: function () {
+        openDM(who); var said = String(m.text || "").replace(/\s+/g, " ").trim();
+        $("compose-text").value = said ? "Re: \"" + (said.length > 60 ? said.slice(0, 57) + "…" : said) + "\" " : ""; grow(); if (!narrow()) $("compose-text").focus();
+      } }, ICON_REPLY(), el("span", { text: "Reply" })));
+      if (!mine && !who.gone) acts.appendChild(el("button", { type: "button", class: "pa", "aria-label": "Card of " + m.name, onclick: open }, ICON_CARD(), el("span", { text: "Card" })));
+      if (mine || S.me.admin) {
+        var x = el("button", { type: "button", class: "pa pa-x", text: "Delete" });
+        x.addEventListener("click", function () {
+          if (x.getAttribute("data-sure") !== "1") { x.setAttribute("data-sure", "1"); x.textContent = "Tap again to delete"; return; }
+          api("/api/message/delete", { id: m.id }).then(function () { poll(true); }, fail);
+        });
+        acts.appendChild(x);
+      }
+      main.appendChild(acts);
+      row.appendChild(main);
+      box.appendChild(row);
+    });
+    box.scrollTop = keep;
+  }
+  function svgI(d) { var n = document.createElementNS("http://www.w3.org/2000/svg", "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("aria-hidden", "true"); var p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); n.appendChild(p); return n; }
+  function ICON_REPLY() { return svgI("M4 5.5h16v10H9.5L5 19.5v-4H4z"); }
+  function ICON_CARD() { return svgI("M3.5 6h17v12h-17zM7 10h5M7 13.5h8"); }
   function renderMsgs(jump) {
+    if (chat.room && chat.room.id === "roomone") return renderFeed(jump);
+    $("msgs").classList.remove("feed");
     var box = $("msgs"), stick = jump || box.scrollHeight - box.scrollTop - box.clientHeight < 80, room = chat.room, prev = null;
     box.textContent = "";
     if (chat.msgs.length < 100) {
@@ -1436,7 +1482,7 @@
     $("compose-go").disabled = true;
     (shot ? sendPhoto(text) : api("/api/room", { id: chat.room.id, text: text, tag: chat.room.kind !== "dm" ? pickTag : "" })).then(function (j) {
       if (j && j.gm) { setStatus(j.onTime ? "GM at " + j.gm + ". On time. Ticked in My work." : "GM at " + j.gm + ". Later than your time."); load().catch(function () {}); }
-      t.value = ""; grow(); pickTag = ""; renderTagRows(); if (!(j && j.gm)) setStatus(""); $("msgs").scrollTop = $("msgs").scrollHeight; poll(false);
+      t.value = ""; grow(); pickTag = ""; renderTagRows(); if (!(j && j.gm)) setStatus(""); $("msgs").scrollTop = chat.room && chat.room.id === "roomone" ? 0 : $("msgs").scrollHeight; poll(false);
       $("v-chat").classList.remove("posting"); t.blur();
       if (chat.room) taskDoneAt(chat.room.id);
     }, fail).then(function () { $("compose-go").disabled = false; });
@@ -2512,6 +2558,7 @@
     var all = others(), n = all.length + 1;
     var me = S.me, mine = el("button", { type: "button", class: "xme-in", onclick: null }, avatar(meAsPerson(), "md"), el("span", { class: "xname" }, el("b", { text: me.name }), el("small", { text: "@" + (me.username || "") })));
     $("x-me").textContent = ""; $("x-me").appendChild(mine.firstChild); $("x-me").appendChild(mine.firstChild);
+    var on = $("open-nav"), dot = $("nav-dot"); on.textContent = ""; on.appendChild(avatar(meAsPerson(), "sm")); on.appendChild(dot); on.classList.add("me-btn");
     // Room One: the network in one card
     var rc = $("x-room"); rc.textContent = "";
     var faces = el("div", { class: "xfaces" }); all.slice(0, 5).forEach(function (p) { faces.appendChild(avatar(p, "md")); });
