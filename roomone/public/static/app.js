@@ -1519,7 +1519,7 @@
     if (x === "dm") {
       setSpace("dm");
       var first = document.querySelector("#dm-list .ch.unread") || document.querySelector("#dm-list .ch");
-      if (first) first.click(); else $("dm-search").focus();
+      if (first) first.click(); else if (!narrow()) $("dm-search").focus();
       return;
     }
     setSpace("home");
@@ -1539,7 +1539,7 @@
     else if (t === "dm") {
       setSpace("dm"); openNav();
       var first = document.querySelector("#dm-list .ch.unread");
-      if (first) first.click(); else $("dm-search").focus();
+      if (first) first.click(); else if (!narrow()) $("dm-search").focus();
     }
     else if (t === "profile") go("profile");
     else if (t === "affiliate") go("affiliate");
@@ -1549,7 +1549,7 @@
     setSpace("dm");
     if (window.matchMedia("(max-width: 760px)").matches) openNav();
     var first = document.querySelector("#dm-list .ch.unread");
-    if (first) first.click(); else $("dm-search").focus();
+    if (first) first.click(); else if (!narrow()) $("dm-search").focus();
   });
   $("people-search").addEventListener("input", function () { filterPeople($("people-search").value); });
 
@@ -2435,7 +2435,7 @@
     var hello = "Hey, I'm " + first0() + ". " + "I'm building " + lc(ob.builds) + ". I can help with " + lc(ob.offering) + ". Right now I need " + lc(ob.seeking) + ".";
     p.then(function () { ob = null; quiz = null; editingPlan = false; editingRoutine = false; routineDraft = null; return load(); }).then(function () {
       openHomeRoom("roomone"); window.scrollTo(0, 0);
-      if (!$("compose").hidden) { $("compose-text").value = hello; grow(); $("compose-text").focus(); setStatus("You are in. Say hi: your intro is ready, press Send."); }
+      if (!$("compose").hidden) { $("compose-text").value = hello; grow(); if (!narrow()) $("compose-text").focus(); setStatus("You are in. Say hi: your intro is ready, press Send."); }
     }, function (e) {
       ob.busy = false; ob.err = (e && e.message) || "That did not work. Try again.";
       if (/link/i.test(ob.err)) ob.i = OB_STEPS.indexOf("you");
