@@ -210,6 +210,48 @@
     if (on) renderPeople();
     syncShade();
   }
+  /* ---------- push notifications ---------- */
+  var pushOk = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  var isIos = /iP(hone|ad|od)/.test(navigator.userAgent), standalone = window.navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+  var swReg = null;
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").then(function (r) { swReg = r; renderPush(); }).catch(function () {});
+  function keyBytes(b64) { var p = "=".repeat((4 - b64.length % 4) % 4), s = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+  function pushSub() { return swReg && swReg.pushManager ? swReg.pushManager.getSubscription() : Promise.resolve(null); }
+  function pushOn() {
+    if (!pushOk) { if (isIos && !standalone) { $("push-ios").hidden = false; go("account"); setStatus("On iPhone: Share, then Add to Home Screen. Open Room One from there and turn on push."); } else setStatus("This browser can't get push notifications."); return Promise.resolve(false); }
+    return Notification.requestPermission().then(function (perm) {
+      if (perm !== "granted") { setStatus("Push is blocked. Allow notifications for Room One in your phone's settings."); return false; }
+      return api("/api/push/key").then(function (j) {
+        return (swReg ? Promise.resolve(swReg) : navigator.serviceWorker.ready).then(function (reg) { swReg = reg; return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(j.key) }); });
+      }).then(function (sub) { return api("/api/push/subscribe", { endpoint: sub.endpoint }); }).then(function () { setStatus("Push is on. You'll get messages, jobs and your team here."); renderPush(); return true; });
+    }).catch(function (e) { fail(e); return false; });
+  }
+  function pushOff() {
+    return pushSub().then(function (sub) { if (!sub) return; var ep = sub.endpoint; return sub.unsubscribe().then(function () { return api("/api/push/unsubscribe", { endpoint: ep }); }); }).then(function () { setStatus("Push is off on this phone."); renderPush(); });
+  }
+  function renderPush() {
+    if (!S || !S.me) return;
+    var P = S.me.push || { dm: true, jobs: true, team: true };
+    $("push-dm").checked = P.dm; $("push-jobs").checked = P.jobs; $("push-team").checked = P.team;
+    $("push-ios").hidden = !(isIos && !standalone);
+    pushSub().then(function (sub) {
+      var on = !!sub && Notification.permission === "granted";
+      $("push-on").textContent = on ? "Turn off push" : "Turn on push";
+      $("push-on").classList.toggle("ghost", on);
+      $("push-state").textContent = on ? "On for this phone." : (pushOk || isIos ? "Get a message, a job or your team on your lock screen." : "This browser can't get push notifications.");
+      var dismissed = false; try { dismissed = localStorage.getItem("ro_pushbar") === "1"; } catch (e) { /* ignore */ }
+      $("pushbar").hidden = on || dismissed || !(pushOk || isIos) || !(chat.room && chat.room.id === "roomone");
+    });
+  }
+  $("push-on").addEventListener("click", function () { pushSub().then(function (sub) { if (sub && Notification.permission === "granted") pushOff(); else pushOn(); }); });
+  $("pushbar-on").addEventListener("click", function () { pushOn(); });
+  $("pushbar-x").addEventListener("click", function () { $("pushbar").hidden = true; try { localStorage.setItem("ro_pushbar", "1"); } catch (e) { /* ignore */ } });
+  ["push-dm", "push-jobs", "push-team"].forEach(function (id) {
+    $(id).addEventListener("change", function () {
+      var p = { dm: $("push-dm").checked, jobs: $("push-jobs").checked, team: $("push-team").checked };
+      S.me.push = p; api("/api/push/prefs", p).then(function () { setStatus("Saved."); }, fail);
+    });
+  });
   /* the menu behind your face, like X */
   function openDraw() {
     var me = S.me, box = $("xd-me"); box.textContent = "";
@@ -1179,6 +1221,7 @@
     $("plus").hidden = true; closeActs();
     $("v-chat").classList.toggle("home", room.id === "roomone"); $("v-chat").classList.remove("posting");
     var seenHow = false; try { seenHow = localStorage.getItem("ro_how") === "1"; } catch (e) { /* ignore */ }
+    renderPush();
     $("how").hidden = room.id !== "roomone" || seenHow; $("kinds").hidden = room.id !== "roomone";
     document.querySelector(".bar").classList.toggle("is-home", room.id === "roomone");
     if (room.id === "roomone") $("filterbar").hidden = true;
@@ -2633,7 +2676,7 @@
   }
   function renderAll() {
     var me = S.me;
-    renderOnboard();
+    renderOnboard(); renderPush();
     renderNet();
     if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
     renderProgram(); renderTasks(); renderTrackers(); renderTraining(); renderTasksAdmin(); renderAccount(); renderTeams(); renderDirect(); renderMembers();

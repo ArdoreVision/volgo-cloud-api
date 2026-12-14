@@ -198,8 +198,68 @@ async function notify(env, to, kind, subject, lines) {
     if (log && (log.ts > (r.active_at || 0) || now - log.ts < MAIL_GAP_MS)) return;
     await env.DB.prepare("INSERT INTO mail_log (member, kind, ts) VALUES (?, ?, ?) ON CONFLICT(member, kind) DO UPDATE SET ts = excluded.ts").bind(to, kind, now).run();
     const first = String(r.name || "").split(" ")[0];
+    if (!kind.startsWith("dm:")) WAIT(pushNote(env, [to], "dm", { title: subject.replace(/ in Room One$/, ""), body: short(lines.filter(Boolean).slice(1, 2).join(" ") || lines[0], 160), url: "/app", tag: kind }));
     await sendMail(env, r.email, subject, [`Hi ${first},`, "", ...lines, "", "You get this mail because you were not in Room One when it happened. Turn these mails off in Account.", "", "Room One"].join("\n"));
   } catch (e) { console.error("[notify]", e); }
+}
+/* ---------- push notifications on your phone (Web Push, no payload: the phone fetches the note itself) ---------- */
+let WAIT = (p) => p;
+const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const utf8 = (t) => new TextEncoder().encode(t);
+/** The app's own VAPID key pair, made once and kept in the database. */
+async function vapidKeys(env) {
+  let r = await env.DB.prepare("SELECT value FROM app_keys WHERE name = 'vapid'").first();
+  if (!r) {
+    const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const v = { priv: await crypto.subtle.exportKey("jwk", kp.privateKey), pub: b64u(await crypto.subtle.exportKey("raw", kp.publicKey)) };
+    await env.DB.prepare("INSERT OR IGNORE INTO app_keys (name, value) VALUES ('vapid', ?)").bind(JSON.stringify(v)).run();
+    r = await env.DB.prepare("SELECT value FROM app_keys WHERE name = 'vapid'").first();
+  }
+  return JSON.parse(r.value);
+}
+async function vapidAuth(env, endpoint) {
+  const k = await vapidKeys(env), aud = new URL(endpoint).origin;
+  const head = b64u(utf8(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const body = b64u(utf8(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: "mailto:" + CONTACT })));
+  const key = await crypto.subtle.importKey("jwk", k.priv, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, utf8(head + "." + body));
+  return `vapid t=${head}.${body}.${b64u(sig)}, k=${k.pub}`;
+}
+/**
+ * Push one note to members: kind is dm, jobs or team (each member can turn each off), skipping who is in the app now.
+ * The note waits in push_notes; the phone wakes up and fetches it, so nothing private travels through the push service.
+ */
+async function pushNote(env, ids, kind, note) {
+  ids = [...new Set(ids.filter(Boolean))];
+  if (!ids.length) return;
+  const col = { dm: "push_dm", jobs: "push_jobs", team: "push_team" }[kind];
+  const ph = ids.map(() => "?").join(","), now = Date.now();
+  const who = (await env.DB.prepare(`SELECT s.member, s.endpoint FROM push_subs s JOIN members mm ON mm.id = s.member
+      WHERE s.member IN (${ph}) AND mm.${col} = 1 AND mm.status = 'active' AND (mm.active_at IS NULL OR mm.active_at < ?)`).bind(...ids, now - 45000).all()).results;
+  if (!who.length) return;
+  const members = [...new Set(who.map((w) => w.member))];
+  await env.DB.batch(members.map((id) => env.DB.prepare("INSERT INTO push_notes (member, title, body, url, tag, ts) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(id, String(note.title).slice(0, 80), String(note.body || "").slice(0, 180), note.url || "/app", note.tag || null, now)));
+  for (const w of who) {
+    try {
+      const r = await fetch(w.endpoint, { method: "POST", headers: { TTL: "86400", Urgency: "high", "Content-Length": "0", Authorization: await vapidAuth(env, w.endpoint) } });
+      if (r.status === 404 || r.status === 410) await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?").bind(w.endpoint).run();
+    } catch (e) { console.error("[push]", e); }
+  }
+}
+const short = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+/** A post in Room One that needs doing goes out as a job alert; a team message goes to the team. */
+async function pushRoom(env, m, roomId, text, tag, id) {
+  if (roomId === "roomone" && (tag === "Need" || tag === "Job")) {
+    const all = (await env.DB.prepare("SELECT DISTINCT s.member FROM push_subs s WHERE s.member != ? LIMIT 2000").bind(m.id).all()).results.map((r) => r.member);
+    await pushNote(env, all, "jobs", { title: `Job: ${m.name} needs this done`, body: short(text, 160), url: "/app", tag: `job:${id}` });
+  }
+  const t = /^team:(\d+)$/.exec(roomId);
+  if (t) {
+    const team = await env.DB.prepare("SELECT name FROM teams WHERE id = ?").bind(Number(t[1])).first();
+    const ids = (await env.DB.prepare("SELECT member FROM team_members WHERE team = ? AND member != ?").bind(Number(t[1]), m.id).all()).results.map((r) => r.member);
+    await pushNote(env, ids, "team", { title: team ? team.name : "Your team", body: `${m.name}: ${short(text, 150)}`, url: `/app#g/${t[1]}`, tag: roomId });
+  }
 }
 /** A direct message: tell the other person. */
 async function notifyDm(env, m, roomId, text, photo) {
@@ -208,6 +268,7 @@ async function notifyDm(env, m, roomId, text, photo) {
   const to = Number(x[1]) === m.id ? Number(x[2]) : Number(x[1]);
   const said = String(text || "").trim();
   const quote = said ? `"${said.length > 280 ? said.slice(0, 277) + "..." : said}"` : (photo ? "(a photo)" : "");
+  WAIT(pushNote(env, [to], "dm", { title: m.name, body: said ? short(said, 160) : "Sent you a photo", url: `/app#dm/${m.id}`, tag: roomId }));
   await notify(env, to, roomId, `${m.name} sent you a message in Room One`, [`${m.name} wrote to you:`, "", quote, "", `Answer here: ${ORIGIN}/app#dm/${m.id}`]);
 }
 async function stripe(env, path, params) {
@@ -321,6 +382,12 @@ ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}
 <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Room One">
+<meta name="theme-color" content="#000000">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body${opts.video ? ' class="onvideo"' : ""}>
@@ -1031,6 +1098,7 @@ function appPage(m, env) {
     <section class="view" id="v-chat" hidden>
       <div class="hometabs" id="hometabs" hidden><button type="button" data-home="roomone">Room One</button><button type="button" data-home="wins">Wins</button></div>
       <div class="story" id="story" hidden></div>
+      <div class="pushbar" id="pushbar" hidden><span>${icon("bolt")}<b>Get job alerts on your phone</b></span><button type="button" class="btn small" id="pushbar-on">Turn on</button><button type="button" class="pushbar-x" id="pushbar-x" aria-label="Not now">×</button></div>
       <div class="how" id="how" hidden>
         <ol><li><b>Post what needs doing</b></li><li><b>Someone's on it, fast</b></li><li><b>Get it done, get paid</b></li></ol>
         <button type="button" class="how-x" id="how-x" aria-label="Got it">Got it</button>
@@ -1313,6 +1381,15 @@ function appPage(m, env) {
           </div>
           <small class="help">Write your @name or paste a link. Leave empty what you do not use.</small>
         </fieldset>
+        <div class="push-box" id="push-box">
+          <b>Push on this phone</b>
+          <p class="note" id="push-state">Get a message, a job or your team on your lock screen.</p>
+          <button type="button" class="btn small" id="push-on">Turn on push</button>
+          <p class="note" id="push-ios" hidden>On iPhone: tap Share, then Add to Home Screen. Open Room One from your home screen and turn push on there.</p>
+          <label class="check"><input type="checkbox" id="push-dm"><span><b>Messages</b> Direct messages, follows, someone on your job.</span></label>
+          <label class="check"><input type="checkbox" id="push-jobs"><span><b>Job alerts</b> Every new "Needs doing" in Room One.</span></label>
+          <label class="check"><input type="checkbox" id="push-team"><span><b>Teams</b> New messages in your teams.</span></label>
+        </div>
         <label class="check"><input type="checkbox" id="pf-notify"><span><b>Mail me when I am away.</b> A message, a follow or someone for your task while you are not in Room One. One mail per chat until you are back.</span></label>
         <label class="check"><input type="checkbox" id="pf-private"><span><b>Private account.</b> Only people you accept see your bio, skills, links and work. Everyone still sees your name, photo and level.</span></label>
         <p class="note">Your level: <b id="pf-level"></b>. Your level goes up when you finish The Big 30. You cannot set it yourself.</p>
@@ -1821,6 +1898,7 @@ async function apiState(env, m) {
       EXISTS(SELECT 1 FROM messages WHERE member = ?1 AND room = 'roomone' AND NOT (text LIKE 'gm' OR text LIKE 'gm %')) AS posted`).bind(m.id).first();
   out.me.firstGm = !!first.gm; out.me.posted = !!first.posted;
   out.me.notify = m.notify !== 0;
+  out.me.push = { dm: m.push_dm !== 0, jobs: m.push_jobs !== 0, team: m.push_team !== 0 };
   out.big30 = big30On(env);
   out.big30From = isDate(env.BIG30_FROM) ? promoDay(env.BIG30_FROM) : "";
   out.me.onboarded = !!(m.onboarded || m.admin);
@@ -2056,6 +2134,7 @@ async function postPhoto(req, env, m) {
   const tag = TAGS.includes(f.get("tag")) && !room.id.startsWith("dm:") ? f.get("tag") : null, now = Date.now();
   const r = await DB.prepare("INSERT INTO photos (room, member, mime, w, h, data, ts) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(room.id, m.id, mime, size[0], size[1], bytes.buffer, now).run();
   await DB.prepare("INSERT INTO messages (room, member, text, tag, ts, photo) VALUES (?, ?, ?, ?, ?, ?)").bind(room.id, m.id, text, tag, now, r.meta.last_row_id).run();
+  WAIT(pushRoom(env, m, room.id, text || "Sent a photo", tag, 0));
   await notifyDm(env, m, room.id, text, true);
   return json({ ok: true, ...(await markGm(env, m, room.id, text)) });
 }
@@ -2063,6 +2142,15 @@ async function postPhoto(req, env, m) {
 async function handleApi(req, env, url, m) {
   const DB = env.DB, path = url.pathname, post = req.method === "POST";
   if (path === "/api/state" && !post) return apiState(env, m);
+  if (path === "/api/push/key" && !post) return json({ key: (await vapidKeys(env)).pub });
+  if (path === "/api/push/next" && !post) {
+    // The phone woke up for a push: give it the oldest note it hasn't shown, or else the newest of the last two minutes.
+    let n = await DB.prepare("SELECT id, title, body, url, tag FROM push_notes WHERE member = ? AND shown = 0 ORDER BY id LIMIT 1").bind(m.id).first();
+    if (n) await DB.prepare("UPDATE push_notes SET shown = 1 WHERE id = ?").bind(n.id).run();
+    else n = await DB.prepare("SELECT id, title, body, url, tag FROM push_notes WHERE member = ? AND ts > ? ORDER BY id DESC LIMIT 1").bind(m.id, Date.now() - 120000).first();
+    if (Math.random() < 0.05) await DB.prepare("DELETE FROM push_notes WHERE ts < ?").bind(Date.now() - 7 * 86400000).run();
+    return json(n || {});
+  }
 
   if (path === "/api/room" && !post) {
     const room = await roomFor(env, m, url.searchParams.get("id"));
@@ -2401,6 +2489,20 @@ async function handleApi(req, env, url, m) {
     await DB.prepare("DELETE FROM money WHERE id = ? AND member = ?").bind(id, m.id).run();
     return json({ ok: true });
   }
+  if (path === "/api/push/subscribe") {
+    const ep = String(b.endpoint || "");
+    if (!/^https:\/\/[^\s]{10,900}$/.test(ep)) return json({ error: "That device can't get pushes." }, 400);
+    await DB.prepare("INSERT INTO push_subs (member, endpoint, created) VALUES (?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET member = excluded.member").bind(m.id, ep, Date.now()).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/push/unsubscribe") {
+    await DB.prepare("DELETE FROM push_subs WHERE endpoint = ? AND member = ?").bind(String(b.endpoint || ""), m.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/push/prefs") {
+    await DB.prepare("UPDATE members SET push_dm = ?, push_jobs = ?, push_team = ? WHERE id = ?").bind(b.dm === false ? 0 : 1, b.jobs === false ? 0 : 1, b.team === false ? 0 : 1, m.id).run();
+    return json({ ok: true });
+  }
   if (path === "/api/onit") {
     // "I'm on it": you jump on a post. The writer gets a direct message right away, so the work starts now.
     const g = await DB.prepare("SELECT g.id, g.member, g.text, g.ts FROM messages g WHERE g.id = ? AND g.room = 'roomone'").bind(Number(b.id) || 0).first();
@@ -2424,8 +2526,9 @@ async function handleApi(req, env, url, m) {
     const last = await DB.prepare("SELECT ts FROM messages WHERE member = ? ORDER BY id DESC LIMIT 1").bind(m.id).first();
     if (last && Date.now() - last.ts < 700) return json({ error: "Slow down a little." }, 429);
     const tag = TAGS.includes(b.tag) && !room.id.startsWith("dm:") ? b.tag : null;
-    await DB.prepare("INSERT INTO messages (room, member, text, tag, ts) VALUES (?, ?, ?, ?, ?)").bind(room.id, m.id, text, tag, Date.now()).run();
+    const ins = await DB.prepare("INSERT INTO messages (room, member, text, tag, ts) VALUES (?, ?, ?, ?, ?)").bind(room.id, m.id, text, tag, Date.now()).run();
     await notifyDm(env, m, room.id, text, false);
+    WAIT(pushRoom(env, m, room.id, text, tag, ins.meta.last_row_id));
     return json({ ok: true, ...(await markGm(env, m, room.id, text)) });
   }
   if (path === "/api/message/delete") {
@@ -2780,7 +2883,8 @@ async function route(req, env) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
+    WAIT = (p) => { if (ctx && ctx.waitUntil) ctx.waitUntil(Promise.resolve(p).catch((e) => console.error("[later]", e))); return p; };
     try {
       return await route(req, env);
     } catch (e) {
