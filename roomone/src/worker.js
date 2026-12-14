@@ -342,6 +342,8 @@ const ICONS = {
   dash: '<rect x="2" y="2" width="5" height="5" rx="1.4"/><rect x="9" y="2" width="5" height="5" rx="1.4"/><rect x="2" y="9" width="5" height="5" rx="1.4"/><rect x="9" y="9" width="5" height="5" rx="1.4"/>',
   work: '<rect x="2" y="2" width="12" height="12" rx="3.2"/><path d="M5.3 8.3l1.9 1.9 3.5-4"/>',
   hash: '<path d="M6.3 2.5L5 13.5M11.2 2.5L9.9 13.5M2.8 6h11M2.2 10h11"/>',
+  home: '<path d="M2.5 7.3L8 2.8l5.5 4.5V13a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H3.3a.8.8 0 0 1-.8-.8z"/>',
+  search: '<circle cx="7.2" cy="7.2" r="4.6"/><path d="M10.6 10.6L14 14"/>',
   sport: '<path d="M1.5 8.2h2.8l1.9-4.7 3.1 9 2-4.3h3.2"/>',
   sleep: '<path d="M13.4 9.7A5.7 5.7 0 0 1 6.3 2.6a5.7 5.7 0 1 0 7.1 7.1z"/>',
   money: '<path d="M3 13.2V9.4M8 13.2V2.8M13 13.2V6.4"/>',
@@ -724,6 +726,18 @@ function appPage(m, env) {
   return layout("Room One", `<div class="splash" id="splash" role="status" aria-label="Loading Room One">${LOGO}</div>
 <div class="ob" id="ob" hidden></div>
 <div class="app" id="app">
+  <nav class="xnav" id="xnav" aria-label="Main">
+    <a class="xlogo" href="/app" aria-label="Room One">${LOGO}</a>
+    <button type="button" class="xi" data-x="home">${icon("home")}<span>Home</span><i class="dot" id="x-home-dot" hidden></i></button>
+    <button type="button" class="xi" data-x="dm"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<span>Messages</span><b class="badge" id="x-dm-n" hidden></b></button>
+    <button type="button" class="xi" data-x="training">${icon("work")}<span>My work</span></button>
+    <button type="button" class="xi" data-x="teams">${icon("people")}<span>Teams</span></button>
+    <button type="button" class="xi" data-x="profile">${icon("user")}<span>Profile</span></button>
+    <button type="button" class="xi" data-x="affiliate">${icon("link")}<span>Affiliate</span></button>
+    ${m.admin ? `<button type="button" class="xi" data-x="members">${icon("book")}<span>Members</span></button>` : ""}
+    <button type="button" class="btn xpost" id="x-post">${icon("chat")}<span>Post</span></button>
+    <button type="button" class="xme" id="x-me"></button>
+  </nav>
   <nav class="rail" aria-label="Spaces">
     <button type="button" class="pill" id="rail-home" data-space="home" title="Room One" aria-label="Room One">${LOGO}<i class="dot" id="home-dot" hidden></i></button>
     <button type="button" class="pill" id="rail-dm" data-space="dm" title="Messages" aria-label="Messages"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<i class="dot" id="dm-dot" hidden></i></button>
@@ -801,9 +815,9 @@ function appPage(m, env) {
       <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>
     </header>
     <nav class="mtabs" id="tabs" aria-label="Main">
-      <button type="button" class="mtab" data-tab="training">${icon("work")}<span>My work</span></button>
-      <button type="button" class="mtab" data-tab="chat">${icon("hash")}<span>Chat</span><i class="dot" id="tab-chat-dot" hidden></i></button>
+      <button type="button" class="mtab" data-tab="chat">${icon("home")}<span>Home</span><i class="dot" id="tab-chat-dot" hidden></i></button>
       <button type="button" class="mtab" data-tab="dm"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<span>Messages</span><b class="badge" id="tab-dm-n" hidden></b></button>
+      <button type="button" class="mtab" data-tab="training">${icon("work")}<span>My work</span></button>
       <button type="button" class="mtab" data-tab="profile">${icon("user")}<span>Profile</span></button>
       <button type="button" class="mtab" data-tab="affiliate">${icon("link")}<span>Affiliate</span></button>
     </nav>
@@ -1012,7 +1026,9 @@ function appPage(m, env) {
     </section>
 
     <section class="view" id="v-chat" hidden>
-      <div class="filterbar" id="filterbar" hidden><span class="note">Show:</span><div class="tagset" id="tag-filter"></div></div>
+      <div class="hometabs" id="hometabs" hidden><button type="button" data-home="roomone">Room One</button><button type="button" data-home="wins">Wins</button></div>
+      <div class="story" id="story" hidden></div>
+      <div class="filterbar" id="filterbar" hidden><span class="note" hidden>Show:</span><div class="tagset" id="tag-filter"></div></div>
       <details class="pin" id="pin" hidden>
         <summary>How The Big 30 works</summary>
         <ol>
@@ -1360,6 +1376,12 @@ function appPage(m, env) {
     </aside>
     </div>
   </div>
+  <aside class="xnet" id="xnet" aria-label="Your network">
+    <label class="xsearch">${icon("search")}<input id="x-search" type="search" placeholder="Search Room One" autocomplete="off" aria-label="Search members"></label>
+    <div class="xfound" id="x-found" hidden></div>
+    <section class="xcard" id="x-room"></section>
+    <section class="xcard" id="x-follow"></section>
+  </aside>
   <div class="shade" id="shade" hidden></div>
   <div class="pop qrsheet" id="qrsheet" role="dialog" aria-modal="true" aria-labelledby="qr-name" hidden>
     <div class="qr-box" id="qr-box"></div>
