@@ -210,7 +210,27 @@
     if (on) renderPeople();
     syncShade();
   }
-  $("open-nav").addEventListener("click", function () { if (navOpen()) closeNav(); else openNav(); });
+  /* the menu behind your face, like X */
+  function openDraw() {
+    var me = S.me, box = $("xd-me"); box.textContent = "";
+    box.appendChild(avatar(meAsPerson(), "big"));
+    box.appendChild(el("b", { text: me.name }));
+    box.appendChild(el("span", { class: "xd-handle", text: "@" + (me.username || "") }));
+    box.appendChild(el("span", { class: "xd-counts" }, el("b", { text: String(me.following || 0) }), " following   ", el("b", { text: String(me.followers || 0) }), " followers"));
+    $("xdraw").hidden = false; $("xdraw-bg").hidden = false;
+    requestAnimationFrame(function () { $("xdraw").classList.add("on"); $("xdraw-bg").classList.add("on"); });
+  }
+  function closeDraw() {
+    $("xdraw").classList.remove("on"); $("xdraw-bg").classList.remove("on");
+    setTimeout(function () { $("xdraw").hidden = true; $("xdraw-bg").hidden = true; }, 220);
+  }
+  $("open-nav").addEventListener("click", function () { if (narrow() && window.matchMedia("(max-width:760px)").matches) { openDraw(); return; } if (navOpen()) closeNav(); else openNav(); });
+  $("xdraw-bg").addEventListener("click", closeDraw);
+  $("xdraw").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-xd]"); if (!b) return;
+    closeDraw(); setSpace("home"); go(b.getAttribute("data-xd"));
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("xdraw").hidden) closeDraw(); });
   $("toggle-people").addEventListener("click", function () {
     if (narrow()) peopleDrawer = !peopleDrawer;
     else { peopleWide = !peopleWide; try { localStorage.setItem("ro_people", peopleWide ? "1" : "0"); } catch (e) { /* ignore */ } }
