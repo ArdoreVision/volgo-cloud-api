@@ -306,7 +306,7 @@ function layout(title, body, opts = {}) {
 <html lang="en"${opts.app ? ' class="in"' : ""}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>${esc(title)}</title>
 <meta name="description" content="Room One.">
 <meta name="theme-color" content="#000000">
