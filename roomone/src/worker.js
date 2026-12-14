@@ -37,7 +37,8 @@ const GM_ROOMS = ["start", "roomone"];
 const GM_EARLY = 180, GM_LATE = 15; // minutes before and after the wake-up time that still count as on time
 const USERNAME = /^[a-z0-9_]{3,20}$/;
 /** Labels a message in a room can carry, so members can filter for what they need. */
-const TAGS = ["Question", "Deal", "Job", "Win"];
+// Post kinds in Room One: something that needs doing, something you can do, something done. Older kinds still show.
+const TAGS = ["Need", "Offer", "Done", "Question", "Deal", "Job", "Win"];
 let ORIGIN = "";
 
 /* ---------- small helpers ---------- */
@@ -1030,6 +1031,10 @@ function appPage(m, env) {
     <section class="view" id="v-chat" hidden>
       <div class="hometabs" id="hometabs" hidden><button type="button" data-home="roomone">Room One</button><button type="button" data-home="wins">Wins</button></div>
       <div class="story" id="story" hidden></div>
+      <div class="how" id="how" hidden>
+        <ol><li><b>Post what needs doing</b></li><li><b>Someone's on it, fast</b></li><li><b>Get it done, get paid</b></li></ol>
+        <button type="button" class="how-x" id="how-x" aria-label="Got it">Got it</button>
+      </div>
       <div class="filterbar" id="filterbar" hidden><span class="note" hidden>Show:</span><div class="tagset" id="tag-filter"></div></div>
       <details class="pin" id="pin" hidden>
         <summary>How The Big 30 works</summary>
@@ -1090,6 +1095,7 @@ function appPage(m, env) {
         <div class="acts"><button type="button" class="btn small" id="lf-use">Put it in the chat</button><button type="button" class="btn ghost small" id="lf-x">Close</button></div>
       </div>
       <div class="shot" id="shot" hidden><img id="shot-img" alt="The photo you are about to send"><span id="shot-note">Photo ready</span><button type="button" class="shot-x" id="shot-x">Remove photo</button></div>
+      <div class="kinds" id="kinds" hidden><button type="button" data-k="Need">Needs doing</button><button type="button" data-k="Offer">Can do</button><button type="button" data-k="Done">Done</button></div>
       <form class="compose" id="compose">
         <label class="pic" title="Add a photo">${icon("photo")}<span class="sr">Add a photo</span><input type="file" id="compose-file" accept="image/*"></label>
         <button type="button" class="pic lf-open" id="lf-open" aria-expanded="false" hidden>${icon("search")}<span class="sr">Write: I'm looking for…</span></button>
@@ -2067,6 +2073,13 @@ async function handleApi(req, env, url, m) {
       ? DB.prepare("SELECT g.id, g.member, g.text, g.tag, g.ts, g.photo, p.w AS pw, p.h AS ph, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member LEFT JOIN photos p ON p.id = g.photo WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
       : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.tag, g.ts, g.photo, p.w AS pw, p.h AS ph, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member LEFT JOIN photos p ON p.id = g.photo WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
     const out = { messages: (await q.all()).results };
+    if (room.id === "roomone") {
+      // Who is on which post: how many, how fast the first one was, and whether you are.
+      const rows = (await DB.prepare(`SELECT o.message, COUNT(*) AS n, MIN(o.ts) AS first, MAX(o.member = ?) AS me FROM on_it o
+          WHERE o.message IN (SELECT id FROM messages WHERE room = 'roomone' ORDER BY id DESC LIMIT 100) GROUP BY o.message`).bind(m.id).all()).results;
+      out.onit = {};
+      for (const r of rows) out.onit[r.message] = { n: r.n, first: r.first, me: !!r.me };
+    }
     const team = /^team:(\d+)$/.exec(room.id);
     if (team && !(after > 0)) {
       out.members = (await DB.prepare("SELECT mm.id FROM team_members tm JOIN members mm ON mm.id = tm.member WHERE tm.team = ? AND mm.status = 'active' ORDER BY mm.id LIMIT 500").bind(Number(team[1])).all()).results.map((r) => r.id);
@@ -2387,6 +2400,21 @@ async function handleApi(req, env, url, m) {
     if (!Number.isInteger(id)) return json({ error: "Not found." }, 404);
     await DB.prepare("DELETE FROM money WHERE id = ? AND member = ?").bind(id, m.id).run();
     return json({ ok: true });
+  }
+  if (path === "/api/onit") {
+    // "I'm on it": you jump on a post. The writer gets a direct message right away, so the work starts now.
+    const g = await DB.prepare("SELECT g.id, g.member, g.text, g.ts FROM messages g WHERE g.id = ? AND g.room = 'roomone'").bind(Number(b.id) || 0).first();
+    if (!g) return json({ error: "That post is gone." }, 404);
+    if (g.member === m.id) return json({ error: "That is your own post." }, 400);
+    if (rank(m) < 1) return json({ error: "You can do this once you are in Room One." }, 403);
+    const fresh = await DB.prepare("INSERT OR IGNORE INTO on_it (message, member, ts) VALUES (?, ?, ?)").bind(g.id, m.id, Date.now()).run();
+    if (fresh.meta.changes) {
+      const a = Math.min(m.id, g.member), z = Math.max(m.id, g.member), room = `dm:${a}:${z}`, said = String(g.text || "").replace(/\s+/g, " ").trim();
+      const text = `I'm on it: "${said.length > 120 ? said.slice(0, 117) + "..." : said}"`;
+      await DB.prepare("INSERT INTO messages (room, member, text, ts) VALUES (?, ?, ?, ?)").bind(room, m.id, text, Date.now()).run();
+      await notifyDm(env, m, room, text, false);
+    }
+    return json({ ok: true, to: g.member });
   }
   if (path === "/api/room") {
     const room = await roomFor(env, m, b.id), text = String(b.text || "").trim();

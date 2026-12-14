@@ -1178,6 +1178,8 @@
     $("hometabs").hidden = true; $("story").hidden = room.id !== "roomone";
     $("plus").hidden = true; closeActs();
     $("v-chat").classList.toggle("home", room.id === "roomone"); $("v-chat").classList.remove("posting");
+    var seenHow = false; try { seenHow = localStorage.getItem("ro_how") === "1"; } catch (e) { /* ignore */ }
+    $("how").hidden = room.id !== "roomone" || seenHow; $("kinds").hidden = room.id !== "roomone";
     document.querySelector(".bar").classList.toggle("is-home", room.id === "roomone");
     if (room.id === "roomone") $("filterbar").hidden = true;
     $("compose-text").placeholder = room.id === "roomone" ? "What do you need, or what do you want to say?" : $("compose-text").placeholder;
@@ -1189,10 +1191,10 @@
     var tagged = room.kind !== "dm";
     $("tagbar").hidden = true; $("filterbar").hidden = !tagged; $("tag-open").hidden = true; $("tag-open").setAttribute("aria-expanded", "false");
     if (room.who) { var g = $("bar-glyph"); g.textContent = ""; g.appendChild(avatar(room.who, "sm")); g.hidden = false; g.classList.add("has-av"); } else $("bar-glyph").classList.remove("has-av");
-    pickTag = ""; showTag = ""; renderTagRows();
+    pickTag = room.id === "roomone" ? "Need" : ""; showTag = ""; renderTagRows();
     if (room.id === "start") $("pin").open = pinOpen;
     $("compose-text").value = ""; grow(); clearShot(); setTaskBar(); lfToggle(false);
-    $("compose-text").placeholder = room.id === "roomone" ? "What do you need, or what do you want to say?" : "Message " + room.name;
+    $("compose-text").placeholder = room.id === "roomone" ? "What needs to get done? By when, and for how much?" : "Message " + room.name;
     $("compose-text").setAttribute("aria-label", "Message " + room.name);
     peopleDrawer = false;
     syncPeople(); renderUnread();
@@ -1257,7 +1259,9 @@
       if (j.members) { chat.members = j.members; if (!$("people").hidden) renderPeople(); }
       if (full) chat.msgs = j.messages; else chat.msgs = chat.msgs.concat(j.messages);
       if (chat.msgs.length) { chat.last = chat.msgs[chat.msgs.length - 1].id; markSeen(room.id, chat.last); }
-      if (full || j.messages.length) renderMsgs(full && chat.polls === 1);
+      var oc = j.onit ? JSON.stringify(j.onit) : "", ochanged = j.onit && oc !== chat.onitKey;
+      if (j.onit) { chat.onit = j.onit; chat.onitKey = oc; }
+      if (full || j.messages.length || ochanged) renderMsgs(full && chat.polls === 1);
     }, function () { chat.busy = false; });
   }
   /** Text with its web links made clickable: links, payment requests, anything with an address. */
@@ -1289,23 +1293,35 @@
     var box = $("msgs"), keep = jump ? 0 : box.scrollTop;
     box.textContent = ""; box.classList.add("feed");
     var shown = chat.msgs.slice().reverse();
-    if (!shown.length) box.appendChild(el("p", { class: "feed-empty", text: "No posts yet. Be the first." }));
+    if (!shown.length) box.appendChild(el("p", { class: "feed-empty", text: "Nothing to do yet. Post what needs doing." }));
     shown.forEach(function (m) {
       var who = person(m.member) || { id: m.member, name: m.name, username: m.username, level: 0, gone: true };
       var mine = m.member === S.me.id, open = who.gone ? null : function () { openPop(who); };
-      var row = el("article", { class: "post" });
+      var kind = KIND[m.tag] || "", oi = (chat.onit || {})[m.id];
+      var row = el("article", { class: "post" + (kind ? " k-" + kind : "") });
       row.appendChild(el("button", { type: "button", class: "post-av", "aria-label": "Profile of " + m.name, onclick: open, disabled: who.gone ? "" : null }, avatar(who.gone ? { name: m.name } : who, "md")));
       var main = el("div", { class: "post-main" });
       main.appendChild(el("header", null,
         el("button", { type: "button", class: "post-name", text: m.name, onclick: open, disabled: who.gone ? "" : null }),
         who.owner ? el("span", { class: "post-badge", "aria-label": "Owner", title: "Owner" }) : null,
         el("span", { class: "post-meta", text: (who.username ? "@" + who.username + " · " : "") + ago(m.ts) })));
-      if (m.text || m.tag) { var bp = el("p", { class: "post-text" }, m.tag ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null); linked(bp, m.text || ""); main.appendChild(bp); }
+      if (kind) main.appendChild(el("span", { class: "kind", text: KIND_LABEL[kind] }));
+      if (m.text || (m.tag && !kind)) { var bp = el("p", { class: "post-text" }, m.tag && !kind ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null); linked(bp, m.text || ""); main.appendChild(bp); }
+      if (kind === "need") main.appendChild(el("span", { class: "speed" + (oi ? " taken" : "") }, el("i"), oi ? (oi.n === 1 ? "1 on it" : oi.n + " on it") + " · first in " + spanOf(oi.first - m.ts) : "Open · " + ago(m.ts) + " waiting"));
       if (m.photo) {
         var src = "/api/photo?id=" + m.photo;
         main.appendChild(el("button", { type: "button", class: "post-photo", "aria-label": "Open photo from " + m.name, onclick: function () { openPhoto(src, "Photo from " + m.name); } }, el("img", { src: src, alt: "Photo from " + m.name, loading: "lazy", width: m.pw || null, height: m.ph || null })));
       }
       var acts = el("div", { class: "post-acts" });
+      if (!mine && !who.gone && rank() >= 1 && kind !== "done") {
+        var mineOn = oi && oi.me;
+        var on = el("button", { type: "button", class: "onit" + (mineOn ? " is-on" : ""), text: mineOn ? "You're on it" : (kind === "offer" ? "I want this" : "I'm on it"), disabled: mineOn ? "" : null });
+        on.addEventListener("click", function () {
+          on.disabled = true; on.textContent = "Sending…";
+          api("/api/onit", { id: m.id }).then(function () { setStatus("Sent. " + String(m.name).split(" ")[0] + " knows you're on it. Work it out in Messages."); poll(true); load().catch(function () {}); }, function (e) { on.disabled = false; on.textContent = "I'm on it"; fail(e); });
+        });
+        acts.appendChild(on);
+      }
       if (!mine && !who.gone && rank() >= 1) acts.appendChild(el("button", { type: "button", class: "pa", "aria-label": "Reply to " + m.name + " in a chat", onclick: function () {
         openDM(who); var said = String(m.text || "").replace(/\s+/g, " ").trim();
         $("compose-text").value = said ? "Re: \"" + (said.length > 60 ? said.slice(0, 57) + "…" : said) + "\" " : ""; grow(); if (!narrow()) $("compose-text").focus();
@@ -1327,6 +1343,9 @@
     });
     box.scrollTop = keep;
   }
+  var KIND = { Need: "need", Job: "need", Offer: "offer", Done: "done", Win: "done" };
+  var KIND_LABEL = { need: "Needs doing", offer: "Can do", done: "Done" };
+  function spanOf(ms) { var m = Math.max(1, Math.round(ms / 60000)); if (m < 60) return m + "m"; var h = Math.round(m / 60); return h < 48 ? h + "h" : Math.round(h / 24) + "d"; }
   function svgI(d) { var n = document.createElementNS("http://www.w3.org/2000/svg", "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("aria-hidden", "true"); var p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); n.appendChild(p); return n; }
   function ICON_REPLY() { return svgI("M4 5.5h16v10H9.5L5 19.5v-4H4z"); }
   function ICON_CARD() { return svgI("M3.5 6h17v12h-17zM7 10h5M7 13.5h8"); }
@@ -1395,6 +1414,7 @@
   }
   var pickTag = "", showTag = "";
   function renderTagRows() {
+    renderKinds();
     if (!S || !S.tags) return;
     var pick = $("tag-pick"), filt = $("tag-filter");
     pick.textContent = ""; filt.textContent = "";
@@ -1506,7 +1526,7 @@
     $("compose-go").disabled = true;
     (shot ? sendPhoto(text) : api("/api/room", { id: chat.room.id, text: text, tag: chat.room.kind !== "dm" ? pickTag : "" })).then(function (j) {
       if (j && j.gm) { setStatus(j.onTime ? "GM at " + j.gm + ". On time. Ticked in My work." : "GM at " + j.gm + ". Later than your time."); load().catch(function () {}); }
-      t.value = ""; grow(); pickTag = ""; renderTagRows(); if (!(j && j.gm)) setStatus(""); $("msgs").scrollTop = chat.room && chat.room.id === "roomone" ? 0 : $("msgs").scrollHeight; poll(false);
+      t.value = ""; grow(); pickTag = chat.room && chat.room.id === "roomone" ? "Need" : ""; renderTagRows(); if (!(j && j.gm)) setStatus(""); $("msgs").scrollTop = chat.room && chat.room.id === "roomone" ? 0 : $("msgs").scrollHeight; poll(false);
       $("v-chat").classList.remove("posting"); t.blur();
       if (chat.room) taskDoneAt(chat.room.id);
     }, fail).then(function () { $("compose-go").disabled = false; });
@@ -1609,8 +1629,16 @@
   $("side-x").addEventListener("click", closeNav);
   function closeActs() { $("acts").hidden = true; $("plus").setAttribute("aria-expanded", "false"); $("plus").classList.remove("on"); }
   $("fab").addEventListener("click", function () {
-    $("v-chat").classList.add("posting"); $("compose-text").focus();
+    $("v-chat").classList.add("posting"); if (!pickTag) { pickTag = "Need"; renderKinds(); } $("compose-text").focus();
   });
+  function renderKinds() {
+    var b = document.querySelectorAll("#kinds button");
+    for (var i = 0; i < b.length; i++) b[i].setAttribute("aria-pressed", b[i].getAttribute("data-k") === pickTag ? "true" : "false");
+    $("compose-text").placeholder = pickTag === "Offer" ? "What can you do, and for how much?" : pickTag === "Done" ? "What did you get done?" : "What needs to get done? By when, and for how much?";
+  }
+  $("kinds").addEventListener("mousedown", function (e) { e.preventDefault(); }); // keep the keyboard up while you pick
+  $("kinds").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; pickTag = b.getAttribute("data-k"); renderKinds(); });
+  $("how-x").addEventListener("click", function () { $("how").hidden = true; try { localStorage.setItem("ro_how", "1"); } catch (e) { /* ignore */ } });
   $("msgs").addEventListener("click", function () {
     if ($("v-chat").classList.contains("posting") && !$("compose-text").value.trim() && !shot) $("v-chat").classList.remove("posting");
   });
@@ -2586,7 +2614,7 @@
     // Room One: the network in one card
     var rc = $("x-room"); rc.textContent = "";
     var faces = el("div", { class: "xfaces" }); all.slice(0, 5).forEach(function (p) { faces.appendChild(avatar(p, "md")); });
-    rc.appendChild(el("h2", { text: "Room One" }));
+    rc.appendChild(el("h2", { text: "Your network" }));
     rc.appendChild(el("p", { class: "xcount" }, el("b", { text: n.toLocaleString() }), " " + (n === 1 ? "member" : "members")));
     if (all.length) rc.appendChild(faces);
     rc.appendChild(el("button", { type: "button", class: "btn small ghost xinvite", text: "Invite people", onclick: function () { roadMark("link"); openQr(); } }));
@@ -2594,7 +2622,7 @@
     var fc = $("x-follow"); fc.textContent = "";
     var sug = all.filter(function (p) { return !p.follow; }).slice(0, 4);
     fc.hidden = !sug.length;
-    if (sug.length) { fc.appendChild(el("h2", { text: "Who to follow" })); sug.forEach(function (p) { fc.appendChild(netRow(p, true)); }); }
+    if (sug.length) { fc.appendChild(el("h2", { text: "Grow your network" })); sug.forEach(function (p) { fc.appendChild(netRow(p, true)); }); }
     // the faces on a phone
     var st = $("story"); st.textContent = "";
     st.appendChild(el("button", { type: "button", class: "st st-add", "aria-label": "Invite people", onclick: function () { roadMark("link"); openQr(); } }, el("span", { class: "st-ring" }, el("span", { class: "st-plus", text: "+" })), el("small", { text: "Invite" })));
