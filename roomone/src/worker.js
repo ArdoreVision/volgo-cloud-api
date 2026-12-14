@@ -342,6 +342,7 @@ const ICONS = {
   dash: '<rect x="2" y="2" width="5" height="5" rx="1.4"/><rect x="9" y="2" width="5" height="5" rx="1.4"/><rect x="2" y="9" width="5" height="5" rx="1.4"/><rect x="9" y="9" width="5" height="5" rx="1.4"/>',
   work: '<rect x="2" y="2" width="12" height="12" rx="3.2"/><path d="M5.3 8.3l1.9 1.9 3.5-4"/>',
   hash: '<path d="M6.3 2.5L5 13.5M11.2 2.5L9.9 13.5M2.8 6h11M2.2 10h11"/>',
+  bolt: '<path d="M9 1.8L3.6 9h4l-.8 5.2L12.4 7h-4z"/>',
   home: '<path d="M2.5 7.3L8 2.8l5.5 4.5V13a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H3.3a.8.8 0 0 1-.8-.8z"/>',
   search: '<circle cx="7.2" cy="7.2" r="4.6"/><path d="M10.6 10.6L14 14"/>',
   sport: '<path d="M1.5 8.2h2.8l1.9-4.7 3.1 9 2-4.3h3.2"/>',
@@ -762,7 +763,6 @@ function appPage(m, env) {
         <nav class="nav" id="nav-room" aria-label="Room One"${rank(m) < 1 ? " hidden" : ""}>
           <span class="cat">Room One</span>
           <button type="button" class="ch" data-room="roomone" data-min="1"><i>#</i><span>room-one</span><small hidden></small></button>
-          <button type="button" class="ch" data-room="wins" data-min="1"><i>#</i><span>wins</span><small hidden></small></button>
           <button type="button" class="ch" data-view="teams" data-min="1">${icon("people")}<span>Teams</span><small hidden></small></button>
         </nav>
         ${rank(m) >= 2 ? `<nav class="nav" id="nav-top" aria-label="Restricted">
@@ -1065,6 +1065,12 @@ function appPage(m, env) {
       </div>
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <div class="lockbox" id="lockbox" hidden><b id="lock-title">Opens after your thirty days.</b><span id="lock-sub"></span><a class="btn" id="lock-pay" href="/pay" hidden>Start my membership</a></div>
+      <div class="acts-sheet" id="acts" hidden>
+        <button type="button" data-act="work">${icon("work")}<b>Post work</b><small>Find people for a job</small></button>
+        <button type="button" data-act="ask">${icon("chat")}<b>Ask</b><small>A question to the room</small></button>
+        <button type="button" data-act="win">${icon("bolt")}<b>Share a win</b><small>What you got done</small></button>
+        <button type="button" data-act="team">${icon("people")}<b>Start a team</b><small>Work on it together</small></button>
+      </div>
       <div class="tagbar" id="tagbar" hidden>
         <span class="note">Label:</span>
         <div class="tagset" id="tag-pick"></div>
@@ -1083,8 +1089,9 @@ function appPage(m, env) {
       <div class="shot" id="shot" hidden><img id="shot-img" alt="The photo you are about to send"><span id="shot-note">Photo ready</span><button type="button" class="shot-x" id="shot-x">Remove photo</button></div>
       <form class="compose" id="compose">
         <label class="pic" title="Add a photo">${icon("photo")}<span class="sr">Add a photo</span><input type="file" id="compose-file" accept="image/*"></label>
-        <button type="button" class="pic lf-open" id="lf-open" title="I'm looking for…" aria-expanded="false">${icon("search")}<span class="sr">Write: I'm looking for…</span></button>
-        <button type="button" class="pic" id="tag-open" title="Add a label" aria-expanded="false" hidden>#<span class="sr">Add a label</span></button>
+        <button type="button" class="pic lf-open" id="lf-open" aria-expanded="false" hidden>${icon("search")}<span class="sr">Write: I'm looking for…</span></button>
+        <button type="button" class="pic" id="tag-open" aria-expanded="false" hidden>#<span class="sr">Add a label</span></button>
+        <button type="button" class="plus" id="plus" aria-label="Post work, ask, share a win or start a team" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <textarea id="compose-text" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message"></textarea>
         <button class="send" id="compose-go" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
       </form>
@@ -1416,6 +1423,7 @@ function appPage(m, env) {
         <div class="vc-foot">
           <span class="vc-acts">
             <button class="btn ghost small" id="pop-msg" type="button">Message</button>
+            <button class="btn ghost small" id="pop-team" type="button" hidden>Invite to a team</button>
             <button class="btn ghost small" id="pop-work" type="button">Profile and work</button>
             <button class="btn ghost small" id="pop-close" type="button">Close</button>
           </span>
