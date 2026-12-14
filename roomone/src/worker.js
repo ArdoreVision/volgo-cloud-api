@@ -342,6 +342,7 @@ const ICONS = {
   dash: '<rect x="2" y="2" width="5" height="5" rx="1.4"/><rect x="9" y="2" width="5" height="5" rx="1.4"/><rect x="2" y="9" width="5" height="5" rx="1.4"/><rect x="9" y="9" width="5" height="5" rx="1.4"/>',
   work: '<rect x="2" y="2" width="12" height="12" rx="3.2"/><path d="M5.3 8.3l1.9 1.9 3.5-4"/>',
   hash: '<path d="M6.3 2.5L5 13.5M11.2 2.5L9.9 13.5M2.8 6h11M2.2 10h11"/>',
+  pen: '<path d="M10.6 2.9l2.5 2.5-7.6 7.6-3.2.7.7-3.2z"/><path d="M9.2 4.3l2.5 2.5"/>',
   bolt: '<path d="M9 1.8L3.6 9h4l-.8 5.2L12.4 7h-4z"/>',
   home: '<path d="M2.5 7.3L8 2.8l5.5 4.5V13a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H3.3a.8.8 0 0 1-.8-.8z"/>',
   search: '<circle cx="7.2" cy="7.2" r="4.6"/><path d="M10.6 10.6L14 14"/>',
@@ -1065,6 +1066,7 @@ function appPage(m, env) {
       </div>
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <div class="lockbox" id="lockbox" hidden><b id="lock-title">Opens after your thirty days.</b><span id="lock-sub"></span><a class="btn" id="lock-pay" href="/pay" hidden>Start my membership</a></div>
+      <button type="button" class="fab" id="fab" aria-label="Post">${icon("pen")}<span>Post</span></button>
       <div class="acts-sheet" id="acts" hidden>
         <button type="button" data-act="work">${icon("work")}<b>Post work</b><small>Find people for a job</small></button>
         <button type="button" data-act="ask">${icon("chat")}<b>Ask</b><small>A question to the room</small></button>
@@ -1091,7 +1093,7 @@ function appPage(m, env) {
         <label class="pic" title="Add a photo">${icon("photo")}<span class="sr">Add a photo</span><input type="file" id="compose-file" accept="image/*"></label>
         <button type="button" class="pic lf-open" id="lf-open" aria-expanded="false" hidden>${icon("search")}<span class="sr">Write: I'm looking for…</span></button>
         <button type="button" class="pic" id="tag-open" aria-expanded="false" hidden>#<span class="sr">Add a label</span></button>
-        <button type="button" class="plus" id="plus" aria-label="Post work, ask, share a win or start a team" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button type="button" class="plus" id="plus" aria-expanded="false" hidden></button>
         <textarea id="compose-text" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message"></textarea>
         <button class="send" id="compose-go" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
       </form>
@@ -2318,7 +2320,7 @@ async function handleApi(req, env, url, m) {
       if (!(await follows(env, m.id, t.member))) return json({ error: "Follow this person first. Then you can say yes to their tasks." }, 403);
       if ((await taken()) >= t.spots) return json({ error: "This task has all the people it needs." }, 409);
       await DB.prepare("INSERT INTO task_people (task, member, status, ts) VALUES (?, ?, 'asked', ?) ON CONFLICT(task, member) DO NOTHING").bind(id, m.id, Date.now()).run();
-      await notify(env, t.member, `task:${id}`, `${m.name} wants to do your task in Room One`, [`${m.name} wants to do this with you:`, "", `"${t.text}"`, "", `Say yes or no here: ${ORIGIN}/app#training`]);
+      await notify(env, t.member, `task:${id}`, `${m.name} wants to do your task in Room One`, [`${m.name} wants to do this with you:`, "", `"${t.text}"`, "", `Say yes or no here: ${ORIGIN}/app#go/training`]);
       return json({ ok: true });
     }
     if (path === "/api/plan/invite") {

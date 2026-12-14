@@ -1333,3 +1333,27 @@ html.op-done .lp-nav{animation:lpFade .8s ease .2s both}
 .acts-sheet small{font-size:12px;color:var(--soft);line-height:1.3}
 @keyframes actsIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (max-width:560px){.acts-sheet{grid-template-columns:1fr 1fr;margin:0 10px 8px}}
+/* on a phone the menu sits at the bottom, like any app */
+@media (max-width:760px){
+  .mtabs{order:99;border-bottom:0;border-top:1px solid var(--line);background:rgba(0,0,0,.85);padding-bottom:env(safe-area-inset-bottom)}
+  .mtab{min-height:54px;border-bottom:0;border-top:2px solid transparent;padding:6px 2px 6px}
+  .mtab[aria-current="page"]{border-top-color:transparent}
+  .mtab[aria-current="page"] svg{stroke-width:2.2}
+  .compose{margin-bottom:8px}
+}
+/* links in messages */
+.mlink{color:inherit;text-decoration:underline;text-underline-offset:2px;word-break:break-all}
+.theirs .mlink{color:#9db4ff}
+/* one Post button, bottom right, like X */
+.fab{display:none}
+@media (max-width:760px){
+  #v-chat.home{position:relative}
+  #v-chat.home .compose,#v-chat.home .hint{display:none}
+  #v-chat.home.posting .compose{display:flex;animation:actsIn .18s ease}
+  #v-chat.home .fab{position:absolute;right:16px;bottom:16px;z-index:5;display:grid;place-items:center;width:58px;height:58px;padding:0;border:0;border-radius:50%;background:var(--brand);color:#fff;box-shadow:0 8px 28px rgba(43,89,255,.45),0 2px 8px rgba(0,0,0,.5);cursor:pointer;transition:transform .15s}
+  #v-chat.home .fab:active{transform:scale(.92)}
+  #v-chat.home .fab svg{width:26px;height:26px;stroke-width:2.2}
+  #v-chat.home .fab span{display:none}
+  #v-chat.home.posting .fab{display:none}
+}
+@media (max-width:760px){ #v-chat.home:not(.posting) .msgs{padding-bottom:84px} }

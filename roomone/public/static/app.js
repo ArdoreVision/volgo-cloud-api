@@ -1156,7 +1156,9 @@
     $("pin").hidden = room.id !== "start" || !S.big30;
     var homeTab = room.id === "roomone" || room.id === "wins";
     $("hometabs").hidden = true; $("story").hidden = room.id !== "roomone";
-    $("plus").hidden = room.kind === "dm"; closeActs();
+    $("plus").hidden = true; closeActs();
+    $("v-chat").classList.toggle("home", room.id === "roomone"); $("v-chat").classList.remove("posting");
+    $("compose-text").placeholder = room.id === "roomone" ? "What do you need, or what do you want to say?" : $("compose-text").placeholder;
     if (homeTab) {
       setBar("", "Home", "");
       var hb = document.querySelectorAll("#hometabs button");
@@ -1236,6 +1238,17 @@
       if (full || j.messages.length) renderMsgs(full && chat.polls === 1);
     }, function () { chat.busy = false; });
   }
+  /** Text with its web links made clickable: links, payment requests, anything with an address. */
+  function linked(box, text) {
+    var re = /\b((?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]])/gi, at = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > at) box.appendChild(document.createTextNode(text.slice(at, m.index)));
+      var href = /^https?:/i.test(m[1]) ? m[1] : "https://" + m[1];
+      box.appendChild(el("a", { href: href, target: "_blank", rel: "noopener noreferrer nofollow", class: "mlink", text: m[1].replace(/^https?:\/\//i, ""), onclick: function (e) { e.stopPropagation(); } }));
+      at = m.index + m[1].length;
+    }
+    if (at < text.length) box.appendChild(document.createTextNode(text.slice(at)));
+  }
   function ago(ts) {
     var d = Date.now() - ts, m = Math.floor(d / 60000);
     if (m < 1) return "now"; if (m < 60) return m + "m"; var h = Math.floor(m / 60); if (h < 24) return h + "h";
@@ -1283,7 +1296,7 @@
         if (stick) img.addEventListener("load", function () { box.scrollTop = box.scrollHeight; });
         body.appendChild(el("button", { type: "button", class: "photo", "aria-label": "Open photo from " + m.name, onclick: function (ev) { ev.stopPropagation(); openPhoto(src, "Photo from " + m.name); } }, img));
       }
-      if (m.text || m.tag) body.appendChild(el("p", { class: "bubble" }, m.tag ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null, m.text));
+      if (m.text || m.tag) { var bp = el("p", { class: "bubble" }, m.tag ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null); linked(bp, m.text || ""); body.appendChild(bp); }
       if (last) body.appendChild(el("time", { class: "msg-when", text: clock(m.ts) }));
       row.appendChild(body);
       if (mine || S.me.admin) {
@@ -1424,6 +1437,7 @@
     (shot ? sendPhoto(text) : api("/api/room", { id: chat.room.id, text: text, tag: chat.room.kind !== "dm" ? pickTag : "" })).then(function (j) {
       if (j && j.gm) { setStatus(j.onTime ? "GM at " + j.gm + ". On time. Ticked in My work." : "GM at " + j.gm + ". Later than your time."); load().catch(function () {}); }
       t.value = ""; grow(); pickTag = ""; renderTagRows(); if (!(j && j.gm)) setStatus(""); $("msgs").scrollTop = $("msgs").scrollHeight; poll(false);
+      $("v-chat").classList.remove("posting"); t.blur();
       if (chat.room) taskDoneAt(chat.room.id);
     }, fail).then(function () { $("compose-go").disabled = false; });
   }
@@ -1524,6 +1538,12 @@
   $("dm-search").addEventListener("input", function () { filterPeople($("dm-search").value); });
   $("side-x").addEventListener("click", closeNav);
   function closeActs() { $("acts").hidden = true; $("plus").setAttribute("aria-expanded", "false"); $("plus").classList.remove("on"); }
+  $("fab").addEventListener("click", function () {
+    $("v-chat").classList.add("posting"); $("compose-text").focus();
+  });
+  $("msgs").addEventListener("click", function () {
+    if ($("v-chat").classList.contains("posting") && !$("compose-text").value.trim() && !shot) $("v-chat").classList.remove("posting");
+  });
   $("plus").addEventListener("click", function () {
     var on = $("acts").hidden; $("acts").hidden = !on; $("plus").setAttribute("aria-expanded", on ? "true" : "false"); $("plus").classList.toggle("on", on);
   });
@@ -1548,7 +1568,7 @@
     setSpace("home");
     if (x === "home") openHomeRoom("roomone"); else go(x);
   });
-  $("x-post").addEventListener("click", function () { setSpace("home"); openHomeRoom("roomone"); if (!$("compose").hidden) $("compose-text").focus(); });
+  $("x-post").addEventListener("click", function () { setSpace("home"); openHomeRoom("roomone"); $("v-chat").classList.add("posting"); if (!$("compose").hidden) $("compose-text").focus(); });
   $("x-me").addEventListener("click", function () { setSpace("home"); go("account"); });
   $("hometabs").addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) openHomeRoom(b.getAttribute("data-home")); });
   $("x-search").addEventListener("input", renderFound);
@@ -2565,8 +2585,8 @@
     else if (h.indexOf("dm/") === 0 && (x = person(Number(h.slice(3)))) && !x.self) openDM(x);
     else if (h.indexOf("u/") === 0 && h.length > 2) openProfile(h.slice(2));
     else if (h.indexOf("g/") === 0 && (x = team(Number(h.slice(2)))) && x.mine) openGroup(x);
-    else if (PAGES[h] && h !== "lesson" && ((h !== "members" && h !== "tasksadmin") || S.me.admin)) go(h);
-    else openHomeRoom("roomone"); // Home is the network chat
+    else if (h.indexOf("go/") === 0 && PAGES[h.slice(3)] && h !== "go/lesson" && ((h !== "go/members" && h !== "go/tasksadmin") || S.me.admin)) go(h.slice(3));
+    else openHomeRoom("roomone"); // the app always opens on the chat; only a link from a mail goes elsewhere
   }, function (e) { ready(); fail(e); });
   setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 20000);
 })();
