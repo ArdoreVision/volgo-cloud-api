@@ -128,6 +128,7 @@
   }
   function setSpace(sp) {
     space = sp;
+    $("app").classList.toggle("dmspace", sp === "dm");
     var g = sp.indexOf("g:") === 0 ? team(Number(sp.slice(2))) : null;
     $("pane-home").hidden = !(sp === "home" || sp === "find");
     $("pane-dm").hidden = sp !== "dm";
@@ -157,6 +158,10 @@
     var on = current.indexOf("dm:") === 0 ? "dm" : current.indexOf("room:") === 0 || current.indexOf("team:") === 0 || current === "view:teams" ? "chat"
       : current === "view:training" ? "training" : current === "view:affiliate" ? "affiliate"
       : (current === "view:profile" || current === "profile:" + (S && S.me ? S.me.id : "")) ? "profile" : "";
+    var xon = on === "chat" ? (current === "room:roomone" || current === "room:wins" ? "home" : current === "view:teams" || current.indexOf("team:") === 0 ? "teams" : "") : on;
+    if (current === "view:members") xon = "members";
+    list = document.querySelectorAll("#xnav .xi");
+    for (i = 0; i < list.length; i++) { if (list[i].getAttribute("data-x") === xon) list[i].setAttribute("aria-current", "page"); else list[i].removeAttribute("aria-current"); }
     list = document.querySelectorAll("#tabs .mtab");
     for (i = 0; i < list.length; i++) { if (list[i].getAttribute("data-tab") === on) list[i].setAttribute("aria-current", "page"); else list[i].removeAttribute("aria-current"); }
   }
@@ -1140,6 +1145,13 @@
     $("msgs").textContent = "";
     $("lockbox").hidden = true; $("msgs").hidden = false; $("compose").hidden = false;
     $("pin").hidden = room.id !== "start" || !S.big30;
+    var homeTab = room.id === "roomone" || room.id === "wins";
+    $("hometabs").hidden = !homeTab; $("story").hidden = room.id !== "roomone";
+    if (homeTab) {
+      setBar("", "Home", "");
+      var hb = document.querySelectorAll("#hometabs button");
+      for (var hi = 0; hi < hb.length; hi++) hb[hi].setAttribute("aria-current", hb[hi].getAttribute("data-home") === room.id ? "page" : "false");
+    }
     var tagged = room.kind !== "dm";
     $("tagbar").hidden = true; $("filterbar").hidden = !tagged; $("tag-open").hidden = !tagged; $("tag-open").setAttribute("aria-expanded", "false");
     if (room.who) { var g = $("bar-glyph"); g.textContent = ""; g.appendChild(avatar(room.who, "sm")); g.hidden = false; g.classList.add("has-av"); } else $("bar-glyph").classList.remove("has-av");
@@ -1484,6 +1496,7 @@
     var dmN = 0; for (var d in S.latest) if (d.indexOf("dm:") === 0 && unread(d)) dmN++;
     $("bar-dm-n").hidden = !dmN; $("bar-dm-n").textContent = String(dmN);
     $("tab-dm-n").hidden = !dmN; $("tab-dm-n").textContent = String(dmN);
+    $("x-dm-n").hidden = !dmN; $("x-dm-n").textContent = String(dmN); $("x-home-dot").hidden = !home;
     $("tab-chat-dot").hidden = !(home || group);
     $("bar-dm").setAttribute("aria-label", dmN ? "Messages, " + dmN + " new" : "Messages");
     $("home-dot").hidden = !home || space === "home";
@@ -1500,6 +1513,22 @@
   }
   $("dm-search").addEventListener("input", function () { filterPeople($("dm-search").value); });
   $("side-x").addEventListener("click", closeNav);
+  $("xnav").addEventListener("click", function (e) {
+    var b = e.target.closest(".xi"); if (!b) return;
+    var x = b.getAttribute("data-x");
+    if (x === "dm") {
+      setSpace("dm");
+      var first = document.querySelector("#dm-list .ch.unread") || document.querySelector("#dm-list .ch");
+      if (first) first.click(); else $("dm-search").focus();
+      return;
+    }
+    setSpace("home");
+    if (x === "home") openHomeRoom("roomone"); else go(x);
+  });
+  $("x-post").addEventListener("click", function () { setSpace("home"); openHomeRoom("roomone"); if (!$("compose").hidden) $("compose-text").focus(); });
+  $("x-me").addEventListener("click", function () { setSpace("home"); go("account"); });
+  $("hometabs").addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) openHomeRoom(b.getAttribute("data-home")); });
+  $("x-search").addEventListener("input", renderFound);
   $("tag-open").addEventListener("click", function () { var on = $("tagbar").hidden; $("tagbar").hidden = !on; $("tag-open").setAttribute("aria-expanded", on ? "true" : "false"); });
   $("tabs").addEventListener("click", function (e) {
     var b = e.target.closest(".mtab"); if (!b) return;
@@ -2413,9 +2442,57 @@
       $("ob").removeAttribute("data-step"); drawOnboard();
     });
   }
+  /* ---------- your network: the column on the right, and the faces on top of Home on a phone ---------- */
+  function others() { return (S.people || []).filter(function (p) { return p.id !== S.me.id; }); }
+  function netRow(p, withFollow) {
+    var row = el("div", { class: "xrow" });
+    var who = el("button", { type: "button", class: "xwho", onclick: function () { openPop(p); } }, avatar(p, "md"),
+      el("span", { class: "xname" }, el("b", { text: p.name }), el("small", { text: p.username ? "@" + p.username : (p.builds || "") })));
+    row.appendChild(who);
+    if (withFollow) {
+      var f = el("button", { type: "button", class: "btn small xfollow", text: "Follow" });
+      f.addEventListener("click", function () { f.disabled = true; api("/api/follow", { id: p.id, on: true }).then(function () { return load(); }, fail); });
+      row.appendChild(f);
+    }
+    return row;
+  }
+  function renderFound() {
+    var q = $("x-search").value.trim().toLowerCase(), box = $("x-found");
+    box.textContent = "";
+    if (!q) { box.hidden = true; return; }
+    var hits = others().filter(function (p) { return haystack(p).indexOf(q) > -1; }).slice(0, 6);
+    box.hidden = false;
+    if (!hits.length) { box.appendChild(el("p", { class: "note", text: "Nobody yet." })); return; }
+    hits.forEach(function (p) { box.appendChild(netRow(p, false)); });
+  }
+  function renderNet() {
+    var all = others(), n = all.length + 1;
+    var me = S.me, mine = el("button", { type: "button", class: "xme-in", onclick: null }, avatar(meAsPerson(), "md"), el("span", { class: "xname" }, el("b", { text: me.name }), el("small", { text: "@" + (me.username || "") })));
+    $("x-me").textContent = ""; $("x-me").appendChild(mine.firstChild); $("x-me").appendChild(mine.firstChild);
+    // Room One: the network in one card
+    var rc = $("x-room"); rc.textContent = "";
+    var faces = el("div", { class: "xfaces" }); all.slice(0, 5).forEach(function (p) { faces.appendChild(avatar(p, "md")); });
+    rc.appendChild(el("h2", { text: "Room One" }));
+    rc.appendChild(el("p", { class: "xcount" }, el("b", { text: n.toLocaleString() }), " " + (n === 1 ? "member" : "members")));
+    if (all.length) rc.appendChild(faces);
+    rc.appendChild(el("button", { type: "button", class: "btn small ghost xinvite", text: "Invite people", onclick: function () { roadMark("link"); openQr(); } }));
+    // who to follow
+    var fc = $("x-follow"); fc.textContent = "";
+    var sug = all.filter(function (p) { return !p.follow; }).slice(0, 4);
+    fc.hidden = !sug.length;
+    if (sug.length) { fc.appendChild(el("h2", { text: "Who to follow" })); sug.forEach(function (p) { fc.appendChild(netRow(p, true)); }); }
+    // the faces on a phone
+    var st = $("story"); st.textContent = "";
+    st.appendChild(el("button", { type: "button", class: "st st-add", "aria-label": "Invite people", onclick: function () { roadMark("link"); openQr(); } }, el("span", { class: "st-ring" }, el("span", { class: "st-plus", text: "+" })), el("small", { text: "Invite" })));
+    all.slice(0, 30).forEach(function (p) {
+      st.appendChild(el("button", { type: "button", class: "st", onclick: function () { openPop(p); } }, el("span", { class: "st-ring" + (p.follow ? "" : " new") }, avatar(p, "md")), el("small", { text: String(p.name).split(" ")[0] })));
+    });
+    renderFound();
+  }
   function renderAll() {
     var me = S.me;
     renderOnboard();
+    renderNet();
     if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
     renderProgram(); renderTasks(); renderTrackers(); renderTraining(); renderTasksAdmin(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
     fillAv($("me-av"), meAsPerson());
@@ -2466,8 +2543,7 @@
     else if (h.indexOf("u/") === 0 && h.length > 2) openProfile(h.slice(2));
     else if (h.indexOf("g/") === 0 && (x = team(Number(h.slice(2)))) && x.mine) openGroup(x);
     else if (PAGES[h] && h !== "lesson" && ((h !== "members" && h !== "tasksadmin") || S.me.admin)) go(h);
-    else if (veryFirst) openHomeRoom("roomone");
-    else go("program");
+    else openHomeRoom("roomone"); // Home is the network chat
   }, function (e) { ready(); fail(e); });
   setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 20000);
 })();
