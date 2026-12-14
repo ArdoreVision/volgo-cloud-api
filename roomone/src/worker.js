@@ -811,6 +811,7 @@ function appPage(m, env) {
       <button type="button" class="bar-btn" id="open-nav" aria-label="Open the menu" aria-expanded="false">Menu<i class="dot" id="nav-dot" hidden></i></button>
       <i class="bar-glyph" id="bar-glyph" hidden></i>
       <h1 class="bar-title" id="bar-title">My work</h1>
+      <span class="bar-logo" aria-hidden="true">${LOGO}</span>
       <span class="bar-sub" id="bar-sub"></span>
       <button type="button" class="bar-btn bar-dm" id="bar-dm" aria-label="Messages"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<span>Messages</span><b class="badge" id="bar-dm-n" hidden></b></button>
       <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>

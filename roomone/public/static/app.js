@@ -1158,6 +1158,8 @@
     $("hometabs").hidden = true; $("story").hidden = room.id !== "roomone";
     $("plus").hidden = true; closeActs();
     $("v-chat").classList.toggle("home", room.id === "roomone"); $("v-chat").classList.remove("posting");
+    document.querySelector(".bar").classList.toggle("is-home", room.id === "roomone");
+    if (room.id === "roomone") $("filterbar").hidden = true;
     $("compose-text").placeholder = room.id === "roomone" ? "What do you need, or what do you want to say?" : $("compose-text").placeholder;
     if (homeTab) {
       setBar("", "Home", "");
@@ -1287,17 +1289,19 @@
       if (!mine && !who.gone && rank() >= 1) acts.appendChild(el("button", { type: "button", class: "pa", "aria-label": "Reply to " + m.name + " in a chat", onclick: function () {
         openDM(who); var said = String(m.text || "").replace(/\s+/g, " ").trim();
         $("compose-text").value = said ? "Re: \"" + (said.length > 60 ? said.slice(0, 57) + "…" : said) + "\" " : ""; grow(); if (!narrow()) $("compose-text").focus();
-      } }, ICON_REPLY(), el("span", { text: "Reply" })));
-      if (!mine && !who.gone) acts.appendChild(el("button", { type: "button", class: "pa", "aria-label": "Card of " + m.name, onclick: open }, ICON_CARD(), el("span", { text: "Card" })));
+      } }, ICON_REPLY()));
+      if (!mine && !who.gone) acts.appendChild(el("button", { type: "button", class: "pa", "aria-label": "Card of " + m.name, onclick: open }, ICON_CARD()));
+      if (acts.childNodes.length) main.appendChild(acts);
       if (mine || S.me.admin) {
-        var x = el("button", { type: "button", class: "pa pa-x", text: "Delete" });
+        var more = el("button", { type: "button", class: "post-more", "aria-label": "More", text: "···" });
+        var x = el("button", { type: "button", class: "post-del", text: "Delete post", hidden: "" });
+        more.addEventListener("click", function () { x.hidden = !x.hidden; });
         x.addEventListener("click", function () {
           if (x.getAttribute("data-sure") !== "1") { x.setAttribute("data-sure", "1"); x.textContent = "Tap again to delete"; return; }
           api("/api/message/delete", { id: m.id }).then(function () { poll(true); }, fail);
         });
-        acts.appendChild(x);
+        main.querySelector("header").appendChild(more); main.appendChild(x);
       }
-      main.appendChild(acts);
       row.appendChild(main);
       box.appendChild(row);
     });
