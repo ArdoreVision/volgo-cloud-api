@@ -15,5 +15,5 @@
     removeEventListener("keydown", end); o.removeEventListener("click", end);
   }
   o.addEventListener("click", end); addEventListener("keydown", end);
-  setTimeout(end, 2900);
+  setTimeout(end, 6400);
 })();

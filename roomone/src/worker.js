@@ -446,13 +446,22 @@ function landingPage(m, ref, members, env) {
   const cta = (label = "Join Room One") => `<div class="lp-cta"><a class="btn lp-btn" href="${join}">${m ? "Enter Room One" : label}</a>${live}</div>`;
   const check = (t) => `<li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l2.9 2.9 6-6.3"/></svg><span>${t}</span></li>`;
   const systems = Object.entries(DOORS).filter(([k]) => k !== "other");
-  return layout("Room One | One message. It gets done.", `<div class="opening" id="opening" aria-hidden="true">
+  return layout("Room One | One room. Everything gets done.", `<div class="opening" id="opening" aria-hidden="true">
   <div class="op-glow"></div>
-  <div class="op-in">
-    <div class="op-mark">${LOGO}</div>
-    <p class="op-line op-1">One message.</p>
-    <p class="op-line op-2">It gets done.</p>
+  <div class="op-grid"></div>
+  <div class="op-stage">
+    <p class="op-scene op-s1"><small>01</small>Make your account.</p>
+    <p class="op-scene op-s2"><small>02</small>Step into the room.</p>
+    <p class="op-scene op-s3"><small>03</small>Team up with people who build.</p>
+    <p class="op-scene op-s4"><small>04</small>Get it done. Get paid. Level up.</p>
+    <div class="op-final">
+      <div class="op-mark">${LOGO}</div>
+      <p class="op-name">Room One</p>
+      <div class="op-load"><i></i></div>
+      <p class="op-enter">Entering</p>
+    </div>
   </div>
+  <p class="op-skip">Tap to skip</p>
 </div>
 <script src="/static/intro.js"></script>
 <header class="lp-nav">
@@ -465,13 +474,13 @@ function landingPage(m, ref, members, env) {
     <div class="lp-hero-bg" aria-hidden="true"><video autoplay muted loop playsinline preload="metadata" poster="/static/room.jpg"><source src="/static/room.mp4" type="video/mp4"></video></div>
     <div class="lp-hero-in">
       ${freeNow(env) && freeUntilText(env) ? `<a class="lp-deal" href="#price"><b>Free for good</b> if you join before ${promoDay(env.FREE_UNTIL)}.</a>` : promoOn(env) ? `<a class="lp-deal" href="#price"><b>€30</b> your first month. Only until ${promoText(env)}.</a>` : ""}
-      <h1>One message.<br>It gets done.</h1>
-      <p class="lp-sub">Room One is the network where people who build get things done for each other. Post what you need. Someone in here does it. Pick up work and get paid.</p>
+      <h1>One room.<br>Everything gets done.</h1>
+      <p class="lp-sub">Make your account and step in. Here you team up with people who build, hand off the work you need done, pick up jobs, get paid and level up. All of it in one place.</p>
       ${cta()}
       <ul class="lp-claims">
-        ${check("Get your work done by people who do it")}
-        ${check("Know exactly what to do, every day")}
-        ${check("Turn your skill into paid jobs")}
+        ${check("Your whole network in one room")}
+        ${check("Jobs, chats and payments in one place")}
+        ${check("Level up with every job you finish")}
       </ul>
     </div>
   </section>
