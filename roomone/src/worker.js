@@ -2,8 +2,12 @@
 
 const TZ = "Europe/Amsterdam";
 const COOKIE = "ro_s";
-const PRICE_CENTS = 9900;
-/** The December offer: join before PROMO_UNTIL and your first month is €30. After that €99 a month. */
+/** €99 a month; from PRICE_UP_FROM new members pay €149. A subscription keeps the price it started at. */
+let PRICE_CENTS = 9900, EUR = "€99";
+const priceUp = (env) => isDate(env.PRICE_UP_FROM) && today() >= env.PRICE_UP_FROM;
+const priceUpSoon = (env) => isDate(env.PRICE_UP_FROM) && !priceUp(env);
+function upDay(env) { const a = env.PRICE_UP_FROM.split("-").map(Number); return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(Date.UTC(a[0], a[1] - 1, a[2]))); }
+/** The December offer: join before PROMO_UNTIL and your first month is €30. After that the monthly price. */
 const PROMO_CENTS = 3000;
 const SESSION_DAYS = 30;
 const COMPANY = "Hanssens Cornerstone Capital";
@@ -434,11 +438,12 @@ const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">$
 /** The sales page: what Room One is, who it is for, what you get, one price, and the questions people ask. */
 /** The price block: the offer while it runs, otherwise the one price. */
 function offer(env) {
-  if (freeNow(env)) return `<p class="lp-amount"><b>€0</b><s>€99</s><span>for good</span></p>
-    <p class="lp-offer">${freeUntilText(env) ? `Join before ${promoDay(env.FREE_UNTIL)} and you never pay. From then on new members pay €99 a month.` : "Free for now."}</p>`;
-  if (!promoOn(env)) return `<p class="lp-amount"><b>€99</b><span>a month</span></p>`;
-  return `<p class="lp-amount"><b>€30</b><s>€99</s><span>your first month</span></p>
-    <p class="lp-offer">Join before ${promoText(env)}: your first month is €30. After that €99 a month.</p>`;
+  if (freeNow(env)) return `<p class="lp-amount"><b>€0</b><s>${EUR}</s><span>for good</span></p>
+    <p class="lp-offer">${freeUntilText(env) ? `Join before ${promoDay(env.FREE_UNTIL)} and you never pay. From then on new members pay ${EUR} a month.` : "Free for now."}</p>`;
+  if (!promoOn(env)) return `<p class="lp-amount"><b>${EUR}</b><span>a month</span></p>${priceUpSoon(env) ? `
+    <p class="lp-offer">Join before ${upDay(env)} and you keep ${EUR} a month. From ${upDay(env)} new members pay €149.</p>` : ""}`;
+  return `<p class="lp-amount"><b>€30</b><s>${EUR}</s><span>your first month</span></p>
+    <p class="lp-offer">Join before ${promoText(env)}: your first month is €30. After that ${EUR} a month.</p>`;
 }
 function landingPage(m, ref, members, env) {
   const join = m ? "/app" : ref ? `/join?ref=${encodeURIComponent(ref)}` : "/join";
@@ -586,7 +591,7 @@ function landingPage(m, ref, members, env) {
     <div class="lp-faq">
       <details><summary>What is Room One?</summary><p>A paid network for people who build. You post what you need and a member who does that work picks it up. You get your own system for every day, and you can pick up paid work from others.</p></details>
       <details><summary>Is it for beginners?</summary><p>Yes. Inside you pick your system with one click, and your first steps are laid out one by one. You don't need experience. You need to show up.</p></details>
-      <details><summary>What does it cost?</summary><p>${freeNow(env) && freeUntilText(env) ? `Nothing if you join before ${promoDay(env.FREE_UNTIL)}: your account stays free for good. From then on new members pay €99 a month through Stripe. ` : "€99 a month, paid through Stripe. "}${promoOn(env) ? `Join before ${promoText(env)} and your first month is €30. ` : ""}${freeNow(env) ? "" : "You can cancel any month from your account."}</p></details>
+      <details><summary>What does it cost?</summary><p>${freeNow(env) && freeUntilText(env) ? `Nothing if you join before ${promoDay(env.FREE_UNTIL)}: your account stays free for good. From then on new members pay ${EUR} a month through Stripe. ` : `${EUR} a month, paid through Stripe. ${priceUpSoon(env) ? `Join before ${upDay(env)} and you keep ${EUR}; from then on new members pay €149. ` : ""}`}${promoOn(env) ? `Join before ${promoText(env)} and your first month is €30. ` : ""}${freeNow(env) ? "" : "You can cancel any month from your account."}</p></details>
       <details><summary>What happens after I join?</summary><p>You confirm your email, start your membership, pick your system and set your day. Then you say GM, post in room-one and get to work.</p></details>
       <details><summary>Will I make money?</summary><p>Nobody can promise that, and we don't. Room One gives you a system and people. The work is yours.</p></details>
       <details><summary>How does the link work?</summary><p>Every member gets a link and a QR code. When someone joins through it and pays, you get 20% of their payment, every month they stay. One level only.</p></details>
@@ -641,7 +646,7 @@ ${big30On(env) ? `  <h2>The Big 30</h2>
   <p>A challenge for thirty days: get up at your time, say GM, do what you say. It is not a wall in front of the door. It is how you show the room who you are.</p>` : ""}
 
   <h2>What it costs</h2>
-  <p>${free ? (until ? `Room One is free until ${until}. Join before that day and your account stays free for good. From ${until} it costs €99 a month from day one.` : "Room One is free right now.") : "Room One costs €99 a month from day one. You can cancel any month."}</p>
+  <p>${free ? (until ? `Room One is free until ${until}. Join before that day and your account stays free for good. From ${until} it costs ${EUR} a month from day one.` : "Room One is free right now.") : `Room One costs ${EUR} a month from day one.${UP_LINE} You can cancel any month.`}</p>
 
   <h2>What it is not</h2>
   <p>Room One does not promise that you will earn money, and nothing here is financial advice. It gives you a system and people. The work is yours.</p>
@@ -667,8 +672,8 @@ const joinSteps = (on) => `<ol class="steps" aria-label="Two steps">${["Your ema
 const hidden = (v, names) => names.map((n) => `<input type="hidden" name="${n}" value="${esc(v[n])}">`).join("");
 const refLine = (v) => (v.refName ? `<p class="invited">Invited by ${esc(v.refName)}</p>` : "");
 const errLine = (error) => (error ? `<p class="err" role="alert">${esc(error)}</p>` : "");
-let PROMO_LINE = "";
-const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join before then and your account stays free for good.` : "Free, for good.") : `${PROMO_LINE || "Membership is €99 a month."} You pay after you confirm your email. Cancel any month.`);
+let PROMO_LINE = "", UP_LINE = "";
+const priceLine = (free, until) => (free ? (until ? `Free until ${until}. Join before then and your account stays free for good.` : "Free, for good.") : `${PROMO_LINE || `Membership is ${EUR} a month.${UP_LINE}`} You pay after you confirm your email. Cancel any month.`);
 
 /** Step 1 of 3: the email. */
 function joinEmailPage(error, v, until, free) {
@@ -761,7 +766,7 @@ function termsPage(m, free, until, env) {
   <h2>No promise of income</h2>
   <p>Room One gives you a structure and a group. It does not promise that you will earn money, and nothing on the platform is financial, legal or tax advice. What you do with your path is your own choice and your own risk.</p>
   <h2>Price and payment</h2>
-  <p>${free ? (until ? `Room One is free until ${until}. Everyone who joins before that day keeps a free account for good. From ${until}, membership costs €99 a month from day one, paid through Stripe.` : "Room One is free right now. Everyone who joins while it is free keeps a free account for good.") : `Membership costs €99 a month from day one, paid through Stripe.${until ? ` Members who joined before ${until} keep their free account.` : " Members who joined while Room One was free keep their free account."}`}</p>
+  <p>${free ? (until ? `Room One is free until ${until}. Everyone who joins before that day keeps a free account for good. From ${until}, membership costs ${EUR} a month from day one, paid through Stripe.` : "Room One is free right now. Everyone who joins while it is free keeps a free account for good.") : `Membership costs ${EUR} a month from day one, paid through Stripe.${until ? ` Members who joined before ${until} keep their free account.` : " Members who joined while Room One was free keep their free account."}`}</p>
   <h2>Cancelling</h2>
   <p>You can cancel any month from your account, under Billing. Your access runs until the end of the month you paid for. If you are a consumer in the EU you can also withdraw within 14 days of your first payment by writing to us.</p>
   <h2>Affiliate</h2>
@@ -2780,7 +2785,9 @@ async function handleApi(req, env, url, m) {
 
 /* ---------- routing ---------- */
 async function route(req, env) {
-  PROMO_LINE = promoOn(env) ? `Your first month is €30 if you join before ${promoText(env)}. After that €99 a month.` : "";
+  PRICE_CENTS = priceUp(env) ? 14900 : 9900; EUR = priceUp(env) ? "€149" : "€99";
+  UP_LINE = priceUpSoon(env) ? ` Join before ${upDay(env)} and keep this price. From then on it is €149.` : "";
+  PROMO_LINE = promoOn(env) ? `Your first month is €30 if you join before ${promoText(env)}. After that ${EUR} a month.` : "";
   const url = new URL(req.url), path = url.pathname, method = req.method;
   ORIGIN = url.origin;
   if (method !== "GET" && method !== "HEAD" && method !== "POST") return new Response("Method not allowed", { status: 405 });
