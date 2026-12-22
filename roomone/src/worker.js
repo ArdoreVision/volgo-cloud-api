@@ -256,7 +256,7 @@ const short = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); retur
 async function pushRoom(env, m, roomId, text, tag, id) {
   if (roomId === "roomone" && (tag === "Need" || tag === "Job" || tag === "Bounty")) {
     const all = (await env.DB.prepare("SELECT DISTINCT s.member FROM push_subs s WHERE s.member != ?1 AND s.member NOT IN (SELECT blocker FROM blocks WHERE blocked = ?1) LIMIT 2000").bind(m.id).all()).results.map((r) => r.member);
-    await pushNote(env, all, "jobs", { title: tag === "Bounty" ? `Bounty from ${m.name}` : `Job: ${m.name} needs this done`, body: short(text, 160), url: "/app", tag: `job:${id}` });
+    await pushNote(env, all, "jobs", { title: tag === "Bounty" ? `Mission from ${m.name}` : `Job: ${m.name} needs this done`, body: short(text, 160), url: "/app", tag: `job:${id}` });
   }
   const t = /^team:(\d+)$/.exec(roomId);
   if (t) {
@@ -264,6 +264,29 @@ async function pushRoom(env, m, roomId, text, tag, id) {
     const ids = (await env.DB.prepare("SELECT member FROM team_members WHERE team = ? AND member != ?").bind(Number(t[1]), m.id).all()).results.map((r) => r.member);
     await pushNote(env, ids, "team", { title: team ? team.name : "Your team", body: `${m.name}: ${short(text, 150)}`, url: `/app#g/${t[1]}`, tag: roomId });
   }
+}
+/** IBAN check: country, length and the mod-97 sum. */
+function ibanOk(raw) {
+  const v = String(raw || "").toUpperCase().replace(/\s+/g, "");
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(v)) return "";
+  const r = (v.slice(4) + v.slice(0, 4)).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
+  let mod = 0; for (const ch of r) mod = (mod * 10 + Number(ch)) % 97;
+  return mod === 1 ? v : "";
+}
+const ibanMask = (v) => v ? v.slice(0, 4) + " •••• " + v.slice(-4) : "";
+const CASH_MIN = 1000;
+let syncAt = new Map();
+/** Your money from the affiliate job: today, in total, paid, asked for, and what you can take out now. */
+async function cashOf(env, m) {
+  const DB = env.DB, start = Date.parse(today() + "T00:00:00+01:00");
+  if (env.STRIPE_SECRET_KEY && Date.now() - (syncAt.get(m.id) || 0) > 10 * 60000) { syncAt.set(m.id, Date.now()); WAIT(syncReferrals(env, m.id)); }
+  const r = await DB.prepare(`SELECT
+      (SELECT COALESCE(SUM(commission), 0) FROM referral_payments WHERE referrer = ?1) AS total,
+      (SELECT COALESCE(SUM(commission), 0) FROM referral_payments WHERE referrer = ?1 AND ts >= ?2) AS day,
+      (SELECT COALESCE(SUM(cents), 0) FROM payouts WHERE referrer = ?1) AS paid,
+      (SELECT COALESCE(SUM(cents), 0) FROM cashouts WHERE member = ?1 AND paid IS NULL) AS asked`).bind(m.id, start).first();
+  const left = Math.max(0, r.total - r.paid - r.asked);
+  return { today: r.day, total: r.total, paid: r.paid, asked: r.asked, left, min: CASH_MIN, iban: ibanMask(m.payout_iban || ""), name: m.payout_name || "" };
 }
 /** Whether one of two members blocked the other. */
 async function blockedBetween(env, a, b) {
@@ -908,6 +931,7 @@ function appPage(m, env) {
       <h1 class="bar-title" id="bar-title">My work</h1>
       <span class="bar-logo" aria-hidden="true">${LOGO}</span>
       <span class="bar-sub" id="bar-sub"></span>
+      <button type="button" class="cashpill" id="cash" aria-label="Your cash"><span class="cp-day" id="cash-day"></span><b id="cash-total">€0</b></button>
       <button type="button" class="bar-btn bar-dm" id="bar-dm" aria-label="Messages"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<span>Messages</span><b class="badge" id="bar-dm-n" hidden></b></button>
       <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>
     </header>
@@ -1125,8 +1149,9 @@ function appPage(m, env) {
     <section class="view" id="v-chat" hidden>
       <div class="hometabs" id="hometabs" hidden><button type="button" data-home="roomone">Room One</button><button type="button" data-home="wins">Wins</button></div>
       <div class="story" id="story" hidden></div>
+      <div class="hdash" id="hdash" hidden></div>
       <div class="pushbar" id="pushbar" hidden><span>${icon("bolt")}<b>Get job alerts on your phone</b></span><button type="button" class="btn small" id="pushbar-on">Turn on</button><button type="button" class="pushbar-x" id="pushbar-x" aria-label="Not now">×</button></div>
-      <div class="ffilter" id="ffilter" hidden><button type="button" data-f="" aria-pressed="true">All</button><button type="button" data-f="need" aria-pressed="false">Jobs</button><button type="button" data-f="bounty" aria-pressed="false">Bounties</button><button type="button" data-f="done" aria-pressed="false">Wins</button></div>
+      <div class="ffilter" id="ffilter" hidden><button type="button" data-f="" aria-pressed="true">All</button><button type="button" data-f="need" aria-pressed="false">Jobs</button><button type="button" data-f="bounty" aria-pressed="false">Missions</button><button type="button" data-f="done" aria-pressed="false">Wins</button></div>
       <div class="tgoal" id="tgoal" hidden></div>
       <div class="how" id="how" hidden>
         <ol><li><b>Post what needs doing</b></li><li><b>Someone's on it, fast</b></li><li><b>Get it done, get paid</b></li></ol>
@@ -1192,7 +1217,7 @@ function appPage(m, env) {
         <div class="acts"><button type="button" class="btn small" id="lf-use">Put it in the chat</button><button type="button" class="btn ghost small" id="lf-x">Close</button></div>
       </div>
       <div class="shot" id="shot" hidden><img id="shot-img" alt="The photo you are about to send"><span id="shot-note">Photo ready</span><button type="button" class="shot-x" id="shot-x">Remove photo</button></div>
-      <div class="kinds" id="kinds" hidden><button type="button" data-k="Need">Needs doing</button><button type="button" data-k="Offer">Can do</button><button type="button" data-k="Bounty">Bounty</button><button type="button" data-k="Done">Done</button></div>
+      <div class="kinds" id="kinds" hidden><button type="button" data-k="Need">Needs doing</button><button type="button" data-k="Offer">Can do</button><button type="button" data-k="Bounty">Mission</button><button type="button" data-k="Done">Done</button></div>
       <form class="dealbox" id="dealbox" hidden>
         <div class="db-head"><b>${icon("deal")}Make a deal</b><span class="note">Both of you see it in this chat. It counts as proven work when it's done.</span></div>
         <label class="field"><span class="label">What gets done</span><input id="deal-title" maxlength="140" required placeholder="3 product videos for my shop"></label>
@@ -1956,6 +1981,7 @@ async function apiState(env, m) {
   out.me.notify = m.notify !== 0;
   out.me.push = { dm: m.push_dm !== 0, jobs: m.push_jobs !== 0, team: m.push_team !== 0 };
   out.me.avail = !!m.open_work;
+  out.me.cash = await cashOf(env, m);
   const [blk, dl] = await Promise.all([
     DB.prepare("SELECT blocked FROM blocks WHERE blocker = ? LIMIT 1000").bind(m.id).all(),
     DB.prepare("SELECT * FROM deals WHERE (client = ?1 OR worker = ?1) AND (status IN ('open', 'accepted', 'delivered') OR updated > ?2) ORDER BY updated DESC LIMIT 100").bind(m.id, Date.now() - 30 * 86400000).all(),
@@ -2611,6 +2637,20 @@ async function handleApi(req, env, url, m) {
     WAIT(pushRoom(env, m, room.id, text, tag, ins.meta.last_row_id));
     return json({ ok: true, ...(await markGm(env, m, room.id, text)) });
   }
+  if (path === "/api/cashout") {
+    const iban = b.iban ? ibanOk(b.iban) : (m.payout_iban || ""), name = String(b.name || m.payout_name || "").trim().replace(/\s+/g, " ");
+    if (!iban) return json({ error: b.iban ? "That IBAN is not right. Check it and try again." : "Add your IBAN first." }, 400);
+    if (name.length < 2 || name.length > 80) return json({ error: "Write the name on the bank account." }, 400);
+    const c = await cashOf(env, m);
+    if (c.left < CASH_MIN) return json({ error: `You can take out money from €${CASH_MIN / 100}. You have €${(c.left / 100).toFixed(2)} now.` }, 409);
+    const open = await DB.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE member = ? AND ts > ?").bind(m.id, Date.now() - 86400000).first();
+    if (open && open.n >= 3) return json({ error: "You asked three times today. Try again tomorrow." }, 429);
+    await DB.batch([DB.prepare("UPDATE members SET payout_iban = ?, payout_name = ? WHERE id = ?").bind(iban, name, m.id),
+      DB.prepare("INSERT INTO cashouts (member, cents, iban, name, ts) VALUES (?, ?, ?, ?, ?)").bind(m.id, c.left, iban, name, Date.now())]);
+    const to = String(env.ADMIN_EMAILS || "").split(",")[0].trim();
+    if (to) WAIT(sendMail(env, to, `Room One cash out: €${(c.left / 100).toFixed(2)} to ${name}`, [`${m.name} (@${m.username || m.id}) takes out €${(c.left / 100).toFixed(2)} from the affiliate job.`, "", `Name: ${name}`, `IBAN: ${iban}`, "", `Pay it by bank transfer, then press "I paid this" under Affiliate in Room One: ${ORIGIN}/app#go/affiliate`].join("\n")));
+    return json({ ok: true, cents: c.left, iban: ibanMask(iban) });
+  }
   if (path === "/api/avail") {
     await DB.prepare("UPDATE members SET open_work = ? WHERE id = ?").bind(b.on ? 1 : 0, m.id).run();
     return json({ ok: true, avail: !!b.on });
@@ -2893,7 +2933,9 @@ async function handleApi(req, env, url, m) {
       const pd = await DB.prepare("SELECT COALESCE(SUM(cents), 0) AS c FROM payouts WHERE referrer = ?").bind(t.id).first();
       const owed = Math.max(0, e.c - pd.c);
       if (owed < 1) return json({ error: "Nothing is owed to this member." }, 409);
-      await DB.prepare("INSERT INTO payouts (referrer, cents, ts) VALUES (?, ?, ?)").bind(t.id, owed, Date.now()).run();
+      await DB.batch([DB.prepare("INSERT INTO payouts (referrer, cents, ts) VALUES (?, ?, ?)").bind(t.id, owed, Date.now()),
+        DB.prepare("UPDATE cashouts SET paid = ? WHERE member = ? AND paid IS NULL").bind(Date.now(), t.id)]);
+      WAIT(notify(env, t.id, `paid:${Date.now()}`, "Your money from Room One is on its way", [`We sent €${(owed / 100).toFixed(2)} to your bank account.`, "", "It can take one or two working days to show up."]));
       return json({ ok: true, cents: owed });
     }
     if (path === "/api/admin/level") {

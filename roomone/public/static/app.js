@@ -1223,7 +1223,7 @@
     var seenHow = false; try { seenHow = localStorage.getItem("ro_how") === "1"; } catch (e) { /* ignore */ }
     renderPush();
     $("how").hidden = true; $("kinds").hidden = room.id !== "roomone";
-    $("ffilter").hidden = room.id !== "roomone"; $("deal-open").hidden = room.kind !== "dm"; openDealBox(false);
+    $("ffilter").hidden = room.id !== "roomone"; $("hdash").hidden = room.id !== "roomone"; $("deal-open").hidden = room.kind !== "dm"; openDealBox(false);
     chat.deals = []; chat.dealKey = "";
     renderGoal();
     document.querySelector(".bar").classList.toggle("is-home", room.id === "roomone");
@@ -1339,10 +1339,11 @@
   }
   /* Home reads like X: one post per message, newest on top, with a reply that opens a chat with the writer. */
   function renderFeed(jump) {
+    renderDash();
     var box = $("msgs"), keep = jump ? 0 : box.scrollTop;
     box.textContent = ""; box.classList.add("feed");
     var shown = chat.msgs.slice().reverse().filter(function (m) { return !isBlocked(m.member) && (!feedFilter || KIND[m.tag] === feedFilter); });
-    if (!shown.length) box.appendChild(el("p", { class: "feed-empty", text: feedFilter === "bounty" ? "No bounties yet. Post one: a reward for an intro or a client." : feedFilter === "done" ? "No wins yet. Post what you got done." : feedFilter === "need" ? "No open jobs right now." : "Nothing to do yet. Post what needs doing." }));
+    if (!shown.length) box.appendChild(el("p", { class: "feed-empty", text: feedFilter === "bounty" ? "No missions yet. Post one: a reward for an intro, a client or a job done." : feedFilter === "done" ? "No wins yet. Post what you got done." : feedFilter === "need" ? "No open jobs right now." : "Nothing to do yet. Post what needs doing." }));
     shown.forEach(function (m) {
       var who = person(m.member) || { id: m.member, name: m.name, username: m.username, level: 0, gone: true };
       var mine = m.member === S.me.id, open = who.gone ? null : function () { openPop(who); };
@@ -1364,7 +1365,7 @@
       var acts = el("div", { class: "post-acts" });
       if (!mine && !who.gone && rank() >= 1 && kind !== "done") {
         var mineOn = oi && oi.me;
-        var on = el("button", { type: "button", class: "onit" + (mineOn ? " is-on" : ""), text: mineOn ? "You're on it" : (kind === "offer" ? "I want this" : kind === "bounty" ? "I can help" : "I'm on it"), disabled: mineOn ? "" : null });
+        var on = el("button", { type: "button", class: "onit" + (mineOn ? " is-on" : ""), text: mineOn ? "You're on it" : (kind === "offer" ? "I want this" : kind === "bounty" ? "I'll take it" : "I'm on it"), disabled: mineOn ? "" : null });
         on.addEventListener("click", function () {
           on.disabled = true; on.textContent = "Sending…";
           api("/api/onit", { id: m.id }).then(function () { setStatus("Sent. " + String(m.name).split(" ")[0] + " knows you're on it. Work it out in Messages."); poll(true); load().catch(function () {}); }, function (e) { on.disabled = false; on.textContent = "I'm on it"; fail(e); });
@@ -1394,7 +1395,7 @@
     box.scrollTop = keep;
   }
   var KIND = { Need: "need", Job: "need", Offer: "offer", Done: "done", Win: "done", Bounty: "bounty" };
-  var KIND_LABEL = { need: "Needs doing", offer: "Can do", done: "Done", bounty: "Bounty" };
+  var KIND_LABEL = { need: "Needs doing", offer: "Can do", done: "Done", bounty: "Mission" };
   function spanOf(ms) { var m = Math.max(1, Math.round(ms / 60000)); if (m < 60) return m + "m"; var h = Math.round(m / 60); return h < 48 ? h + "h" : Math.round(h / 24) + "d"; }
   function svgI(d) { var n = document.createElementNS("http://www.w3.org/2000/svg", "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("aria-hidden", "true"); var p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); n.appendChild(p); return n; }
   function ICON_REPLY() { return svgI("M4 5.5h16v10H9.5L5 19.5v-4H4z"); }
@@ -1687,7 +1688,7 @@
   function renderKinds() {
     var b = document.querySelectorAll("#kinds button");
     for (var i = 0; i < b.length; i++) b[i].setAttribute("aria-pressed", b[i].getAttribute("data-k") === pickTag ? "true" : "false");
-    $("compose-text").placeholder = pickTag === "Offer" ? "What can you do, and for how much?" : pickTag === "Done" ? "What did you get done?" : pickTag === "Bounty" ? "The reward, and what for. Like: €100 for an intro to a clothing brand" : "What needs to get done? By when, and for how much?";
+    $("compose-text").placeholder = pickTag === "Offer" ? "What can you do, and for how much?" : pickTag === "Done" ? "What did you get done?" : pickTag === "Bounty" ? "The mission and the reward. Like: €100 for an intro to a clothing brand" : "What needs to get done? By when, and for how much?";
   }
   $("kinds").addEventListener("mousedown", function (e) { e.preventDefault(); }); // keep the keyboard up while you pick
   $("kinds").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; pickTag = b.getAttribute("data-k"); renderKinds(); });
@@ -2927,9 +2928,10 @@
   /* ---------- the tour: how Room One works, one step at a time ---------- */
   var TOUR = [
     ["home", "Home is the room", "Everyone posts here. See what needs doing, who can do what, and what got done."],
-    ["pen", "Post in seconds", "Tap Post. Pick Needs doing, Can do, Bounty or Done, and write it like a message."],
+    ["pen", "Post in seconds", "Tap Post. Pick Needs doing, Can do, Mission or Done, and write it like a message."],
     ["bolt", "Be first: I'm on it", "See a job you can do? Tap I'm on it. The poster gets a message from you right away."],
-    ["gift", "Bounties", "Put a reward on an intro or a client. Whoever brings it gets the reward."],
+    ["gift", "Missions", "Post a mission with a reward, like €100 for an intro or a client. Whoever does it gets it."],
+    ["deal", "Your cash, top right", "See what you earned today and in total. Tap it to send your money to your bank."],
     ["spark", "Your matches", "Every day People shows three members who fit what you look for and what you can do."],
     ["search", "Find anyone, fast", "Search a skill. Turn on I'm available for work and people see your green dot."],
     ["deal", "Make a deal", "In a chat, tap € to set the work, the price and the date. Accept, deliver, confirm. Clear for both."],
@@ -2982,9 +2984,74 @@
     renderFeed(true);
   });
 
+
+  /* ---------- cash: top right, and out to your bank ---------- */
+  function eur(c) { return "€" + (c / 100).toLocaleString(undefined, { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }); }
+  function renderCash() {
+    var c = S.me.cash; if (!c) { $("cash").hidden = true; return; }
+    $("cash").hidden = false;
+    $("cash-total").textContent = eur(c.total);
+    $("cash-day").textContent = (c.today ? "+" : "") + eur(c.today) + " today";
+    $("cash").classList.toggle("up", c.today > 0);
+  }
+  function openCash() {
+    var c = S.me.cash, body = el("div", { class: "cash-sheet" });
+    body.appendChild(el("div", { class: "cs-big" }, el("small", { text: "Ready to take out" }), el("b", { text: eur(c.left) })));
+    body.appendChild(el("div", { class: "cs-row" },
+      el("div", null, el("small", { text: "Today" }), el("b", { text: eur(c.today) })),
+      el("div", null, el("small", { text: "In total" }), el("b", { text: eur(c.total) })),
+      el("div", null, el("small", { text: "Paid to you" }), el("b", { text: eur(c.paid) }))));
+    if (c.asked) body.appendChild(el("p", { class: "cs-note" }, icn("check"), eur(c.asked) + " is on its way to " + (c.iban || "your bank") + "."));
+    var acts = el("div", { class: "cs-acts" });
+    if (c.left >= c.min) {
+      acts.appendChild(el("button", { type: "button", class: "btn big", text: "Send " + eur(c.left) + " to my bank", onclick: function () { cashForm(c); } }));
+    } else {
+      body.appendChild(el("p", { class: "note", text: "Your money comes from the affiliate job: you get a share of every payment from people who join through your link. From " + eur(c.min) + " you send it to your bank." }));
+    }
+    acts.appendChild(el("button", { type: "button", class: "btn ghost", text: "Earn more with my link", onclick: function () { closeMenu(); setSpace("home"); go("affiliate"); } }));
+    body.appendChild(acts);
+    openMenu("Your cash", [], body);
+  }
+  function cashForm(c) {
+    var nm = el("input", { maxlength: "80", value: c.name || S.me.name, autocomplete: "name", "aria-label": "Name on the account" });
+    var ib = el("input", { maxlength: "42", value: "", placeholder: c.iban ? "Keep " + c.iban : "NL00 BANK 0123 4567 89", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", "aria-label": "IBAN" });
+    var go2 = el("button", { type: "submit", class: "btn big", text: "Send " + eur(c.left) });
+    var form = el("form", { class: "ms-form" },
+      el("label", { class: "field" }, el("span", { class: "label", text: "Name on the account" }), nm),
+      el("label", { class: "field" }, el("span", { class: "label", text: c.iban ? "IBAN (leave empty to use " + c.iban + ")" : "IBAN" }), ib),
+      el("p", { class: "note", text: "We transfer " + eur(c.left) + " to this account. You get a message when it is sent." }),
+      go2);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault(); go2.disabled = true;
+      api("/api/cashout", { name: nm.value, iban: ib.value || null }).then(function (r) {
+        closeMenu(); setStatus(eur(r.cents) + " is on its way to " + r.iban + ".");
+        return load();
+      }, function (er) { go2.disabled = false; fail(er); });
+    });
+    openMenu("Send to your bank", [], form);
+  }
+  $("cash").addEventListener("click", openCash);
+
+  /* ---------- the dashboard on Home ---------- */
+  function renderDash() {
+    var box = $("hdash"); if (!box || !S) return;
+    box.textContent = "";
+    var c = S.me.cash || { total: 0, today: 0 };
+    var turn = (S.deals || []).filter(function (d) { return ["open", "accepted", "delivered"].indexOf(d.status) > -1 && dealActs(d).length && !(d.status === "open" && d.maker === S.me.id); }).length;
+    var live = (S.deals || []).filter(function (d) { return ["open", "accepted", "delivered"].indexOf(d.status) > -1; }).length;
+    var mis = (chat.room && chat.room.id === "roomone" ? chat.msgs : []).filter(function (m) { return m.tag === "Bounty" && m.member !== S.me.id && Date.now() - m.ts < 14 * 86400000; }).length;
+    var mt = (S.me.seeking || S.me.offering) ? matchesToday().length : 0;
+    function tile(ic, label, big, small, fn, hot) {
+      box.appendChild(el("button", { type: "button", class: "ht" + (hot ? " hot" : ""), onclick: fn }, el("span", { class: "ht-l" }, icn(ic), label), el("b", { text: big }), el("small", { text: small })));
+    }
+    tile("deal", "Cash", eur(c.total), (c.today ? "+" : "") + eur(c.today) + " today", openCash, c.today > 0);
+    tile("check", "Deals", String(live), turn ? turn + " waiting on you" : "running now", function () { setSpace("home"); go("training"); }, turn > 0);
+    tile("gift", "Missions", String(mis), "open for you", function () { feedFilter = "bounty"; var all = $("ffilter").querySelectorAll("button"); for (var i = 0; i < all.length; i++) all[i].setAttribute("aria-pressed", all[i].getAttribute("data-f") === "bounty" ? "true" : "false"); renderFeed(true); }, false);
+    tile("spark", "Matches", String(mt), "new today", function () { setSpace("home"); go("direct"); }, false);
+  }
   function renderAll() {
     var me = S.me;
-    renderOnboard(); renderPush(); renderDeals(); maybeTour();
+    renderOnboard(); renderPush(); renderDeals(); renderCash(); renderDash(); maybeTour();
     if (chat.room && /^team:/.test(chat.room.id)) renderGoal();
     renderNet();
     if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
