@@ -42,7 +42,7 @@ const GM_EARLY = 180, GM_LATE = 15; // minutes before and after the wake-up time
 const USERNAME = /^[a-z0-9_]{3,20}$/;
 /** Labels a message in a room can carry, so members can filter for what they need. */
 // Post kinds in Room One: something that needs doing, something you can do, something done. Older kinds still show.
-const TAGS = ["Need", "Offer", "Done", "Question", "Deal", "Job", "Win"];
+const TAGS = ["Need", "Offer", "Done", "Bounty", "Question", "Deal", "Job", "Win"];
 let ORIGIN = "";
 
 /* ---------- small helpers ---------- */
@@ -254,9 +254,9 @@ async function pushNote(env, ids, kind, note) {
 const short = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 /** A post in Room One that needs doing goes out as a job alert; a team message goes to the team. */
 async function pushRoom(env, m, roomId, text, tag, id) {
-  if (roomId === "roomone" && (tag === "Need" || tag === "Job")) {
-    const all = (await env.DB.prepare("SELECT DISTINCT s.member FROM push_subs s WHERE s.member != ? LIMIT 2000").bind(m.id).all()).results.map((r) => r.member);
-    await pushNote(env, all, "jobs", { title: `Job: ${m.name} needs this done`, body: short(text, 160), url: "/app", tag: `job:${id}` });
+  if (roomId === "roomone" && (tag === "Need" || tag === "Job" || tag === "Bounty")) {
+    const all = (await env.DB.prepare("SELECT DISTINCT s.member FROM push_subs s WHERE s.member != ?1 AND s.member NOT IN (SELECT blocker FROM blocks WHERE blocked = ?1) LIMIT 2000").bind(m.id).all()).results.map((r) => r.member);
+    await pushNote(env, all, "jobs", { title: tag === "Bounty" ? `Bounty from ${m.name}` : `Job: ${m.name} needs this done`, body: short(text, 160), url: "/app", tag: `job:${id}` });
   }
   const t = /^team:(\d+)$/.exec(roomId);
   if (t) {
@@ -265,6 +265,12 @@ async function pushRoom(env, m, roomId, text, tag, id) {
     await pushNote(env, ids, "team", { title: team ? team.name : "Your team", body: `${m.name}: ${short(text, 150)}`, url: `/app#g/${t[1]}`, tag: roomId });
   }
 }
+/** Whether one of two members blocked the other. */
+async function blockedBetween(env, a, b) {
+  return !!(await env.DB.prepare("SELECT 1 AS y FROM blocks WHERE (blocker = ?1 AND blocked = ?2) OR (blocker = ?2 AND blocked = ?1)").bind(a, b).first());
+}
+const dmOther = (roomId, me) => { const x = /^dm:(\d+):(\d+)$/.exec(roomId); return x ? (Number(x[1]) === me ? Number(x[2]) : Number(x[1])) : 0; };
+const dealRow = (d) => ({ id: d.id, room: d.room, maker: d.maker, client: d.client, worker: d.worker, title: d.title, cents: d.cents, due: d.due || "", status: d.status, created: d.created, updated: d.updated, msg: d.msg || 0 });
 /** A direct message: tell the other person. */
 async function notifyDm(env, m, roomId, text, photo) {
   const x = /^dm:(\d+):(\d+)$/.exec(roomId);
@@ -431,6 +437,11 @@ const ICONS = {
   search: '<circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4l3.6 3.6"/>',
   turn: '<path d="M2.6 8a5.4 5.4 0 0 1 9.4-3.6M13.4 8A5.4 5.4 0 0 1 4 11.6M12.3 1.9v2.8H9.5M3.7 14.1v-2.8h2.8"/>',
   user: '<circle cx="8" cy="5.3" r="2.8"/><path d="M2.6 14c.5-2.9 2.6-4.5 5.4-4.5s4.9 1.6 5.4 4.5"/>',
+  deal: '<circle cx="8" cy="8" r="6.2"/><path d="M10.5 5.5a3 3 0 1 0 0 5M4.6 7.2h4.2M4.6 8.8h4.2"/>',
+  target: '<circle cx="8" cy="8" r="6.2"/><circle cx="8" cy="8" r="3.2"/><circle cx="8" cy="8" r=".7"/>',
+  spark: '<path d="M8 1.8v3M8 11.2v3M1.8 8h3M11.2 8h3M3.6 3.6l2 2M10.4 10.4l2 2M12.4 3.6l-2 2M5.6 10.4l-2 2"/>',
+  gift: '<rect x="2.2" y="6.2" width="11.6" height="7.4" rx="1.4"/><path d="M1.6 4.2h12.8v2H1.6zM8 4.2v9.4M8 4.2C7 2.2 4.6 2.2 4.6 3.4S7 4.2 8 4.2zm0 0c1-2 3.4-2 3.4-.8S9 4.2 8 4.2z"/>',
+  help: '<circle cx="8" cy="8" r="6.2"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.6M8 11.5v.2"/>',
   photo: '<rect x="1.8" y="3" width="12.4" height="10" rx="2.2"/><circle cx="5.7" cy="6.6" r="1.2"/><path d="M14.2 10.4l-3.4-3.3-6.2 5.9"/>',
 };
 const icon = (name) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -813,11 +824,13 @@ function appPage(m, env) {
   <nav class="xnav" id="xnav" aria-label="Main">
     <a class="xlogo" href="/app" aria-label="Room One">${LOGO}</a>
     <button type="button" class="xi" data-x="home">${icon("home")}<span>Home</span><i class="dot" id="x-home-dot" hidden></i></button>
+    <button type="button" class="xi" data-x="direct">${icon("search")}<span>People</span></button>
     <button type="button" class="xi" data-x="dm"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<span>Messages</span><b class="badge" id="x-dm-n" hidden></b></button>
     <button type="button" class="xi" data-x="training">${icon("work")}<span>My work</span></button>
     <button type="button" class="xi" data-x="teams">${icon("people")}<span>Teams</span></button>
     <button type="button" class="xi" data-x="profile">${icon("user")}<span>Profile</span></button>
     <button type="button" class="xi" data-x="affiliate">${icon("link")}<span>Affiliate</span></button>
+    <button type="button" class="xi" data-x="tour">${icon("help")}<span>How it works</span></button>
     ${m.admin ? `<button type="button" class="xi" data-x="members">${icon("book")}<span>Members</span></button>` : ""}
     <button type="button" class="btn xpost" id="x-post">${icon("chat")}<span>Post</span></button>
     <button type="button" class="xme" id="x-me"></button>
@@ -900,10 +913,10 @@ function appPage(m, env) {
     </header>
     <nav class="mtabs" id="tabs" aria-label="Main">
       <button type="button" class="mtab" data-tab="chat">${icon("home")}<span>Home</span><i class="dot" id="tab-chat-dot" hidden></i></button>
+      <button type="button" class="mtab" data-tab="direct">${icon("search")}<span>People</span></button>
       <button type="button" class="mtab" data-tab="dm"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<span>Messages</span><b class="badge" id="tab-dm-n" hidden></b></button>
       <button type="button" class="mtab" data-tab="training">${icon("work")}<span>My work</span></button>
       <button type="button" class="mtab" data-tab="profile">${icon("user")}<span>Profile</span></button>
-      <button type="button" class="mtab" data-tab="affiliate">${icon("link")}<span>Affiliate</span></button>
     </nav>
     <div class="preview" id="preview-bar" hidden><span>You see Room One as a new member in The Big 30. Locked rooms are locked for you now too.</span><button class="btn small" id="preview-stop" type="button">Stop</button></div>
     <div class="status" id="status" role="status" hidden></div>
@@ -1113,6 +1126,8 @@ function appPage(m, env) {
       <div class="hometabs" id="hometabs" hidden><button type="button" data-home="roomone">Room One</button><button type="button" data-home="wins">Wins</button></div>
       <div class="story" id="story" hidden></div>
       <div class="pushbar" id="pushbar" hidden><span>${icon("bolt")}<b>Get job alerts on your phone</b></span><button type="button" class="btn small" id="pushbar-on">Turn on</button><button type="button" class="pushbar-x" id="pushbar-x" aria-label="Not now">×</button></div>
+      <div class="ffilter" id="ffilter" hidden><button type="button" data-f="" aria-pressed="true">All</button><button type="button" data-f="need" aria-pressed="false">Jobs</button><button type="button" data-f="bounty" aria-pressed="false">Bounties</button><button type="button" data-f="done" aria-pressed="false">Wins</button></div>
+      <div class="tgoal" id="tgoal" hidden></div>
       <div class="how" id="how" hidden>
         <ol><li><b>Post what needs doing</b></li><li><b>Someone's on it, fast</b></li><li><b>Get it done, get paid</b></li></ol>
         <button type="button" class="how-x" id="how-x" aria-label="Got it">Got it</button>
@@ -1177,11 +1192,22 @@ function appPage(m, env) {
         <div class="acts"><button type="button" class="btn small" id="lf-use">Put it in the chat</button><button type="button" class="btn ghost small" id="lf-x">Close</button></div>
       </div>
       <div class="shot" id="shot" hidden><img id="shot-img" alt="The photo you are about to send"><span id="shot-note">Photo ready</span><button type="button" class="shot-x" id="shot-x">Remove photo</button></div>
-      <div class="kinds" id="kinds" hidden><button type="button" data-k="Need">Needs doing</button><button type="button" data-k="Offer">Can do</button><button type="button" data-k="Done">Done</button></div>
+      <div class="kinds" id="kinds" hidden><button type="button" data-k="Need">Needs doing</button><button type="button" data-k="Offer">Can do</button><button type="button" data-k="Bounty">Bounty</button><button type="button" data-k="Done">Done</button></div>
+      <form class="dealbox" id="dealbox" hidden>
+        <div class="db-head"><b>${icon("deal")}Make a deal</b><span class="note">Both of you see it in this chat. It counts as proven work when it's done.</span></div>
+        <label class="field"><span class="label">What gets done</span><input id="deal-title" maxlength="140" required placeholder="3 product videos for my shop"></label>
+        <div class="db-row">
+          <label class="field"><span class="label">Price in €</span><input id="deal-price" inputmode="decimal" maxlength="10" placeholder="150"></label>
+          <label class="field"><span class="label">Ready by</span><input id="deal-due" type="date"></label>
+        </div>
+        <div class="seg" role="radiogroup" aria-label="Who pays"><label><input type="radio" name="deal-role" value="pay" checked><span>I pay</span></label><label><input type="radio" name="deal-role" value="paid"><span>I get paid</span></label></div>
+        <div class="acts"><button type="submit" class="btn small">Send deal</button><button type="button" class="btn ghost small" id="deal-x">Close</button></div>
+      </form>
       <form class="compose" id="compose">
         <label class="pic" title="Add a photo">${icon("photo")}<span class="sr">Add a photo</span><input type="file" id="compose-file" accept="image/*"></label>
         <button type="button" class="pic lf-open" id="lf-open" aria-expanded="false" hidden>${icon("search")}<span class="sr">Write: I'm looking for…</span></button>
         <button type="button" class="pic" id="tag-open" aria-expanded="false" hidden>#<span class="sr">Add a label</span></button>
+        <button type="button" class="pic deal-open" id="deal-open" aria-expanded="false" title="Make a deal" hidden>${icon("deal")}<span class="sr">Make a deal</span></button>
         <button type="button" class="plus" id="plus" aria-expanded="false" hidden></button>
         <textarea id="compose-text" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message"></textarea>
         <button class="send" id="compose-go" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
@@ -1206,11 +1232,22 @@ function appPage(m, env) {
     </section>
 
     <section class="view" id="v-direct" hidden>
-      <h1>Find your people.</h1>
-      <p class="lead">Search by name, or by what people build, look for or can help with. A message is read by the two of you only.</p>
-      <div class="inline"><input id="people-search" maxlength="40" aria-label="Find people" placeholder="Example: TikTok ads" autocapitalize="none" spellcheck="false"></div>
-      <div class="rows" id="direct-rows"></div>
-      <p class="empty" id="direct-empty">No other members yet.</p>
+      <div class="pp-head">
+        <h1>People</h1>
+        <label class="sw" title="Others see a green dot and find you under Available now"><input type="checkbox" id="avail-me"><i aria-hidden="true"></i><span>I'm available for work</span></label>
+      </div>
+      <section class="pp-sec">
+        <h2>${icon("spark")}Your matches today</h2>
+        <p class="note">Three people who fit what you look for and what you can do. New ones every day.</p>
+        <div class="match-cards" id="match-today"></div>
+      </section>
+      <section class="pp-sec">
+        <h2>${icon("search")}Find anyone</h2>
+        <div class="inline"><input id="people-search" maxlength="40" aria-label="Find people" placeholder="Search a skill, like Shopify or closing" autocapitalize="none" spellcheck="false"></div>
+        <div class="pp-chips"><button type="button" class="chipbtn" id="pp-avail" aria-pressed="false"><i class="g-dot" aria-hidden="true"></i>Available now</button></div>
+        <div class="rows" id="direct-rows"></div>
+        <p class="empty" id="direct-empty">No other members yet.</p>
+      </section>
     </section>
 
     <section class="view" id="v-affiliate" hidden>
@@ -1264,6 +1301,7 @@ function appPage(m, env) {
     </section>
 
     <section class="view" id="v-training" hidden>
+      <section class="deals-box" id="deals-box" hidden></section>
       <div id="door-quiz" hidden></div>
       <div id="setup-box" hidden></div>
       <div id="task-page">
@@ -1496,6 +1534,7 @@ function appPage(m, env) {
       <button type="button" data-xd="profile">${icon("user")}<span>Profile</span></button>
       <button type="button" data-xd="teams">${icon("people")}<span>Teams</span></button>
       <button type="button" data-xd="affiliate">${icon("link")}<span>Affiliate</span></button>
+      <button type="button" data-xd="tour">${icon("help")}<span>How it works</span></button>
       ${m.admin ? `<button type="button" data-xd="members">${icon("book")}<span>Members</span></button>
       <button type="button" data-xd="tasksadmin">${icon("work")}<span>Write tasks</span></button>` : ""}
     </nav>
@@ -1504,6 +1543,8 @@ function appPage(m, env) {
       <form method="post" action="/logout"><button type="submit">Log out</button></form>
     </div>
   </aside>
+  <div class="tour" id="tour" role="dialog" aria-modal="true" aria-labelledby="tour-t" hidden></div>
+  <div class="msheet" id="msheet" role="dialog" aria-modal="true" hidden></div>
   <div class="shade" id="shade" hidden></div>
   <div class="pop qrsheet" id="qrsheet" role="dialog" aria-modal="true" aria-labelledby="qr-name" hidden>
     <div class="qr-box" id="qr-box"></div>
@@ -1790,14 +1831,14 @@ async function apiState(env, m) {
   const lvl = rank(m);
   const [mine, teams, people, fl] = await Promise.all([
     DB.prepare("SELECT day, did, num, up FROM logs WHERE member = ?").bind(m.id).all(),
-    lvl < 1 ? Promise.resolve({ results: [] }) : DB.prepare(`SELECT t.id, t.name, t.about, t.open,
+    lvl < 1 ? Promise.resolve({ results: [] }) : DB.prepare(`SELECT t.id, t.name, t.about, t.open, t.goal, t.goal_due, t.goal_pct,
         (SELECT COUNT(*) FROM team_members x WHERE x.team = t.id) AS n,
         EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?1) AS mine,
         EXISTS(SELECT 1 FROM team_invites i WHERE i.team = t.id AND i.member = ?1) AS invited
       FROM teams t
       WHERE t.open = 1 OR EXISTS(SELECT 1 FROM team_members y WHERE y.team = t.id AND y.member = ?1) OR EXISTS(SELECT 1 FROM team_invites i WHERE i.team = t.id AND i.member = ?1)
       ORDER BY t.id DESC LIMIT 300`).bind(m.id).all(),
-    DB.prepare("SELECT id, name, username, email, level, verified, path, builds, seeking, offering, skills, avatar, private, xp FROM members WHERE status = 'active' AND id != ? ORDER BY id LIMIT 500").bind(m.id).all(),
+    DB.prepare("SELECT id, name, username, email, level, verified, path, builds, seeking, offering, skills, avatar, private, xp, open_work FROM members WHERE status = 'active' AND id != ?1 AND id NOT IN (SELECT blocker FROM blocks WHERE blocked = ?1) ORDER BY id LIMIT 500").bind(m.id).all(),
     DB.prepare("SELECT follower, followed, ok FROM follows WHERE follower = ? OR followed = ?").bind(m.id, m.id).all(),
   ]);
   // Newest message per room this member can read, so the client can mark unread rooms.
@@ -1883,10 +1924,11 @@ async function apiState(env, m) {
       const open = !p.private || m.admin || followOk.has(p.id);
       return { id: p.id, name: p.name, username: p.username || "", level: Math.min(p.level, lvl >= 2 ? 2 : 1), path: open ? p.path : null,
         builds: open ? p.builds || "" : "", seeking: open ? p.seeking || "" : "", offering: open ? p.offering || "" : "", skills: open ? listOf(p.skills) : [],
-        av: p.avatar || 0, private: !!p.private, lv: levelOf(p.xp || 0), follow: followOk.has(p.id) ? "ok" : (followAsked.has(p.id) ? "asked" : ""), owner: isAdmin(env, p.email) && !!p.verified };
+        av: p.avatar || 0, private: !!p.private, lv: levelOf(p.xp || 0), avail: !!p.open_work, follow: followOk.has(p.id) ? "ok" : (followAsked.has(p.id) ? "asked" : ""), owner: isAdmin(env, p.email) && !!p.verified };
     }),
     latest, dmLast,
-    teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited })),
+    teams: teams.results.map((t) => ({ id: t.id, name: t.name, about: t.about || "", open: !!t.open, n: t.n, mine: !!t.mine, invited: !!t.invited,
+      goal: t.mine ? t.goal || "" : "", goalDue: t.mine ? t.goal_due || "" : "", goalPct: t.mine ? t.goal_pct || 0 : 0 })),
     topics: TOPICS,
     topicNames: TOPIC_NAMES,
     doors: Object.entries(DOORS).map(([key, d]) => ({ key, name: d.name, line: d.line })),
@@ -1913,6 +1955,13 @@ async function apiState(env, m) {
   out.me.firstGm = !!first.gm; out.me.posted = !!first.posted;
   out.me.notify = m.notify !== 0;
   out.me.push = { dm: m.push_dm !== 0, jobs: m.push_jobs !== 0, team: m.push_team !== 0 };
+  out.me.avail = !!m.open_work;
+  const [blk, dl] = await Promise.all([
+    DB.prepare("SELECT blocked FROM blocks WHERE blocker = ? LIMIT 1000").bind(m.id).all(),
+    DB.prepare("SELECT * FROM deals WHERE (client = ?1 OR worker = ?1) AND (status IN ('open', 'accepted', 'delivered') OR updated > ?2) ORDER BY updated DESC LIMIT 100").bind(m.id, Date.now() - 30 * 86400000).all(),
+  ]);
+  out.me.blocked = blk.results.map((r) => r.blocked);
+  out.deals = dl.results.map(dealRow);
   out.big30 = big30On(env);
   out.big30From = isDate(env.BIG30_FROM) ? promoDay(env.BIG30_FROM) : "";
   out.me.onboarded = !!(m.onboarded || m.admin);
@@ -2033,7 +2082,22 @@ async function getProfile(env, m, raw) {
   const level = owner ? 2 : Math.min(t.level, lvl >= 2 ? 2 : 1);
   const out = { id: t.id, name: t.name, username: t.username || "", level, owner, av: t.avatar || 0, private: !!t.private, self, open, lv: levelOf(t.xp || 0),
     follow: fol ? (fol.ok ? "ok" : "asked") : "", followsYou: !!(mine && mine.ok), followers: counts.followers, following: counts.following,
-    canMessage: !self && lvl >= 1 && level >= 1 };
+    canMessage: !self && lvl >= 1 && level >= 1, avail: !!t.open_work };
+  if (!self && await blockedBetween(env, m.id, t.id)) {
+    const iBlocked = await DB.prepare("SELECT 1 AS y FROM blocks WHERE blocker = ? AND blocked = ?").bind(m.id, t.id).first();
+    if (!iBlocked) return json({ error: "That member is not there." }, 404);
+    out.blocked = true; out.canMessage = false;
+  }
+  const [done, speed] = await Promise.all([
+    DB.prepare("SELECT d.id, d.title, d.updated, d.client, d.worker, mm.name AS cname FROM deals d JOIN members mm ON mm.id = d.client WHERE d.worker = ? AND d.status = 'done' ORDER BY d.updated DESC LIMIT 50").bind(t.id).all(),
+    DB.prepare(`SELECT ts - pts AS wait FROM (SELECT member, ts, LAG(member) OVER (PARTITION BY room ORDER BY id) AS pm, LAG(ts) OVER (PARTITION BY room ORDER BY id) AS pts
+        FROM messages WHERE (room LIKE ?1 OR room LIKE ?2) AND ts > ?3) WHERE member = ?4 AND pm IS NOT NULL AND pm != ?4 ORDER BY wait LIMIT 500`)
+      .bind(`dm:${t.id}:%`, `dm:%:${t.id}`, Date.now() - 60 * 86400000, t.id).all(),
+  ]);
+  out.dealsDone = done.results.length;
+  out.proven = open ? done.results.slice(0, 12).map((d) => ({ title: d.title, for: d.cname, ts: d.updated })) : [];
+  const waits = speed.results.map((r) => r.wait).filter((w) => w >= 0);
+  out.replyMins = waits.length >= 3 ? Math.max(1, Math.round(waits[Math.floor(waits.length / 2)] / 60000)) : null;
   if (!open) return json(out);
   const [work, flw, fing] = await Promise.all([
     DB.prepare("SELECT id, title, link, about, photo FROM work WHERE member = ? ORDER BY id DESC LIMIT 24").bind(t.id).all(),
@@ -2182,6 +2246,7 @@ async function handleApi(req, env, url, m) {
       out.onit = {};
       for (const r of rows) out.onit[r.message] = { n: r.n, first: r.first, me: !!r.me };
     }
+    if (room.id.startsWith("dm:")) out.deals = (await DB.prepare("SELECT * FROM deals WHERE room = ? ORDER BY id DESC LIMIT 200").bind(room.id).all()).results.map(dealRow);
     const team = /^team:(\d+)$/.exec(room.id);
     if (team && !(after > 0)) {
       out.members = (await DB.prepare("SELECT mm.id FROM team_members tm JOIN members mm ON mm.id = tm.member WHERE tm.team = ? AND mm.status = 'active' ORDER BY mm.id LIMIT 500").bind(Number(team[1])).all()).results.map((r) => r.id);
@@ -2537,6 +2602,7 @@ async function handleApi(req, env, url, m) {
     if (!room) return json({ error: "That room does not exist." }, 404);
     if (!room.ok) return json({ error: "This room is locked for you." }, 403);
     if (text.length < 1 || text.length > 2000) return json({ error: "Write 1 to 2000 letters." }, 400);
+    if (room.id.startsWith("dm:") && await blockedBetween(env, m.id, dmOther(room.id, m.id))) return json({ error: "You can't send messages to this person." }, 403);
     const last = await DB.prepare("SELECT ts FROM messages WHERE member = ? ORDER BY id DESC LIMIT 1").bind(m.id).first();
     if (last && Date.now() - last.ts < 700) return json({ error: "Slow down a little." }, 429);
     const tag = TAGS.includes(b.tag) && !room.id.startsWith("dm:") ? b.tag : null;
@@ -2544,6 +2610,79 @@ async function handleApi(req, env, url, m) {
     await notifyDm(env, m, room.id, text, false);
     WAIT(pushRoom(env, m, room.id, text, tag, ins.meta.last_row_id));
     return json({ ok: true, ...(await markGm(env, m, room.id, text)) });
+  }
+  if (path === "/api/avail") {
+    await DB.prepare("UPDATE members SET open_work = ? WHERE id = ?").bind(b.on ? 1 : 0, m.id).run();
+    return json({ ok: true, avail: !!b.on });
+  }
+  if (path === "/api/block") {
+    const id = Number(b.id);
+    if (!Number.isInteger(id) || id === m.id) return json({ error: "Not found." }, 404);
+    if (b.on === false) await DB.prepare("DELETE FROM blocks WHERE blocker = ? AND blocked = ?").bind(m.id, id).run();
+    else await DB.batch([DB.prepare("INSERT OR IGNORE INTO blocks (blocker, blocked, ts) VALUES (?, ?, ?)").bind(m.id, id, Date.now()),
+      DB.prepare("DELETE FROM follows WHERE (follower = ?1 AND followed = ?2) OR (follower = ?2 AND followed = ?1)").bind(m.id, id)]);
+    return json({ ok: true });
+  }
+  if (path === "/api/report") {
+    const id = Number(b.id), msg = Number(b.message) || null, why = String(b.why || "").trim().slice(0, 500);
+    const t = Number.isInteger(id) ? await DB.prepare("SELECT id, name, username FROM members WHERE id = ?").bind(id).first() : null;
+    if (!t || t.id === m.id) return json({ error: "Not found." }, 404);
+    const n = await DB.prepare("SELECT COUNT(*) AS c FROM reports WHERE reporter = ? AND ts > ?").bind(m.id, Date.now() - 86400000).first();
+    if (n && n.c >= 20) return json({ error: "You sent many reports today. Try again tomorrow." }, 429);
+    await DB.prepare("INSERT INTO reports (reporter, member, message, why, ts) VALUES (?, ?, ?, ?, ?)").bind(m.id, t.id, msg, why || null, Date.now()).run();
+    const said = msg ? await DB.prepare("SELECT text FROM messages WHERE id = ?").bind(msg).first() : null;
+    const to = String(env.ADMIN_EMAILS || "").split(",")[0].trim();
+    if (to) WAIT(sendMail(env, to, `Room One report: ${t.name}`, [`${m.name} (@${m.username || m.id}) reported ${t.name} (@${t.username || t.id}).`, "", why ? `Why: ${why}` : "No reason given.", said ? `Message: "${String(said.text || "").slice(0, 400)}"` : "", "", `${ORIGIN}/app`].join("\n")));
+    return json({ ok: true });
+  }
+  if (path === "/api/deal") {
+    const room = await roomFor(env, m, b.room);
+    if (!room || !room.ok || !room.id.startsWith("dm:")) return json({ error: "Make a deal in a chat with one person." }, 400);
+    const other = dmOther(room.id, m.id);
+    if (await blockedBetween(env, m.id, other)) return json({ error: "You can't make a deal with this person." }, 403);
+    const title = String(b.title || "").trim().replace(/\s+/g, " "), cents = Math.round(Number(b.cents) || 0), due = isDate(b.due) ? b.due : null;
+    if (title.length < 3 || title.length > 140) return json({ error: "Say what gets done in 3 to 140 letters." }, 400);
+    if (!(cents >= 0 && cents <= 100000000)) return json({ error: "Give a price between €0 and €1,000,000." }, 400);
+    if (due && due < today()) return json({ error: "Pick a deadline from today on." }, 400);
+    const iPay = b.role !== "paid", client = iPay ? m.id : other, worker = iPay ? other : m.id, now = Date.now();
+    const open = await DB.prepare("SELECT COUNT(*) AS c FROM deals WHERE maker = ? AND status = 'open'").bind(m.id).first();
+    if (open && open.c >= 30) return json({ error: "You have 30 open deals. Close some first." }, 409);
+    const r = await DB.prepare("INSERT INTO deals (room, maker, client, worker, title, cents, due, status, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)").bind(room.id, m.id, client, worker, title, cents, due, now, now).run();
+    const id = r.meta.last_row_id, money = cents ? ` for €${(cents / 100).toFixed(cents % 100 ? 2 : 0)}` : "";
+    const ins = await DB.prepare("INSERT INTO messages (room, member, text, tag, ts) VALUES (?, ?, ?, 'DealCard', ?)").bind(room.id, m.id, `Deal: ${title}${money}`, now).run();
+    await DB.prepare("UPDATE deals SET msg = ? WHERE id = ?").bind(ins.meta.last_row_id, id).run();
+    await notifyDm(env, m, room.id, `Deal: ${title}${money}. Accept or decline it in the chat.`, false);
+    return json({ ok: true, id });
+  }
+  if (path === "/api/deal/act") {
+    const d = await DB.prepare("SELECT * FROM deals WHERE id = ?").bind(Number(b.id) || 0).first();
+    if (!d || (d.client !== m.id && d.worker !== m.id)) return json({ error: "That deal is not there." }, 404);
+    const act = String(b.act || ""), other = d.client === m.id ? d.worker : d.client;
+    const next = {
+      accept: d.status === "open" && d.maker !== m.id ? "accepted" : null,
+      decline: d.status === "open" && d.maker !== m.id ? "declined" : null,
+      cancel: (d.status === "open" && d.maker === m.id) || d.status === "accepted" ? "cancelled" : null,
+      deliver: d.status === "accepted" && d.worker === m.id ? "delivered" : null,
+      redo: d.status === "delivered" && d.client === m.id ? "accepted" : null,
+      done: (d.status === "delivered" || d.status === "accepted") && d.client === m.id ? "done" : null,
+    }[act];
+    if (!next) return json({ error: "That step is not possible now." }, 409);
+    const now = Date.now();
+    await DB.prepare("UPDATE deals SET status = ?, updated = ? WHERE id = ? AND status = ?").bind(next, now, d.id, d.status).run();
+    const line = { accepted: act === "redo" ? "asked for changes on" : "accepted", declined: "declined", cancelled: "cancelled", delivered: "delivered", done: "confirmed it is done:" }[next];
+    const text = `${line.charAt(0).toUpperCase() + line.slice(1)} ${line.endsWith(":") ? "" : "the deal: "}${d.title}`.replace(/\s+/g, " ");
+    await DB.prepare("INSERT INTO messages (room, member, text, tag, ts) VALUES (?, ?, ?, 'DealUp', ?)").bind(d.room, m.id, text, now).run();
+    await notifyDm(env, m, d.room, text, false);
+    return json({ ok: true, status: next, other });
+  }
+  if (path === "/api/team/goal") {
+    const id = Number(b.id);
+    const t = Number.isInteger(id) ? await DB.prepare("SELECT 1 AS y FROM team_members WHERE team = ? AND member = ?").bind(id, m.id).first() : null;
+    if (!t) return json({ error: "Only team members can set the goal." }, 403);
+    const goal = String(b.goal || "").trim().replace(/\s+/g, " "), due = isDate(b.due) ? b.due : null, pct = Math.max(0, Math.min(100, Math.round(Number(b.pct) || 0)));
+    if (goal.length > 140) return json({ error: "Keep the goal under 140 letters." }, 400);
+    await DB.prepare("UPDATE teams SET goal = ?, goal_due = ?, goal_pct = ? WHERE id = ?").bind(goal || null, goal ? due : null, goal ? pct : 0, id).run();
+    return json({ ok: true });
   }
   if (path === "/api/message/delete") {
     const id = Number(b.id);
