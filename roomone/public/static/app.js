@@ -38,7 +38,7 @@
     members: { slug: "Members", sub: "Owner only.", space: "home" },
     tasksadmin: { slug: "Write tasks", sub: "Owner only.", space: "home" },
     teams: { slug: "Teams", sub: "Find or start a team.", space: "home", min: 1 },
-    direct: { slug: "People", sub: "Find a person and write.", space: "dm", min: 1 },
+    direct: { slug: "People", sub: "Your matches, and anyone you look for.", space: "home" },
     account: { slug: "Account", sub: "Your profile, name and password." },
     profile: { slug: "Profile", sub: "", space: "home" }
   };
@@ -78,7 +78,7 @@
   function avSrc(p) { return "/api/avatar?id=" + p.id + "&v=" + p.av; }
   /** Puts a member's photo, or the first letter of their name, into an avatar box. */
   function fillAv(box, p, size) {
-    box.className = "av" + (size ? " " + size : "") + (p && p.owner ? " own" : "") + (p && p.av ? " pic" : "");
+    box.className = "av" + (size ? " " + size : "") + (p && p.owner ? " own" : "") + (p && p.av ? " pic" : "") + (p && p.avail && !p.self ? " avail" : "");
     box.textContent = "";
     if (p && p.av) box.appendChild(el("img", { src: avSrc(p), alt: "", loading: "lazy" }));
     else box.textContent = initial(p && p.name);
@@ -156,7 +156,7 @@
     for (i = 0; i < list.length; i++) { if ("dm:" + list[i].getAttribute("data-person") === current) list[i].setAttribute("aria-current", "true"); else list[i].removeAttribute("aria-current"); }
     // the tabs on a phone
     var on = current.indexOf("dm:") === 0 ? "dm" : current.indexOf("room:") === 0 || current.indexOf("team:") === 0 || current === "view:teams" ? "chat"
-      : current === "view:training" ? "training" : current === "view:affiliate" ? "affiliate"
+      : current === "view:training" ? "training" : current === "view:affiliate" ? "affiliate" : current === "view:direct" ? "direct"
       : (current === "view:profile" || current === "profile:" + (S && S.me ? S.me.id : "")) ? "profile" : "";
     var xon = on === "chat" ? (current === "room:roomone" || current === "room:wins" ? "home" : current === "view:teams" || current.indexOf("team:") === 0 ? "teams" : "") : on;
     if (current === "view:members") xon = "members";
@@ -270,7 +270,7 @@
   $("xdraw-bg").addEventListener("click", closeDraw);
   $("xdraw").addEventListener("click", function (e) {
     var b = e.target.closest("[data-xd]"); if (!b) return;
-    closeDraw(); setSpace("home"); go(b.getAttribute("data-xd"));
+    closeDraw(); if (b.getAttribute("data-xd") === "tour") { openTour(0); return; } setSpace("home"); go(b.getAttribute("data-xd"));
   });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("xdraw").hidden) closeDraw(); });
   $("toggle-people").addEventListener("click", function () {
@@ -320,7 +320,7 @@
     fillAv($("pop-av"), p, "big");
     $("pop-name").textContent = p.name;
     $("pop-handle").textContent = [p.username ? "@" + p.username : "", p.lv ? levelOf(p) : "", p.private ? "private account" : ""].filter(Boolean).join(", ");
-    $("pop-level").textContent = p.lv ? "Level " + p.lv : levelOf(p);
+    $("pop-level").textContent = [p.lv ? "Level " + p.lv : levelOf(p), p.dealsDone ? p.dealsDone + (p.dealsDone === 1 ? " deal done" : " deals done") : "", p.replyMins ? "replies in " + (p.replyMins < 60 ? p.replyMins + " min" : Math.round(p.replyMins / 60) + " h") : "", p.avail ? "available" : ""].filter(Boolean).join(" · ");
     /* The front is the status: what they build, or their bio. */
     var locked = p.private && !p.self && p.open === false, bio = $("pop-bio");
     bio.textContent = locked ? "Private card. Turn it over and accept it to see more." : (p.builds ? "Builds " + p.builds.replace(/^builds\s+/i, "") : (p.bio || (p.self ? "Your card is still empty. Fill it in under My profile." : "")));
@@ -1222,7 +1222,10 @@
     $("v-chat").classList.toggle("home", room.id === "roomone"); $("v-chat").classList.remove("posting");
     var seenHow = false; try { seenHow = localStorage.getItem("ro_how") === "1"; } catch (e) { /* ignore */ }
     renderPush();
-    $("how").hidden = room.id !== "roomone" || seenHow; $("kinds").hidden = room.id !== "roomone";
+    $("how").hidden = true; $("kinds").hidden = room.id !== "roomone";
+    $("ffilter").hidden = room.id !== "roomone"; $("deal-open").hidden = room.kind !== "dm"; openDealBox(false);
+    chat.deals = []; chat.dealKey = "";
+    renderGoal();
     document.querySelector(".bar").classList.toggle("is-home", room.id === "roomone");
     if (room.id === "roomone") $("filterbar").hidden = true;
     $("compose-text").placeholder = room.id === "roomone" ? "What do you need, or what do you want to say?" : $("compose-text").placeholder;
@@ -1304,6 +1307,9 @@
       if (chat.msgs.length) { chat.last = chat.msgs[chat.msgs.length - 1].id; markSeen(room.id, chat.last); }
       var oc = j.onit ? JSON.stringify(j.onit) : "", ochanged = j.onit && oc !== chat.onitKey;
       if (j.onit) { chat.onit = j.onit; chat.onitKey = oc; }
+      var dk = j.deals ? JSON.stringify(j.deals) : "", dchanged = j.deals && dk !== chat.dealKey;
+      if (j.deals) { chat.deals = j.deals; chat.dealKey = dk; }
+      if (dchanged && !full && !j.messages.length) renderMsgs(false);
       if (full || j.messages.length || ochanged) renderMsgs(full && chat.polls === 1);
     }, function () { chat.busy = false; });
   }
@@ -1335,8 +1341,8 @@
   function renderFeed(jump) {
     var box = $("msgs"), keep = jump ? 0 : box.scrollTop;
     box.textContent = ""; box.classList.add("feed");
-    var shown = chat.msgs.slice().reverse();
-    if (!shown.length) box.appendChild(el("p", { class: "feed-empty", text: "Nothing to do yet. Post what needs doing." }));
+    var shown = chat.msgs.slice().reverse().filter(function (m) { return !isBlocked(m.member) && (!feedFilter || KIND[m.tag] === feedFilter); });
+    if (!shown.length) box.appendChild(el("p", { class: "feed-empty", text: feedFilter === "bounty" ? "No bounties yet. Post one: a reward for an intro or a client." : feedFilter === "done" ? "No wins yet. Post what you got done." : feedFilter === "need" ? "No open jobs right now." : "Nothing to do yet. Post what needs doing." }));
     shown.forEach(function (m) {
       var who = person(m.member) || { id: m.member, name: m.name, username: m.username, level: 0, gone: true };
       var mine = m.member === S.me.id, open = who.gone ? null : function () { openPop(who); };
@@ -1358,7 +1364,7 @@
       var acts = el("div", { class: "post-acts" });
       if (!mine && !who.gone && rank() >= 1 && kind !== "done") {
         var mineOn = oi && oi.me;
-        var on = el("button", { type: "button", class: "onit" + (mineOn ? " is-on" : ""), text: mineOn ? "You're on it" : (kind === "offer" ? "I want this" : "I'm on it"), disabled: mineOn ? "" : null });
+        var on = el("button", { type: "button", class: "onit" + (mineOn ? " is-on" : ""), text: mineOn ? "You're on it" : (kind === "offer" ? "I want this" : kind === "bounty" ? "I can help" : "I'm on it"), disabled: mineOn ? "" : null });
         on.addEventListener("click", function () {
           on.disabled = true; on.textContent = "Sending…";
           api("/api/onit", { id: m.id }).then(function () { setStatus("Sent. " + String(m.name).split(" ")[0] + " knows you're on it. Work it out in Messages."); poll(true); load().catch(function () {}); }, function (e) { on.disabled = false; on.textContent = "I'm on it"; fail(e); });
@@ -1371,6 +1377,7 @@
       } }, ICON_REPLY()));
       if (!mine && !who.gone) acts.appendChild(el("button", { type: "button", class: "pa", "aria-label": "Card of " + m.name, onclick: open }, ICON_CARD()));
       if (acts.childNodes.length) main.appendChild(acts);
+      if (!mine && !who.gone) main.querySelector("header").appendChild(el("button", { type: "button", class: "post-more", "aria-label": "Report or block", text: "···", onclick: function () { safetyMenu(who, m.id); } }));
       if (mine || S.me.admin) {
         var more = el("button", { type: "button", class: "post-more", "aria-label": "More", text: "···" });
         var x = el("button", { type: "button", class: "post-del", text: "Delete post", hidden: "" });
@@ -1386,8 +1393,8 @@
     });
     box.scrollTop = keep;
   }
-  var KIND = { Need: "need", Job: "need", Offer: "offer", Done: "done", Win: "done" };
-  var KIND_LABEL = { need: "Needs doing", offer: "Can do", done: "Done" };
+  var KIND = { Need: "need", Job: "need", Offer: "offer", Done: "done", Win: "done", Bounty: "bounty" };
+  var KIND_LABEL = { need: "Needs doing", offer: "Can do", done: "Done", bounty: "Bounty" };
   function spanOf(ms) { var m = Math.max(1, Math.round(ms / 60000)); if (m < 60) return m + "m"; var h = Math.round(m / 60); return h < 48 ? h + "h" : Math.round(h / 24) + "d"; }
   function svgI(d) { var n = document.createElementNS("http://www.w3.org/2000/svg", "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("aria-hidden", "true"); var p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); n.appendChild(p); return n; }
   function ICON_REPLY() { return svgI("M4 5.5h16v10H9.5L5 19.5v-4H4z"); }
@@ -1403,13 +1410,16 @@
         el("b", { text: room.hello }),
         el("span", { text: chat.msgs.length ? room.sub : "No word yet. Say the first one." })));
     }
-    var shown = chat.msgs.filter(function (m) { return !showTag || m.tag === showTag; });
+    var shown = chat.msgs.filter(function (m) { return !isBlocked(m.member) && (!showTag || m.tag === showTag); });
     if (showTag && !shown.length) box.appendChild(el("p", { class: "empty", style: "padding:20px 24px", text: "No messages with #" + showTag + " yet." }));
     var dm = room.kind === "dm";
     shown.forEach(function (m, n) {
       var who = person(m.member) || { id: m.member, name: m.name, username: m.username, level: 0, gone: true };
       var mine = m.member === S.me.id, nx = shown[n + 1];
       if (!prev || !sameDay(prev.ts, m.ts)) box.appendChild(el("div", { class: "day", text: dayLabel(m.ts) }));
+      if (m.tag === "DealUp") { box.appendChild(el("div", { class: "dealup" }, icn("deal"), el("span", { text: (mine ? "You " : firstName(who) + " ") + m.text.charAt(0).toLowerCase() + m.text.slice(1) }))); prev = { member: -1, ts: m.ts }; return; }
+      var dl = m.tag === "DealCard" ? dealFor(m) : null;
+      if (dl) { box.appendChild(el("div", { class: "msg dealmsg" + (mine ? " mine" : " theirs") }, dealCard(dl))); prev = { member: -1, ts: m.ts }; return; }
       var first = !prev || prev.member !== m.member || m.ts - prev.ts > 7 * 60000 || !sameDay(prev.ts, m.ts);
       var last = !nx || nx.member !== m.member || nx.ts - m.ts > 7 * 60000 || !sameDay(nx.ts, m.ts);
       var open = who.gone ? null : function () { openPop(who); };
@@ -1677,7 +1687,7 @@
   function renderKinds() {
     var b = document.querySelectorAll("#kinds button");
     for (var i = 0; i < b.length; i++) b[i].setAttribute("aria-pressed", b[i].getAttribute("data-k") === pickTag ? "true" : "false");
-    $("compose-text").placeholder = pickTag === "Offer" ? "What can you do, and for how much?" : pickTag === "Done" ? "What did you get done?" : "What needs to get done? By when, and for how much?";
+    $("compose-text").placeholder = pickTag === "Offer" ? "What can you do, and for how much?" : pickTag === "Done" ? "What did you get done?" : pickTag === "Bounty" ? "The reward, and what for. Like: €100 for an intro to a clothing brand" : "What needs to get done? By when, and for how much?";
   }
   $("kinds").addEventListener("mousedown", function (e) { e.preventDefault(); }); // keep the keyboard up while you pick
   $("kinds").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; pickTag = b.getAttribute("data-k"); renderKinds(); });
@@ -1706,6 +1716,7 @@
       if (first) first.click(); else if (!narrow()) $("dm-search").focus();
       return;
     }
+    if (x === "tour") { openTour(0); return; }
     setSpace("home");
     if (x === "home") openHomeRoom("roomone"); else go(x);
   });
@@ -1727,6 +1738,7 @@
     }
     else if (t === "profile") go("profile");
     else if (t === "affiliate") go("affiliate");
+    else if (t === "direct") go("direct");
     window.scrollTo(0, 0);
   });
   $("bar-dm").addEventListener("click", function () {
@@ -1829,19 +1841,6 @@
   });
 
   /* ---------- people ---------- */
-  function renderDirect() {
-    var box = $("direct-rows"), q = peopleFilter.toLowerCase().replace(/^@/, "");
-    var list = S.people.filter(function (p) { return (p.level >= 1 || p.owner) && (!q || haystack(p).indexOf(q) > -1); });
-    box.textContent = "";
-    list.slice(0, 100).forEach(function (p) {
-      box.appendChild(el("div", { class: "row" },
-        el("div", { class: "row-who" }, avatar(p), el("div", null, el("b", { text: p.name }), el("span", { text: (p.username ? "@" + p.username + ", " : "") + levelOf(p) + (p.builds ? ". Builds: " + p.builds : "") }), p.seeking ? el("span", { text: "Looks for: " + p.seeking }) : null, p.offering ? el("span", { text: "Can help with: " + p.offering }) : null)),
-        el("div", { class: "acts" }, el("button", { class: "btn", type: "button", text: "Message", onclick: function () { openDM(p); } }))));
-    });
-    $("direct-empty").hidden = list.length > 0;
-    $("direct-empty").textContent = q ? "Nobody by that name." : "No other members yet.";
-  }
-
   /* ---------- training ---------- */
   var lesson = null, editing = null;
   /* ---------- tasks: what to do, why, and a button to the right place ---------- */
@@ -2317,6 +2316,12 @@
     fillAv($("pv-av"), P, "huge");
     $("pv-name").textContent = P.name;
     $("pv-handle").textContent = [P.username ? "@" + P.username : "", P.lv ? "Level " + P.lv : "", levelOf(P), P.private ? "Private account" : ""].filter(Boolean).join(", ");
+    var stats = el("div", { class: "pv-stats" });
+    stats.appendChild(el("span", { class: "pv-stat" + (P.dealsDone ? " good" : "") }, icn("check"), el("b", { text: String(P.dealsDone || 0) }), P.dealsDone === 1 ? " deal done" : " deals done"));
+    if (P.replyMins) stats.appendChild(el("span", { class: "pv-stat" }, icn("bolt"), "Replies in ", el("b", { text: P.replyMins < 60 ? P.replyMins + " min" : Math.round(P.replyMins / 60) + " h" })));
+    if (P.avail) stats.appendChild(el("span", { class: "pv-stat avail" }, el("i", { class: "g-dot" }), "Available for work"));
+    var oldStats = document.querySelector("#v-profile .pv-stats"); if (oldStats) oldStats.remove();
+    $("pv-counts").parentNode.appendChild(stats);
     $("pv-counts").textContent = P.followers + (P.followers === 1 ? " follower, " : " followers, ") + P.following + " following" + (P.followsYou ? ". Follows you." : "");
     setBar("@", P.username || P.name, P.self ? "This is you." : "");
     var acts = $("pv-acts"); acts.textContent = "";
@@ -2326,14 +2331,22 @@
       fb.addEventListener("click", function () { doFollow(P, function () { openProfile(profileFor); }); });
       acts.appendChild(fb);
       if (P.canMessage) acts.appendChild(el("button", { type: "button", class: "btn ghost", text: "Message", onclick: function () { openDM(person(P.id) || P); } }));
+      acts.appendChild(el("button", { type: "button", class: "btn ghost icon-only", "aria-label": "Report or block", text: "···", onclick: function () { safetyMenu(P); } }));
     }
+    if (P.self) acts.appendChild(el("button", { type: "button", class: "btn ghost", text: "How it works", onclick: function () { openTour(0); } }));
     acts.appendChild(el("button", { type: "button", class: "btn ghost", text: "See the card", onclick: function () { openPop(P.self ? meAsPerson() : (person(P.id) || P)); } }));
     var body = $("pv-body"); body.textContent = "";
     if (!P.open) {
       body.appendChild(el("div", { class: "lockbox" }, el("b", { text: "This account is private." }), el("span", { text: "Follow " + handleOf(P) + ". When they accept, you see their bio, skills, links and work." })));
       return;
     }
+    if (P.blocked) body.appendChild(el("p", { class: "note", text: "You blocked " + P.name + ". Tap ··· to unblock." }));
     if (P.bio) body.appendChild(section("About", el("p", { class: "pv-bio", text: P.bio })));
+    if (P.proven && P.proven.length) {
+      var pw = el("div", { class: "proven" });
+      P.proven.forEach(function (d) { pw.appendChild(el("div", { class: "pw-row" }, icn("check"), el("span", null, el("b", { text: d.title }), el("small", { text: "For " + d.for + " · " + new Date(d.ts).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) })))); });
+      body.appendChild(section("Proven work", pw));
+    }
     if (P.skills.length) { var sk = el("div", { class: "vc-skills" }); P.skills.forEach(function (x) { sk.appendChild(el("span", { class: "chip", text: x })); }); body.appendChild(section("Skills", sk)); }
     var card = el("div", { class: "pop-card" });
     [["Builds", P.builds], ["Looks for", P.seeking], ["Can help with", P.offering]].forEach(function (x) { if (x[1]) card.appendChild(el("div", null, el("span", { class: "k", text: x[0] }), el("span", { text: x[1] }))); });
@@ -2663,9 +2676,10 @@
     rc.appendChild(el("button", { type: "button", class: "btn small ghost xinvite", text: "Invite people", onclick: function () { roadMark("link"); openQr(); } }));
     // who to follow
     var fc = $("x-follow"); fc.textContent = "";
-    var sug = all.filter(function (p) { return !p.follow; }).slice(0, 4);
+    var mts = (S.me.seeking || S.me.offering) ? matchesToday() : [];
+    var sug = mts.length ? mts.map(function (x) { return x.p; }) : all.filter(function (p) { return !p.follow && !isBlocked(p.id); }).slice(0, 4);
     fc.hidden = !sug.length;
-    if (sug.length) { fc.appendChild(el("h2", { text: "Grow your network" })); sug.forEach(function (p) { fc.appendChild(netRow(p, true)); }); }
+    if (sug.length) { fc.appendChild(el("h2", { text: mts.length ? "Your matches today" : "Grow your network" })); sug.forEach(function (p) { fc.appendChild(netRow(p, true)); }); if (mts.length) fc.appendChild(el("button", { type: "button", class: "btn small ghost xinvite", text: "See all in People", onclick: function () { setSpace("home"); go("direct"); } })); }
     // the faces on a phone
     var st = $("story"); st.textContent = "";
     st.appendChild(el("button", { type: "button", class: "st st-add", "aria-label": "Invite people", onclick: function () { roadMark("link"); openQr(); } }, el("span", { class: "st-ring" }, el("span", { class: "st-plus", text: "+" })), el("small", { text: "Invite" })));
@@ -2674,9 +2688,304 @@
     });
     renderFound();
   }
+  /* ---------- new: icons for the new parts ---------- */
+  var IC = {
+    home: '<path d="M2.5 7.3L8 2.8l5.5 4.5V13a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H3.3a.8.8 0 0 1-.8-.8z"/>',
+    pen: '<path d="M10.6 2.9l2.5 2.5-7.6 7.6-3.2.7.7-3.2z"/><path d="M9.2 4.3l2.5 2.5"/>',
+    bolt: '<path d="M9 1.8L3.6 9h4l-.8 5.2L12.4 7h-4z"/>',
+    gift: '<rect x="2.2" y="6.2" width="11.6" height="7.4" rx="1.4"/><path d="M1.6 4.2h12.8v2H1.6zM8 4.2v9.4M8 4.2C7 2.2 4.6 2.2 4.6 3.4S7 4.2 8 4.2zm0 0c1-2 3.4-2 3.4-.8S9 4.2 8 4.2z"/>',
+    spark: '<path d="M8 1.8v3M8 11.2v3M1.8 8h3M11.2 8h3M3.6 3.6l2 2M10.4 10.4l2 2M12.4 3.6l-2 2M5.6 10.4l-2 2"/>',
+    search: '<circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4l3.6 3.6"/>',
+    deal: '<circle cx="8" cy="8" r="6.2"/><path d="M10.5 5.5a3 3 0 1 0 0 5M4.6 7.2h4.2M4.6 8.8h4.2"/>',
+    user: '<circle cx="8" cy="5.3" r="2.8"/><path d="M2.6 14c.5-2.9 2.6-4.5 5.4-4.5s4.9 1.6 5.4 4.5"/>',
+    target: '<circle cx="8" cy="8" r="6.2"/><circle cx="8" cy="8" r="3.2"/><circle cx="8" cy="8" r=".7"/>',
+    bell: '<path d="M4 11.5V7.2a4 4 0 0 1 8 0v4.3l1.2 1.2H2.8zM6.6 14h2.8"/>',
+    shield: '<path d="M8 1.8l5 1.9v3.9c0 3-2 5.3-5 6.6-3-1.3-5-3.6-5-6.6V3.7z"/><path d="M5.8 8l1.5 1.5 2.9-3"/>',
+    check: '<path d="M3.2 8.4l3 3 6.6-6.8"/>'
+  };
+  function icn(n) {
+    var s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true");
+    s.innerHTML = IC[n] || ""; return s;
+  }
+  function isBlocked(id) { return !!(S && S.me.blocked && S.me.blocked.indexOf(id) > -1); }
+  function firstName(p) { return String((p && p.name) || "").split(" ")[0]; }
+  function euroShort(c) { return c ? "€" + (c / 100).toLocaleString(undefined, { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }) : "No price"; }
+  function niceDate(d) { if (!d) return ""; var a = d.split("-"); return new Date(Date.UTC(+a[0], a[1] - 1, +a[2], 12)).toLocaleDateString(undefined, { day: "numeric", month: "short" }); }
+
+  /* ---------- a small sheet with choices (report, block, edit) ---------- */
+  var sheetBack = null;
+  function openMenu(title, items, body) {
+    var box = $("msheet"); box.textContent = ""; sheetBack = document.activeElement;
+    var card = el("div", { class: "ms-card" });
+    card.appendChild(el("div", { class: "ms-head" }, el("b", { text: title }), el("button", { type: "button", class: "ms-x", "aria-label": "Close", text: "×", onclick: closeMenu })));
+    if (body) card.appendChild(body);
+    (items || []).forEach(function (it) {
+      card.appendChild(el("button", { type: "button", class: "ms-item" + (it.danger ? " danger" : ""), onclick: function () { if (!it.keep) closeMenu(); it.fn(); } },
+        it.icon ? icn(it.icon) : null, el("span", null, el("b", { text: it.label }), it.sub ? el("small", { text: it.sub }) : null)));
+    });
+    box.appendChild(card);
+    box.hidden = false;
+    box.onclick = function (e) { if (e.target === box) closeMenu(); };
+    var f = card.querySelector("input,textarea,.ms-item"); if (f && !narrow()) f.focus();
+  }
+  function closeMenu() { var box = $("msheet"); if (box.hidden) return; box.hidden = true; box.textContent = ""; if (sheetBack && sheetBack.focus) try { sheetBack.focus(); } catch (e) { /* ignore */ } }
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { closeMenu(); } });
+
+  /* ---------- safety: report and block ---------- */
+  function reportFlow(p, msgId) {
+    var why = ["Spam", "Scam or fake", "Rude or abusive", "Something else"];
+    openMenu("Report " + firstName(p), why.map(function (w) {
+      return { label: w, fn: function () { api("/api/report", { id: p.id, message: msgId || null, why: w }).then(function () { setStatus("Thanks. We got your report and look at it."); }, fail); } };
+    }), el("p", { class: "note ms-note", text: "Only the Room One team sees who reported. " + firstName(p) + " is not told." }));
+  }
+  function blockFlow(p, then) {
+    var on = !isBlocked(p.id);
+    openMenu(on ? "Block " + firstName(p) + "?" : "Unblock " + firstName(p) + "?", [{
+      label: on ? "Block" : "Unblock", danger: on, icon: "shield",
+      sub: on ? "You stop seeing their posts and messages. They can't message you or see you in People." : "You see each other again.",
+      fn: function () { api("/api/block", { id: p.id, on: on }).then(function () { setStatus(on ? firstName(p) + " is blocked." : firstName(p) + " is unblocked."); return load(); }).then(function () { if (then) then(); if (chat.room) poll(true); }, fail); }
+    }]);
+  }
+  function safetyMenu(p, msgId) {
+    openMenu(p.name, [
+      { label: "Report", icon: "shield", sub: msgId ? "Report this post" : "Report this person", fn: function () { reportFlow(p, msgId); } },
+      { label: isBlocked(p.id) ? "Unblock" : "Block", icon: "shield", danger: !isBlocked(p.id), fn: function () { blockFlow(p); } }
+    ]);
+  }
+
+  /* ---------- people: matches, available, search ---------- */
+  var availOnly = false;
+  function matchesToday() {
+    var me = S.me, want = words(me.seeking), give = words(gives(me));
+    var they = S.people.filter(function (p) { return (p.level >= 1 || p.owner) && (!p.private || p.follow === "ok") && !isBlocked(p.id); });
+    var scored = they.map(function (p) {
+      var a = overlap(want, words(gives(p))), b = overlap(words(p.seeking), give);
+      return { p: p, a: a, b: b, s: a * 2 + b + (p.avail ? 0.5 : 0) };
+    }).filter(function (x) { return x.a + x.b > 0; }).sort(function (x, y) { return y.s - x.s; }).slice(0, 9);
+    // a new three every day from your best fits
+    var seed = Number(String(S.today || "").replace(/-/g, "")) || 1;
+    scored.forEach(function (x) { x.r = ((x.p.id * 9301 + seed * 49297) % 233280) / 233280 + (9 - x.s) * 0.02; });
+    var pick = scored.sort(function (x, y) { return x.r - y.r; }).slice(0, 3);
+    pick.forEach(function (x) {
+      x.why = x.a ? "Can help with what you look for" + (x.p.offering ? ": " + x.p.offering : (x.p.skills || []).length ? ": " + x.p.skills.slice(0, 3).join(", ") : "")
+        : "Looks for what you do: " + x.p.seeking;
+    });
+    return pick;
+  }
+  function sayHi(p, line) {
+    openDM(p);
+    $("compose-text").value = "Hi " + firstName(p) + ", Room One matched us. " + (line || "") ; grow();
+    if (!narrow()) $("compose-text").focus();
+  }
+  function personRowNew(p) {
+    var row = el("div", { class: "prow" });
+    row.appendChild(el("button", { type: "button", class: "prow-who", onclick: function () { openPop(p); } },
+      avatar(p, "md"),
+      el("span", { class: "prow-txt" },
+        el("b", null, p.name, p.avail ? el("span", { class: "avail-tag", text: "Available" }) : null),
+        el("small", { text: [p.username ? "@" + p.username : "", (p.skills || []).slice(0, 3).join(", ") || p.offering || p.builds || ""].filter(Boolean).join(" · ") }))));
+    if (rank() >= 1) row.appendChild(el("button", { type: "button", class: "btn small", text: "Message", onclick: function () { openDM(p); } }));
+    return row;
+  }
+  function renderDirect() {
+    if (!S) return;
+    $("avail-me").checked = !!S.me.avail;
+    $("pp-avail").setAttribute("aria-pressed", availOnly ? "true" : "false");
+    // matches
+    var mt = $("match-today"); mt.textContent = "";
+    if (!S.me.seeking && !S.me.offering && !(S.me.skills || []).length) {
+      mt.appendChild(el("div", { class: "match-empty" }, el("p", { text: "Tell us what you look for and what you can do. Then we match you with the right people every day." }),
+        el("button", { type: "button", class: "btn small", text: "Fill in my card", onclick: function () { go("account"); } })));
+    } else {
+      var ms = matchesToday();
+      if (!ms.length) mt.appendChild(el("p", { class: "note", text: "No match yet. As more people join, your matches show up here." }));
+      ms.forEach(function (x) {
+        mt.appendChild(el("article", { class: "mcard" },
+          el("button", { type: "button", class: "mc-top", onclick: function () { openPop(x.p); } }, avatar(x.p, "big"),
+            el("b", { text: x.p.name }), el("small", { text: x.p.username ? "@" + x.p.username : "" })),
+          el("p", { class: "mc-why", text: x.why }),
+          rank() >= 1 ? el("button", { type: "button", class: "btn small", text: "Say hi", onclick: function () { sayHi(x.p); } }) : null));
+      });
+    }
+    // search
+    var box = $("direct-rows"), q = peopleFilter.toLowerCase().replace(/^@/, "");
+    var list = S.people.filter(function (p) { return (p.level >= 1 || p.owner) && !isBlocked(p.id) && (!availOnly || p.avail) && (!q || haystack(p).indexOf(q) > -1); });
+    list.sort(function (a, b) { return (b.avail ? 1 : 0) - (a.avail ? 1 : 0); });
+    box.textContent = "";
+    list.slice(0, 100).forEach(function (p) { box.appendChild(personRowNew(p)); });
+    $("direct-empty").hidden = list.length > 0;
+    $("direct-empty").textContent = availOnly ? "Nobody is marked available right now." : q ? "Nobody found for \"" + peopleFilter + "\". Try another skill." : "No other members yet.";
+  }
+  $("avail-me").addEventListener("change", function () {
+    var on = $("avail-me").checked;
+    api("/api/avail", { on: on }).then(function () { S.me.avail = on; setStatus(on ? "You're available. Others see your green dot." : "You're not shown as available."); }, function (e) { $("avail-me").checked = !on; fail(e); });
+  });
+  $("pp-avail").addEventListener("click", function () { availOnly = !availOnly; renderDirect(); });
+
+  /* ---------- deals ---------- */
+  var DEAL_STEPS = ["open", "accepted", "delivered", "done"];
+  var DEAL_LABEL = { open: "Waiting for a yes", accepted: "In progress", delivered: "Delivered, check it", done: "Done", declined: "Declined", cancelled: "Cancelled" };
+  function dealActs(d) {
+    var me = S.me.id, out = [];
+    if (d.status === "open" && d.maker !== me) out.push(["accept", "Accept", ""], ["decline", "Decline", "ghost"]);
+    if (d.status === "open" && d.maker === me) out.push(["cancel", "Cancel", "ghost"]);
+    if (d.status === "accepted" && d.worker === me) out.push(["deliver", "Mark delivered", ""]);
+    if (d.status === "accepted" && d.client === me) out.push(["done", "Confirm done", ""]);
+    if (d.status === "delivered" && d.client === me) out.push(["done", "Confirm done", ""], ["redo", "Ask for changes", "ghost"]);
+    if (d.status === "accepted") out.push(["cancel", "Cancel", "ghost"]);
+    return out;
+  }
+  function dealCard(d) {
+    var who = function (id) { return id === S.me.id ? "You" : firstName(person(id) || { name: "They" }); };
+    var step = DEAL_STEPS.indexOf(d.status);
+    var card = el("div", { class: "dlcard s-" + d.status });
+    card.appendChild(el("div", { class: "dc-top" }, icn("deal"), el("span", { text: "Deal" }), el("b", { class: "dc-st", text: DEAL_LABEL[d.status] || d.status })));
+    card.appendChild(el("p", { class: "dc-title", text: d.title }));
+    card.appendChild(el("p", { class: "dc-meta", text: [euroShort(d.cents), d.due ? "ready by " + niceDate(d.due) : "", who(d.client) + " pay" + (d.client === S.me.id ? "" : "s") + " " + (d.worker === S.me.id ? "you" : who(d.worker))].filter(Boolean).join(" · ") }));
+    if (step > -1) {
+      var bar = el("ol", { class: "dc-steps" });
+      ["Sent", "Accepted", "Delivered", "Done"].forEach(function (t, i) { bar.appendChild(el("li", { class: i <= step ? "on" : "", text: t })); });
+      card.appendChild(bar);
+    }
+    var acts = dealActs(d);
+    if (acts.length) {
+      var a = el("div", { class: "dc-acts" });
+      acts.forEach(function (x) {
+        a.appendChild(el("button", { type: "button", class: "btn small " + x[2], text: x[1], onclick: function (ev) {
+          ev.stopPropagation(); var b = ev.currentTarget; b.disabled = true;
+          api("/api/deal/act", { id: d.id, act: x[0] }).then(function (r) {
+            setStatus(r.status === "done" ? "Done. It now shows as proven work on " + (d.worker === S.me.id ? "your" : who(d.worker) + "'s") + " profile." : "Saved.");
+            poll(true); load().catch(function () {});
+          }, function (e) { b.disabled = false; fail(e); });
+        } }));
+      });
+      card.appendChild(a);
+    }
+    return card;
+  }
+  function dealFor(m) { var ds = chat.deals || []; for (var i = 0; i < ds.length; i++) if (ds[i].msg === m.id) return ds[i]; return null; }
+  function openDealBox(on) {
+    $("dealbox").hidden = !on; $("deal-open").setAttribute("aria-expanded", on ? "true" : "false");
+    if (on) { $("deal-title").value = ""; $("deal-price").value = ""; $("deal-due").value = ""; $("deal-due").min = S.today; if (!narrow()) $("deal-title").focus(); }
+  }
+  $("deal-open").addEventListener("click", function () { openDealBox($("dealbox").hidden); });
+  $("deal-x").addEventListener("click", function () { openDealBox(false); });
+  $("dealbox").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var price = String($("deal-price").value || "").trim().replace(",", ".").replace(/[€\s]/g, "");
+    if (price && !/^\d{1,7}(\.\d{1,2})?$/.test(price)) { setStatus("Write the price as a number, like 150."); return; }
+    var role = document.querySelector('input[name="deal-role"]:checked');
+    var btn = $("dealbox").querySelector("button[type=submit]"); btn.disabled = true;
+    api("/api/deal", { room: chat.room.id, title: $("deal-title").value, cents: price ? Math.round(Number(price) * 100) : 0, due: $("deal-due").value || null, role: role ? role.value : "pay" })
+      .then(function () { btn.disabled = false; openDealBox(false); setStatus("Deal sent. " + firstName(chat.room.who) + " can accept it in this chat."); poll(true); load().catch(function () {}); }, function (er) { btn.disabled = false; fail(er); });
+  });
+  function renderDeals() {
+    var box = $("deals-box"), ds = (S.deals || []).filter(function (d) { return ["open", "accepted", "delivered"].indexOf(d.status) > -1; });
+    box.textContent = ""; box.hidden = !ds.length;
+    if (!ds.length) return;
+    box.appendChild(el("h2", null, icn("deal"), "Your deals"));
+    ds.forEach(function (d) {
+      var other = person(d.client === S.me.id ? d.worker : d.client);
+      var todo = dealActs(d).length && !(d.status === "open" && d.maker === S.me.id);
+      box.appendChild(el("button", { type: "button", class: "drow" + (todo ? " todo" : ""), onclick: function () { if (other) openDM(other); } },
+        other ? avatar(other, "sm") : null,
+        el("span", { class: "drow-t" }, el("b", { text: d.title }), el("small", { text: [euroShort(d.cents), other ? "with " + firstName(other) : "", d.due ? "by " + niceDate(d.due) : ""].filter(Boolean).join(" · ") })),
+        el("span", { class: "drow-st", text: todo ? "Your turn" : DEAL_LABEL[d.status] })));
+    });
+  }
+
+  /* ---------- team goal ---------- */
+  function renderGoal() {
+    var box = $("tgoal"), m = chat.room && /^team:(\d+)$/.exec(chat.room.id), t = m ? team(Number(m[1])) : null;
+    box.textContent = ""; box.hidden = !t || !t.mine;
+    if (box.hidden) return;
+    if (!t.goal) { box.appendChild(el("button", { type: "button", class: "tg-set", onclick: function () { editGoal(t); } }, icn("target"), el("span", { text: "Set one goal for the team, with a date" }))); return; }
+    var bar = el("div", { class: "tg-bar" }, el("i")); bar.firstChild.style.width = (t.goalPct || 0) + "%";
+    box.appendChild(el("div", { class: "tg-in" }, icn("target"),
+      el("span", { class: "tg-t" }, el("b", { text: t.goal }), el("small", { text: (t.goalPct || 0) + "% done" + (t.goalDue ? " · by " + niceDate(t.goalDue) : "") })),
+      el("button", { type: "button", class: "btn small ghost", text: "Update", onclick: function () { editGoal(t); } })));
+    box.appendChild(bar);
+  }
+  function editGoal(t) {
+    var g = el("input", { maxlength: "140", value: t.goal || "", placeholder: "Launch the shop", "aria-label": "Goal" });
+    var d = el("input", { type: "date", value: t.goalDue || "", "aria-label": "Date" });
+    var p = el("input", { type: "range", min: "0", max: "100", step: "5", value: String(t.goalPct || 0), "aria-label": "How far" });
+    var pv = el("b", { text: (t.goalPct || 0) + "%" }); p.addEventListener("input", function () { pv.textContent = p.value + "%"; });
+    var form = el("form", { class: "ms-form" },
+      el("label", { class: "field" }, el("span", { class: "label", text: "The goal" }), g),
+      el("label", { class: "field" }, el("span", { class: "label", text: "Done by" }), d),
+      el("label", { class: "field" }, el("span", { class: "label" }, "How far", " ", pv), p),
+      el("div", { class: "acts" }, el("button", { type: "submit", class: "btn small", text: "Save goal" })));
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      api("/api/team/goal", { id: t.id, goal: g.value, due: d.value || null, pct: Number(p.value) }).then(function () { closeMenu(); return load(); }).then(renderGoal, fail);
+    });
+    openMenu("Team goal", [], form);
+  }
+
+  /* ---------- the tour: how Room One works, one step at a time ---------- */
+  var TOUR = [
+    ["home", "Home is the room", "Everyone posts here. See what needs doing, who can do what, and what got done."],
+    ["pen", "Post in seconds", "Tap Post. Pick Needs doing, Can do, Bounty or Done, and write it like a message."],
+    ["bolt", "Be first: I'm on it", "See a job you can do? Tap I'm on it. The poster gets a message from you right away."],
+    ["gift", "Bounties", "Put a reward on an intro or a client. Whoever brings it gets the reward."],
+    ["spark", "Your matches", "Every day People shows three members who fit what you look for and what you can do."],
+    ["search", "Find anyone, fast", "Search a skill. Turn on I'm available for work and people see your green dot."],
+    ["deal", "Make a deal", "In a chat, tap € to set the work, the price and the date. Accept, deliver, confirm. Clear for both."],
+    ["check", "Proven work", "Every finished deal shows on your profile. That's how people see you deliver."],
+    ["target", "Teams with one goal", "Start a team, set one goal and a date, and move the bar together."],
+    ["bell", "Never miss a job", "Turn on push in Profile. Messages, job alerts and team news land on your lock screen."],
+    ["shield", "You're in control", "Tap ··· on a post or a profile to report or block. Blocked people can't reach you."]
+  ];
+  var tourAt = 0;
+  function openTour(at) { tourAt = at || 0; drawTour(); $("tour").hidden = false; document.body.classList.add("touring"); }
+  function closeTour() { $("tour").hidden = true; document.body.classList.remove("touring"); try { localStorage.setItem("ro_tour", "1"); } catch (e) { /* ignore */ } }
+  function drawTour() {
+    var box = $("tour"), s = TOUR[tourAt], last = tourAt === TOUR.length - 1;
+    box.textContent = "";
+    var dots = el("div", { class: "tr-dots", "aria-hidden": "true" });
+    TOUR.forEach(function (x, i) { dots.appendChild(el("i", { class: i === tourAt ? "on" : "" })); });
+    var card = el("div", { class: "tr-card" },
+      el("button", { type: "button", class: "tr-skip", text: last ? "" : "Skip", hidden: last ? "" : null, onclick: closeTour }),
+      el("div", { class: "tr-ic" }, icn(s[0])),
+      el("small", { class: "tr-n", text: (tourAt + 1) + " of " + TOUR.length }),
+      el("h2", { id: "tour-t", text: s[1] }),
+      el("p", { text: s[2] }),
+      dots,
+      el("div", { class: "tr-acts" },
+        tourAt > 0 ? el("button", { type: "button", class: "btn ghost", text: "Back", onclick: function () { tourAt--; drawTour(); } }) : el("span"),
+        el("button", { type: "button", class: "btn", text: last ? "Let's go" : "Next", onclick: function () { if (last) closeTour(); else { tourAt++; drawTour(); } } })));
+    box.appendChild(card);
+    var go2 = card.querySelector(".tr-acts .btn:not(.ghost)"); if (go2) go2.focus();
+  }
+  $("tour").addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeTour();
+    if (e.key === "ArrowRight" && tourAt < TOUR.length - 1) { tourAt++; drawTour(); }
+    if (e.key === "ArrowLeft" && tourAt > 0) { tourAt--; drawTour(); }
+  });
+  var tourChecked = false;
+  function maybeTour() {
+    if (tourChecked || !S || !S.me.onboarded || preview) return;
+    tourChecked = true;
+    var done = false; try { done = localStorage.getItem("ro_tour") === "1" || localStorage.getItem("ro_how") === "1"; } catch (e) { done = true; }
+    if (!done) setTimeout(function () { openTour(0); }, 600);
+  }
+
+  /* ---------- feed filter ---------- */
+  var feedFilter = "";
+  $("ffilter").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    feedFilter = b.getAttribute("data-f");
+    var all = $("ffilter").querySelectorAll("button");
+    for (var i = 0; i < all.length; i++) all[i].setAttribute("aria-pressed", all[i] === b ? "true" : "false");
+    renderFeed(true);
+  });
+
   function renderAll() {
     var me = S.me;
-    renderOnboard(); renderPush();
+    renderOnboard(); renderPush(); renderDeals(); maybeTour();
+    if (chat.room && /^team:/.test(chat.room.id)) renderGoal();
     renderNet();
     if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
     renderProgram(); renderTasks(); renderTrackers(); renderTraining(); renderTasksAdmin(); renderAccount(); renderTeams(); renderDirect(); renderMembers();
