@@ -42,6 +42,8 @@ const GM_EARLY = 180, GM_LATE = 15; // minutes before and after the wake-up time
 const USERNAME = /^[a-z0-9_]{3,20}$/;
 /** Labels a message in a room can carry, so members can filter for what they need. */
 // Post kinds in Room One: something that needs doing, something you can do, something done. Older kinds still show.
+/** Bump on every change to the files in /static, so phones fetch the new ones at once. */
+const V = "20261231a";
 const TAGS = ["Need", "Offer", "Done", "Bounty", "Question", "Deal", "Job", "Win"];
 let ORIGIN = "";
 
@@ -288,6 +290,12 @@ async function cashOf(env, m) {
   const left = Math.max(0, r.total - r.paid - r.asked);
   return { today: r.day, total: r.total, paid: r.paid, asked: r.asked, left, min: CASH_MIN, iban: ibanMask(m.payout_iban || ""), name: m.payout_name || "" };
 }
+/** Something happened for a member: it goes in their Activity. */
+function logAct(env, member, kind, actor, text, link) {
+  if (!member || member === actor) return Promise.resolve();
+  return env.DB.prepare("INSERT INTO activity (member, kind, actor, text, link, ts) VALUES (?, ?, ?, ?, ?, ?)").bind(member, kind, actor || null, String(text).slice(0, 300), link || null, Date.now()).run().catch((e) => console.error("[act]", e));
+}
+const clip = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 /** Whether one of two members blocked the other. */
 async function blockedBetween(env, a, b) {
   return !!(await env.DB.prepare("SELECT 1 AS y FROM blocks WHERE (blocker = ?1 AND blocked = ?2) OR (blocker = ?2 AND blocked = ?1)").bind(a, b).first());
@@ -421,7 +429,7 @@ ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Room One">
 <meta name="theme-color" content="#000000">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=${V}">
 </head>
 <body${opts.video ? ' class="onvideo"' : ""}>
 ${opts.video ? `<div class="bg" aria-hidden="true"><video autoplay muted loop playsinline preload="auto" poster="/static/room.jpg"><source src="/static/room.mp4" type="video/mp4"></video></div>` : ""}
@@ -502,7 +510,7 @@ function landingPage(m, ref, members, env) {
   </div>
   <p class="op-skip">Tap to skip</p>
 </div>
-<script src="/static/intro.js"></script>
+<script src="/static/intro.js?v=${V}"></script>
 <header class="lp-nav">
   <a class="lp-logo" href="/">${LOGO}<span>Room One</span></a>
   <nav aria-label="Page"><a href="#get">What you get</a><a href="#systems">Systems</a><a href="#how">How it works</a><a href="#price">Price</a><a href="#faq">FAQ</a></nav>
@@ -645,7 +653,7 @@ function landingPage(m, ref, members, env) {
   </div>
   <p>Room One does not promise income and nothing here is financial advice. What you earn depends on your own work.</p>
 </footer>
-<script src="/static/live.js" defer></script>`);
+<script src="/static/live.js?v=${V}" defer></script>`);
 }
 /** What Room One is: who it is for, why it exists, what you get, and the thirty-day test that comes first. */
 function whatPage(m, free, until, ref, env) {
@@ -931,6 +939,7 @@ function appPage(m, env) {
       <h1 class="bar-title" id="bar-title">My work</h1>
       <span class="bar-logo" aria-hidden="true">${LOGO}</span>
       <span class="bar-sub" id="bar-sub"></span>
+      <button type="button" class="bellbtn" id="bell" aria-label="Activity"><svg viewBox="0 0 16 16" class="ic" aria-hidden="true"><path d="M4 11.5V7.2a4 4 0 0 1 8 0v4.3l1.2 1.2H2.8zM6.6 14h2.8"/></svg><b class="badge" id="bell-n" hidden></b></button>
       <button type="button" class="cashpill" id="cash" aria-label="Your cash"><span class="cp-day" id="cash-day"></span><b id="cash-total">€0</b></button>
       <button type="button" class="bar-btn bar-dm" id="bar-dm" aria-label="Messages"${rank(m) < 1 ? " hidden" : ""}>${icon("chat")}<span>Messages</span><b class="badge" id="bar-dm-n" hidden></b></button>
       <button type="button" class="bar-btn" id="toggle-people" aria-pressed="true" hidden>Members</button>
@@ -1615,8 +1624,8 @@ function appPage(m, env) {
   </div>
 </div>
 </div>
-<script src="/static/qr.js" defer></script>
-<script src="/static/app.js" defer></script>`, { app: true, noindex: true });
+<script src="/static/qr.js?v=${V}" defer></script>
+<script src="/static/app.js?v=${V}" defer></script>`, { app: true, noindex: true });
 }
 
 /* ---------- account actions ---------- */
@@ -1982,6 +1991,8 @@ async function apiState(env, m) {
   out.me.push = { dm: m.push_dm !== 0, jobs: m.push_jobs !== 0, team: m.push_team !== 0 };
   out.me.avail = !!m.open_work;
   out.me.cash = await cashOf(env, m);
+  const an = await DB.prepare(`SELECT (SELECT COUNT(*) FROM activity WHERE member = ?1 AND ts > ?2) + (SELECT COUNT(*) FROM referral_payments WHERE referrer = ?1 AND ts > ?2) AS n`).bind(m.id, m.act_seen || 0).first();
+  out.me.actNew = an ? an.n : 0;
   const [blk, dl] = await Promise.all([
     DB.prepare("SELECT blocked FROM blocks WHERE blocker = ? LIMIT 1000").bind(m.id).all(),
     DB.prepare("SELECT * FROM deals WHERE (client = ?1 OR worker = ?1) AND (status IN ('open', 'accepted', 'delivered') OR updated > ?2) ORDER BY updated DESC LIMIT 100").bind(m.id, Date.now() - 30 * 86400000).all(),
@@ -2246,6 +2257,17 @@ async function postPhoto(req, env, m) {
 async function handleApi(req, env, url, m) {
   const DB = env.DB, path = url.pathname, post = req.method === "POST";
   if (path === "/api/state" && !post) return apiState(env, m);
+  if (path === "/api/activity" && !post) {
+    const since = Date.now() - 45 * 86400000;
+    const [rows, money] = await Promise.all([
+      DB.prepare("SELECT a.id, a.kind, a.actor, a.text, a.link, a.ts FROM activity a WHERE a.member = ? AND a.ts > ? ORDER BY a.id DESC LIMIT 60").bind(m.id, since).all(),
+      DB.prepare("SELECT r.commission, r.ts, mm.name FROM referral_payments r LEFT JOIN members mm ON mm.id = r.member WHERE r.referrer = ? AND r.ts > ? ORDER BY r.ts DESC LIMIT 30").bind(m.id, since).all(),
+    ]);
+    const items = rows.results.map((r) => ({ kind: r.kind, actor: r.actor, text: r.text, link: r.link || "", ts: r.ts }))
+      .concat(money.results.map((r) => ({ kind: "money", actor: null, text: `You earned €${(r.commission / 100).toFixed(2)}${r.name ? ` from ${r.name}'s membership` : ""}`, link: "cash", ts: r.ts })))
+      .sort((x, y) => y.ts - x.ts).slice(0, 60);
+    return json({ items, seen: m.act_seen || 0 });
+  }
   if (path === "/api/push/key" && !post) return json({ key: (await vapidKeys(env)).pub });
   if (path === "/api/push/next" && !post) {
     // The phone woke up for a push: give it the oldest note it hasn't shown, or else the newest of the last two minutes.
@@ -2262,8 +2284,8 @@ async function handleApi(req, env, url, m) {
     if (!room.ok) return json({ locked: true, why: room.why, messages: [] });
     const after = Number(url.searchParams.get("after") || 0);
     const q = after > 0
-      ? DB.prepare("SELECT g.id, g.member, g.text, g.tag, g.ts, g.photo, p.w AS pw, p.h AS ph, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member LEFT JOIN photos p ON p.id = g.photo WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
-      : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.tag, g.ts, g.photo, p.w AS pw, p.h AS ph, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member LEFT JOIN photos p ON p.id = g.photo WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
+      ? DB.prepare("SELECT g.id, g.member, g.text, g.tag, g.ts, g.photo, g.closed, g.edited, p.w AS pw, p.h AS ph, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member LEFT JOIN photos p ON p.id = g.photo WHERE g.room = ? AND g.id > ? ORDER BY g.id LIMIT 200").bind(room.id, after)
+      : DB.prepare("SELECT * FROM (SELECT g.id, g.member, g.text, g.tag, g.ts, g.photo, g.closed, g.edited, p.w AS pw, p.h AS ph, mm.name, mm.username FROM messages g JOIN members mm ON mm.id = g.member LEFT JOIN photos p ON p.id = g.photo WHERE g.room = ? ORDER BY g.id DESC LIMIT 100) ORDER BY id").bind(room.id);
     const out = { messages: (await q.all()).results };
     if (room.id === "roomone") {
       // Who is on which post: how many, how fast the first one was, and whether you are.
@@ -2271,6 +2293,7 @@ async function handleApi(req, env, url, m) {
           WHERE o.message IN (SELECT id FROM messages WHERE room = 'roomone' ORDER BY id DESC LIMIT 100) GROUP BY o.message`).bind(m.id).all()).results;
       out.onit = {};
       for (const r of rows) out.onit[r.message] = { n: r.n, first: r.first, me: !!r.me };
+      out.changed = (await DB.prepare("SELECT id, text, closed, edited FROM messages WHERE room = 'roomone' AND (closed IS NOT NULL OR edited IS NOT NULL) AND id IN (SELECT id FROM messages WHERE room = 'roomone' ORDER BY id DESC LIMIT 100)").all()).results;
     }
     if (room.id.startsWith("dm:")) out.deals = (await DB.prepare("SELECT * FROM deals WHERE room = ? ORDER BY id DESC LIMIT 200").bind(room.id).all()).results.map(dealRow);
     const team = /^team:(\d+)$/.exec(room.id);
@@ -2620,6 +2643,7 @@ async function handleApi(req, env, url, m) {
       const text = `I'm on it: "${said.length > 120 ? said.slice(0, 117) + "..." : said}"`;
       await DB.prepare("INSERT INTO messages (room, member, text, ts) VALUES (?, ?, ?, ?)").bind(room, m.id, text, Date.now()).run();
       await notifyDm(env, m, room, text, false);
+      WAIT(logAct(env, g.member, "onit", m.id, `${m.name} is on it: "${clip(said, 80)}"`, `dm/${m.id}`));
     }
     return json({ ok: true, to: g.member });
   }
@@ -2635,7 +2659,7 @@ async function handleApi(req, env, url, m) {
     const ins = await DB.prepare("INSERT INTO messages (room, member, text, tag, ts) VALUES (?, ?, ?, ?, ?)").bind(room.id, m.id, text, tag, Date.now()).run();
     await notifyDm(env, m, room.id, text, false);
     WAIT(pushRoom(env, m, room.id, text, tag, ins.meta.last_row_id));
-    return json({ ok: true, ...(await markGm(env, m, room.id, text)) });
+    return json({ ok: true, id: ins.meta.last_row_id, ...(await markGm(env, m, room.id, text)) });
   }
   if (path === "/api/cashout") {
     const iban = b.iban ? ibanOk(b.iban) : (m.payout_iban || ""), name = String(b.name || m.payout_name || "").trim().replace(/\s+/g, " ");
@@ -2692,6 +2716,7 @@ async function handleApi(req, env, url, m) {
     const ins = await DB.prepare("INSERT INTO messages (room, member, text, tag, ts) VALUES (?, ?, ?, 'DealCard', ?)").bind(room.id, m.id, `Deal: ${title}${money}`, now).run();
     await DB.prepare("UPDATE deals SET msg = ? WHERE id = ?").bind(ins.meta.last_row_id, id).run();
     await notifyDm(env, m, room.id, `Deal: ${title}${money}. Accept or decline it in the chat.`, false);
+    WAIT(logAct(env, other, "deal", m.id, `${m.name} sent you a deal: ${clip(title, 70)}${money}`, `dm/${m.id}`));
     return json({ ok: true, id });
   }
   if (path === "/api/deal/act") {
@@ -2713,6 +2738,7 @@ async function handleApi(req, env, url, m) {
     const text = `${line.charAt(0).toUpperCase() + line.slice(1)} ${line.endsWith(":") ? "" : "the deal: "}${d.title}`.replace(/\s+/g, " ");
     await DB.prepare("INSERT INTO messages (room, member, text, tag, ts) VALUES (?, ?, ?, 'DealUp', ?)").bind(d.room, m.id, text, now).run();
     await notifyDm(env, m, d.room, text, false);
+    WAIT(logAct(env, other, next === "done" ? "dealdone" : "deal", m.id, `${m.name} ${text.charAt(0).toLowerCase() + text.slice(1)}`, `dm/${m.id}`));
     return json({ ok: true, status: next, other });
   }
   if (path === "/api/team/goal") {
@@ -2722,6 +2748,26 @@ async function handleApi(req, env, url, m) {
     const goal = String(b.goal || "").trim().replace(/\s+/g, " "), due = isDate(b.due) ? b.due : null, pct = Math.max(0, Math.min(100, Math.round(Number(b.pct) || 0)));
     if (goal.length > 140) return json({ error: "Keep the goal under 140 letters." }, 400);
     await DB.prepare("UPDATE teams SET goal = ?, goal_due = ?, goal_pct = ? WHERE id = ?").bind(goal || null, goal ? due : null, goal ? pct : 0, id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/message/close" || path === "/api/message/edit") {
+    const g = await DB.prepare("SELECT id, member, room, ts, closed FROM messages WHERE id = ?").bind(Number(b.id) || 0).first();
+    if (!g || (g.member !== m.id && !m.admin)) return json({ error: "That post is not yours." }, 403);
+    if (path.endsWith("close")) {
+      await DB.prepare("UPDATE messages SET closed = ? WHERE id = ?").bind(b.open ? null : Date.now(), g.id).run();
+      if (!b.open) {
+        const on = (await DB.prepare("SELECT member FROM on_it WHERE message = ?").bind(g.id).all()).results;
+        WAIT(Promise.all(on.map((o) => logAct(env, o.member, "closed", m.id, `${m.name} closed a post you were on`, "r/roomone"))));
+      }
+      return json({ ok: true, closed: !b.open });
+    }
+    const text = String(b.text || "").trim();
+    if (text.length < 1 || text.length > 2000) return json({ error: "Write 1 to 2000 letters." }, 400);
+    await DB.prepare("UPDATE messages SET text = ?, edited = ? WHERE id = ?").bind(text, Date.now(), g.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/activity/seen") {
+    await DB.prepare("UPDATE members SET act_seen = ? WHERE id = ?").bind(Date.now(), m.id).run();
     return json({ ok: true });
   }
   if (path === "/api/message/delete") {
@@ -2762,6 +2808,8 @@ async function handleApi(req, env, url, m) {
     const already = await DB.prepare("SELECT 1 AS y FROM team_members WHERE team = ? AND member = ?").bind(id, who.id).first();
     if (already) return json({ error: "That member is already in the team." }, 409);
     await DB.prepare("INSERT OR IGNORE INTO team_invites (team, member, by_member, ts) VALUES (?, ?, ?, ?)").bind(id, who.id, m.id, Date.now()).run();
+    const tn = await DB.prepare("SELECT name FROM teams WHERE id = ?").bind(id).first();
+    WAIT(logAct(env, who.id, "team", m.id, `${m.name} invited you to the team ${tn ? tn.name : ""}`.trim(), "go/teams"));
     return json({ ok: true });
   }
   if (path === "/api/team/join" || path === "/api/team/leave") {
@@ -2861,6 +2909,7 @@ async function handleApi(req, env, url, m) {
     const ok = t.private ? 0 : 1;
     await DB.prepare("INSERT INTO follows (follower, followed, ok, ts) VALUES (?, ?, ?, ?) ON CONFLICT(follower, followed) DO NOTHING").bind(m.id, id, ok, Date.now()).run();
     const now = await DB.prepare("SELECT ok FROM follows WHERE follower = ? AND followed = ?").bind(m.id, id).first();
+    WAIT(logAct(env, id, "follow", m.id, now && now.ok ? `${m.name} follows you now` : `${m.name} wants to follow you`, `u/${m.username || m.id}`));
     await notify(env, id, "follow", now && now.ok ? `${m.name} follows you in Room One` : `${m.name} wants to follow you in Room One`,
       [now && now.ok ? `${m.name} accepted your card and follows you now.` : `${m.name} wants to follow you. You decide.`, "", `See their card: ${ORIGIN}/app#u/${m.username || m.id}`]);
     return json({ ok: true, follow: now && now.ok ? "ok" : "asked" });
@@ -2935,6 +2984,7 @@ async function handleApi(req, env, url, m) {
       if (owed < 1) return json({ error: "Nothing is owed to this member." }, 409);
       await DB.batch([DB.prepare("INSERT INTO payouts (referrer, cents, ts) VALUES (?, ?, ?)").bind(t.id, owed, Date.now()),
         DB.prepare("UPDATE cashouts SET paid = ? WHERE member = ? AND paid IS NULL").bind(Date.now(), t.id)]);
+      WAIT(logAct(env, t.id, "paid", m.id, `€${(owed / 100).toFixed(2)} is sent to your bank`, "cash"));
       WAIT(notify(env, t.id, `paid:${Date.now()}`, "Your money from Room One is on its way", [`We sent €${(owed / 100).toFixed(2)} to your bank account.`, "", "It can take one or two working days to show up."]));
       return json({ ok: true, cents: owed });
     }
