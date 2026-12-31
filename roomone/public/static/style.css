@@ -1711,3 +1711,40 @@ body.touring{overflow:hidden}
 .ht small{font-size:11.5px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .ht.hot{border-color:rgba(47,207,134,.5)}
 .ht.hot small{color:#8ff0c3}
+/* ---------- clear toasts: what just happened ---------- */
+.status.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:70;max-width:min(92vw,460px);padding:12px 16px;border:1px solid var(--line2);border-radius:14px;background:#14161d;color:var(--ink);font-size:14px;font-weight:500;line-height:1.35;box-shadow:0 12px 40px rgba(0,0,0,.55);animation:tIn .25s cubic-bezier(.2,.8,.2,1)}
+@media (min-width:761px){.status.toast{bottom:28px}}
+.status.toast.ok{border-color:rgba(47,207,134,.5);background:#0f1d17}
+.status.toast.ok::before{content:"✓";display:inline-block;margin-right:8px;color:var(--ok);font-weight:700}
+.status.toast.err{border-color:rgba(255,120,100,.5);background:#211311;color:#ffd1c7}
+@keyframes tIn{from{opacity:0;transform:translate(-50%,10px)}}
+/* sending and failed */
+.pend{display:inline-block;margin-top:4px;font-size:12px;color:var(--dim)}
+.pend.failed{padding:0;border:0;background:none;color:#ff9b8a;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;text-align:left}
+.msg.is-pend .bubble{opacity:.75}
+.msg.mine .pend{align-self:flex-end}
+/* closed posts */
+.speed.closed{color:#8ff0c3}
+.speed.closed .ic{width:13px;height:13px}
+.post.is-closed .post-text{color:var(--soft)}
+.post.is-closed::before{opacity:.35}
+.close-post{margin-left:auto}
+/* the bell */
+.bellbtn{position:relative;margin-left:auto;display:grid;place-items:center;width:38px;height:38px;flex:none;border:1px solid var(--line2);border-radius:12px;background:none;color:var(--ink);cursor:pointer}
+.bellbtn .ic{width:18px;height:18px}
+.bellbtn .badge{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--brand);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px #000}
+.bellbtn~.cashpill{margin-left:0}
+.act-list{display:grid;gap:4px;max-height:min(62vh,560px);overflow-y:auto;margin:0 -4px;padding:0 4px}
+.act-day{margin:10px 2px 4px;font-size:12px;font-weight:600;color:var(--dim)}
+.act-row{display:flex;align-items:center;gap:12px;width:100%;padding:10px;border:0;border-radius:14px;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.act-row:hover{background:var(--glass)}
+.act-row.new{background:rgba(72,112,255,.1)}
+.act-row .av.sm{width:36px;height:36px;border-radius:50%;flex:none}
+.act-ic{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:50%;background:var(--glass2);color:var(--lit)}
+.act-row.k-money .act-ic,.act-row.k-paid .act-ic,.act-row.k-dealdone .act-ic{background:rgba(47,207,134,.16);color:var(--ok)}
+.act-t{display:grid;gap:1px;min-width:0}
+.act-t span{font-size:14px;line-height:1.35}
+.act-t small{font-size:12px;color:var(--soft)}
+.act-empty{display:grid;justify-items:center;gap:6px;padding:26px 10px;text-align:center;color:var(--soft)}
+.act-empty .ic{width:28px;height:28px;color:var(--lit)}
+.act-empty b{color:var(--ink)}

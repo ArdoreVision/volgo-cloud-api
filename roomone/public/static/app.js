@@ -47,10 +47,15 @@
   var formDate = null;
   var view = "training", space = "home", current = "view:training", lastHome = { view: "training" };
 
-  function setStatus(text) {
+  var toastT = null;
+  function setStatus(text, kind) {
     var s = $("status");
-    s.textContent = text || "";
+    s.textContent = "";
     s.hidden = !text;
+    s.className = "status toast" + (kind ? " " + kind : /^(sent|saved|done|thanks|deal sent|you're|.*is on its way|.*blocked|.*unblocked)/i.test(text || "") ? " ok" : "");
+    if (text) { s.appendChild(document.createTextNode(text)); }
+    clearTimeout(toastT);
+    if (text) toastT = setTimeout(function () { s.hidden = true; }, kind === "err" ? 7000 : 4200);
   }
   function api(path, body) {
     return fetch(path, {
@@ -58,8 +63,8 @@
       headers: body ? { "Content-Type": "application/json" } : {},
       body: body ? JSON.stringify(body) : undefined,
       credentials: "same-origin"
-    }).then(function (r) {
-      if (r.status === 401) { location.href = "/login"; throw new Error("Signed out."); }
+    }).catch(function () { throw new Error("No connection. Check your internet."); }).then(function (r) {
+      if (r.status === 401) { try { localStorage.removeItem("ro_cache1"); } catch (e) { /* ignore */ } location.href = "/login"; throw new Error("Signed out."); }
       if (r.status === 402) { location.href = "/app"; throw new Error("Membership needed."); }
       return r.json().then(function (j) {
         if (!r.ok) throw new Error((j && j.error) || "Something went wrong. Try again.");
@@ -67,7 +72,7 @@
       });
     });
   }
-  function fail(e) { setStatus(e && e.message ? e.message : "Something went wrong. Try again."); }
+  function fail(e) { setStatus(e && e.message ? e.message : "Something went wrong. Try again.", "err"); }
   function no(id) { return "No. " + ("00" + id).slice(-3); }
   /* The owner can look at the platform the way a new member sees it. Only the view changes. */
   var preview = false;
@@ -1307,10 +1312,20 @@
       if (chat.msgs.length) { chat.last = chat.msgs[chat.msgs.length - 1].id; markSeen(room.id, chat.last); }
       var oc = j.onit ? JSON.stringify(j.onit) : "", ochanged = j.onit && oc !== chat.onitKey;
       if (j.onit) { chat.onit = j.onit; chat.onitKey = oc; }
+      if (j.changed) {
+        var ck = JSON.stringify(j.changed), byId = {};
+        j.changed.forEach(function (c) { byId[c.id] = c; });
+        if (ck !== chat.changedKey || full) {
+          chat.msgs.forEach(function (mm) { var c = byId[mm.id]; if (c) { mm.text = c.text; mm.closed = c.closed; mm.edited = c.edited; } else if (!full) { mm.closed = null; } });
+          if (ck !== chat.changedKey) ochanged = true;
+          chat.changedKey = ck;
+        }
+      }
       var dk = j.deals ? JSON.stringify(j.deals) : "", dchanged = j.deals && dk !== chat.dealKey;
       if (j.deals) { chat.deals = j.deals; chat.dealKey = dk; }
       if (dchanged && !full && !j.messages.length) renderMsgs(false);
       if (full || j.messages.length || ochanged) renderMsgs(full && chat.polls === 1);
+      if (room.id === "roomone" && (full || j.messages.length)) saveCache();
     }, function () { chat.busy = false; });
   }
   /** Text with its web links made clickable: links, payment requests, anything with an address. */
@@ -1342,7 +1357,7 @@
     renderDash();
     var box = $("msgs"), keep = jump ? 0 : box.scrollTop;
     box.textContent = ""; box.classList.add("feed");
-    var shown = chat.msgs.slice().reverse().filter(function (m) { return !isBlocked(m.member) && (!feedFilter || KIND[m.tag] === feedFilter); });
+    var shown = withPending(chat.msgs).slice().reverse().filter(function (m) { return !isBlocked(m.member) && (!feedFilter || KIND[m.tag] === feedFilter); });
     if (!shown.length) box.appendChild(el("p", { class: "feed-empty", text: feedFilter === "bounty" ? "No missions yet. Post one: a reward for an intro, a client or a job done." : feedFilter === "done" ? "No wins yet. Post what you got done." : feedFilter === "need" ? "No open jobs right now." : "Nothing to do yet. Post what needs doing." }));
     shown.forEach(function (m) {
       var who = person(m.member) || { id: m.member, name: m.name, username: m.username, level: 0, gone: true };
@@ -1354,16 +1369,19 @@
       main.appendChild(el("header", null,
         el("button", { type: "button", class: "post-name", text: m.name, onclick: open, disabled: who.gone ? "" : null }),
         who.owner ? el("span", { class: "post-badge", "aria-label": "Owner", title: "Owner" }) : null,
-        el("span", { class: "post-meta", text: (who.username ? "@" + who.username + " · " : "") + ago(m.ts) })));
+        el("span", { class: "post-meta", text: (who.username ? "@" + who.username + " · " : "") + (m.pend ? "now" : ago(m.ts)) + (m.edited ? " · edited" : "") })));
       if (kind) main.appendChild(el("span", { class: "kind", text: KIND_LABEL[kind] }));
       if (m.text || (m.tag && !kind)) { var bp = el("p", { class: "post-text" }, m.tag && !kind ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null); linked(bp, m.text || ""); main.appendChild(bp); }
-      if (kind === "need") main.appendChild(el("span", { class: "speed" + (oi ? " taken" : "") }, el("i"), oi ? (oi.n === 1 ? "1 on it" : oi.n + " on it") + " · first in " + spanOf(oi.first - m.ts) : "Open · " + ago(m.ts) + " waiting"));
+      var closed = !!m.closed;
+      if (closed && kind && kind !== "done") { row.classList.add("is-closed"); main.appendChild(el("span", { class: "speed closed" }, icn("check"), "Closed" + (oi ? " · " + (oi.n === 1 ? "1 was on it" : oi.n + " were on it") : ""))); }
+      else if ((kind === "need" || kind === "bounty") && !m.pend) main.appendChild(el("span", { class: "speed" + (oi ? " taken" : "") }, el("i"), oi ? (oi.n === 1 ? "1 on it" : oi.n + " on it") + " · first in " + spanOf(oi.first - m.ts) : "Open · " + ago(m.ts) + " waiting"));
+      if (m.pend) main.appendChild(pendLine(m));
       if (m.photo) {
         var src = "/api/photo?id=" + m.photo;
         main.appendChild(el("button", { type: "button", class: "post-photo", "aria-label": "Open photo from " + m.name, onclick: function () { openPhoto(src, "Photo from " + m.name); } }, el("img", { src: src, alt: "Photo from " + m.name, loading: "lazy", width: m.pw || null, height: m.ph || null })));
       }
       var acts = el("div", { class: "post-acts" });
-      if (!mine && !who.gone && rank() >= 1 && kind !== "done") {
+      if (!mine && !who.gone && rank() >= 1 && kind !== "done" && !closed) {
         var mineOn = oi && oi.me;
         var on = el("button", { type: "button", class: "onit" + (mineOn ? " is-on" : ""), text: mineOn ? "You're on it" : (kind === "offer" ? "I want this" : kind === "bounty" ? "I'll take it" : "I'm on it"), disabled: mineOn ? "" : null });
         on.addEventListener("click", function () {
@@ -1379,20 +1397,40 @@
       if (!mine && !who.gone) acts.appendChild(el("button", { type: "button", class: "pa", "aria-label": "Card of " + m.name, onclick: open }, ICON_CARD()));
       if (acts.childNodes.length) main.appendChild(acts);
       if (!mine && !who.gone) main.querySelector("header").appendChild(el("button", { type: "button", class: "post-more", "aria-label": "Report or block", text: "···", onclick: function () { safetyMenu(who, m.id); } }));
-      if (mine || S.me.admin) {
-        var more = el("button", { type: "button", class: "post-more", "aria-label": "More", text: "···" });
-        var x = el("button", { type: "button", class: "post-del", text: "Delete post", hidden: "" });
-        more.addEventListener("click", function () { x.hidden = !x.hidden; });
-        x.addEventListener("click", function () {
-          if (x.getAttribute("data-sure") !== "1") { x.setAttribute("data-sure", "1"); x.textContent = "Tap again to delete"; return; }
-          api("/api/message/delete", { id: m.id }).then(function () { poll(true); }, fail);
-        });
-        main.querySelector("header").appendChild(more); main.appendChild(x);
+      if ((mine || S.me.admin) && !m.pend) {
+        main.querySelector("header").appendChild(el("button", { type: "button", class: "post-more", "aria-label": "Edit, close or delete", text: "···", onclick: function () { postMenu(m, kind); } }));
+        if (mine && (kind === "need" || kind === "bounty" || kind === "offer") && oi && !closed) acts.appendChild(el("button", { type: "button", class: "btn small ghost close-post", text: "Mark done", onclick: function () { closePost(m, true); } }));
       }
       row.appendChild(main);
       box.appendChild(row);
     });
     box.scrollTop = keep;
+  }
+  function closePost(m, close) {
+    api("/api/message/close", { id: m.id, open: !close }).then(function () {
+      m.closed = close ? Date.now() : null; renderMsgs(false);
+      setStatus(close ? "Closed. It stays in the feed as done." : "Open again.", "ok");
+    }, fail);
+  }
+  function postMenu(m, kind) {
+    var items = [];
+    if (kind && kind !== "done") items.push(m.closed
+      ? { label: "Open it again", icon: "bolt", sub: "People can jump on it again", fn: function () { closePost(m, false); } }
+      : { label: "Mark done", icon: "check", sub: "Close it. Nobody can jump on it anymore", fn: function () { closePost(m, true); } });
+    items.push({ label: "Edit text", icon: "pen", fn: function () { editPost(m); } });
+    items.push({ label: "Delete", icon: "shield", danger: true, sub: "Gone for everyone", keep: true, fn: function () {
+      openMenu("Delete this post?", [{ label: "Delete", danger: true, fn: function () { api("/api/message/delete", { id: m.id }).then(function () { setStatus("Deleted.", "ok"); poll(true); }, fail); } }]);
+    } });
+    openMenu("Your post", items);
+  }
+  function editPost(m) {
+    var ta = el("textarea", { rows: "4", maxlength: "2000", "aria-label": "Text" }); ta.value = m.text || "";
+    var form = el("form", { class: "ms-form" }, ta, el("div", { class: "acts" }, el("button", { type: "submit", class: "btn small", text: "Save" })));
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      api("/api/message/edit", { id: m.id, text: ta.value }).then(function () { m.text = ta.value.trim(); m.edited = Date.now(); closeMenu(); renderMsgs(false); setStatus("Saved.", "ok"); }, fail);
+    });
+    openMenu("Edit post", [], form);
   }
   var KIND = { Need: "need", Job: "need", Offer: "offer", Done: "done", Win: "done", Bounty: "bounty" };
   var KIND_LABEL = { need: "Needs doing", offer: "Can do", done: "Done", bounty: "Mission" };
@@ -1411,7 +1449,7 @@
         el("b", { text: room.hello }),
         el("span", { text: chat.msgs.length ? room.sub : "No word yet. Say the first one." })));
     }
-    var shown = chat.msgs.filter(function (m) { return !isBlocked(m.member) && (!showTag || m.tag === showTag); });
+    var shown = withPending(chat.msgs).filter(function (m) { return !isBlocked(m.member) && (!showTag || m.tag === showTag); });
     if (showTag && !shown.length) box.appendChild(el("p", { class: "empty", style: "padding:20px 24px", text: "No messages with #" + showTag + " yet." }));
     var dm = room.kind === "dm";
     shown.forEach(function (m, n) {
@@ -1440,9 +1478,10 @@
         body.appendChild(el("button", { type: "button", class: "photo", "aria-label": "Open photo from " + m.name, onclick: function (ev) { ev.stopPropagation(); openPhoto(src, "Photo from " + m.name); } }, img));
       }
       if (m.text || m.tag) { var bp = el("p", { class: "bubble" }, m.tag ? el("span", { class: "tg tg-in", text: "#" + m.tag }) : null); linked(bp, m.text || ""); body.appendChild(bp); }
-      if (last) body.appendChild(el("time", { class: "msg-when", text: clock(m.ts) }));
+      if (m.pend) { body.appendChild(pendLine(m)); row.classList.add("is-pend"); }
+      else if (last) body.appendChild(el("time", { class: "msg-when", text: clock(m.ts) + (m.edited ? " · edited" : "") }));
       row.appendChild(body);
-      if (mine || S.me.admin) {
+      if ((mine || S.me.admin) && !m.pend) {
         var x = el("button", { type: "button", class: "msg-x", text: "Remove" });
         x.addEventListener("click", function (ev) {
           ev.stopPropagation();
@@ -1569,13 +1608,50 @@
     fd.append("room", chat.room.id); fd.append("text", text); fd.append("tag", chat.room.kind !== "dm" ? pickTag : "");
     fd.append("w", shot.w); fd.append("h", shot.h); fd.append("file", shot.blob, "photo.jpg");
     return fetch("/api/photo", { method: "POST", body: fd, credentials: "same-origin" }).then(function (r) {
-      if (r.status === 401) { location.href = "/login"; throw new Error("Signed out."); }
+      if (r.status === 401) { try { localStorage.removeItem("ro_cache1"); } catch (e) { /* ignore */ } location.href = "/login"; throw new Error("Signed out."); }
       return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.error) || "Something went wrong. Try again."); clearShot(); return j; });
     });
+  }
+  var pendN = 0;
+  chat.pending = [];
+  function sendQuick(text) {
+    // Text goes out at once: you see it right away with "Sending", then it turns real.
+    var room = chat.room, tag = room.kind !== "dm" ? pickTag : "";
+    var p = { id: "p" + (++pendN), pend: "sending", member: S.me.id, name: S.me.name, username: S.me.username, text: text, tag: tag || null, ts: Date.now(), room: room.id };
+    chat.pending.push(p);
+    var t = $("compose-text"); t.value = ""; grow();
+    pickTag = room.id === "roomone" ? "Need" : ""; renderTagRows();
+    $("v-chat").classList.remove("posting"); t.blur();
+    renderMsgs(false);
+    $("msgs").scrollTop = room.id === "roomone" ? 0 : $("msgs").scrollHeight;
+    function go2() {
+      p.pend = "sending"; renderMsgs(false);
+      api("/api/room", { id: room.id, text: text, tag: tag }).then(function (j) {
+        p.real = j.id; p.pend = "sent";
+        if (j && j.gm) { setStatus(j.onTime ? "GM at " + j.gm + ". On time. Ticked in My work." : "GM at " + j.gm + ". Later than your time.", "ok"); load().catch(function () {}); }
+        if (chat.room === room) { chat.busy = false; poll(false); }
+        taskDoneAt(room.id);
+      }, function (e) { p.pend = "failed"; p.err = e && e.message; if (chat.room === room) renderMsgs(false); });
+    }
+    p.retry = go2;
+    go2();
+  }
+  function withPending(list) {
+    if (!chat.room || !chat.pending.length) return list;
+    var have = {}; list.forEach(function (m) { have[m.id] = 1; });
+    chat.pending = chat.pending.filter(function (p) { return !(p.real && have[p.real]); });
+    var mine = chat.pending.filter(function (p) { return p.room === chat.room.id; });
+    return mine.length ? list.concat(mine) : list;
+  }
+  function pendLine(m) {
+    if (!m.pend) return null;
+    if (m.pend === "failed") return el("button", { type: "button", class: "pend failed", onclick: function () { m.retry(); } }, "Not sent. " + (m.err && !/connection/i.test(m.err) ? m.err + " " : "") + "Tap to try again.");
+    return el("span", { class: "pend" }, m.pend === "sent" ? "Sent" : "Sending…");
   }
   function send() {
     var t = $("compose-text"), text = t.value.trim();
     if ((!text && !shot) || !chat.room) return;
+    if (!shot && !(taskCtx && taskCtx.draft && text === taskCtx.draft.trim())) { sendQuick(text); return; }
     if (taskCtx && taskCtx.draft && text === taskCtx.draft.trim() && !shot) { setStatus("Fill in the text first, then press Send."); t.focus(); return; }
     $("compose-go").disabled = true;
     (shot ? sendPhoto(text) : api("/api/room", { id: chat.room.id, text: text, tag: chat.room.kind !== "dm" ? pickTag : "" })).then(function (j) {
@@ -2364,7 +2440,7 @@
   var nameFilled = false, pfFilled = false, wkShot = null;
   function postForm(path, fd) {
     return fetch(path, { method: "POST", body: fd, credentials: "same-origin" }).then(function (r) {
-      if (r.status === 401) { location.href = "/login"; throw new Error("Signed out."); }
+      if (r.status === 401) { try { localStorage.removeItem("ro_cache1"); } catch (e) { /* ignore */ } location.href = "/login"; throw new Error("Signed out."); }
       return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.error) || "Something went wrong. Try again."); return j; });
     });
   }
@@ -3049,9 +3125,46 @@
     tile("gift", "Missions", String(mis), "open for you", function () { feedFilter = "bounty"; var all = $("ffilter").querySelectorAll("button"); for (var i = 0; i < all.length; i++) all[i].setAttribute("aria-pressed", all[i].getAttribute("data-f") === "bounty" ? "true" : "false"); renderFeed(true); }, false);
     tile("spark", "Matches", String(mt), "new today", function () { setSpace("home"); go("direct"); }, false);
   }
+
+  /* ---------- activity: everything that happened for you, in one list ---------- */
+  var ACT_ICON = { onit: "bolt", deal: "deal", dealdone: "check", follow: "user", team: "target", paid: "deal", money: "deal", closed: "check" };
+  function renderBell() {
+    var n = (S && S.me.actNew) || 0;
+    $("bell-n").hidden = !n; $("bell-n").textContent = n > 9 ? "9+" : String(n);
+    $("bell").setAttribute("aria-label", n ? "Activity, " + n + " new" : "Activity");
+  }
+  function followLink(link) {
+    closeMenu();
+    if (!link) return;
+    if (link === "cash") return openCash();
+    var x;
+    if (link.indexOf("dm/") === 0 && (x = person(Number(link.slice(3))))) return openDM(x);
+    if (link.indexOf("u/") === 0) return openProfile(link.slice(2));
+    if (link.indexOf("r/") === 0) { setSpace("home"); return openHomeRoom(link.slice(2)); }
+    if (link.indexOf("go/") === 0 && PAGES[link.slice(3)]) { setSpace("home"); return go(link.slice(3)); }
+  }
+  function openActivity() {
+    var body = el("div", { class: "act-list" }, el("p", { class: "note", text: "Loading…" }));
+    openMenu("Activity", [], body);
+    api("/api/activity").then(function (j) {
+      body.textContent = "";
+      if (!j.items.length) { body.appendChild(el("div", { class: "act-empty" }, icn("bell"), el("b", { text: "Nothing yet" }), el("p", { text: "When someone jumps on your post, sends a deal, follows you or you earn money, you see it here." }))); }
+      var lastDay = "";
+      j.items.forEach(function (it) {
+        var d = dayLabel(it.ts);
+        if (d !== lastDay) { body.appendChild(el("div", { class: "act-day", text: d })); lastDay = d; }
+        var who = it.actor ? person(it.actor) : null;
+        body.appendChild(el("button", { type: "button", class: "act-row k-" + it.kind + (it.ts > j.seen ? " new" : ""), onclick: function () { followLink(it.link); } },
+          who ? avatar(who, "sm") : el("span", { class: "act-ic" }, icn(ACT_ICON[it.kind] || "bell")),
+          el("span", { class: "act-t" }, el("span", { text: it.text }), el("small", { text: ago(it.ts) }))));
+      });
+      if (S.me.actNew) api("/api/activity/seen", {}).then(function () { S.me.actNew = 0; renderBell(); saveCache(); }, function () {});
+    }, function (e) { body.textContent = ""; body.appendChild(el("p", { class: "note", text: (e && e.message) || "Could not load. Try again." })); });
+  }
+  $("bell").addEventListener("click", openActivity);
   function renderAll() {
     var me = S.me;
-    renderOnboard(); renderPush(); renderDeals(); renderCash(); renderDash(); maybeTour();
+    renderOnboard(); renderPush(); renderDeals(); renderCash(); renderBell(); renderDash(); maybeTour();
     if (chat.room && /^team:/.test(chat.room.id)) renderGoal();
     renderNet();
     if (firstVisit) { firstVisit = false; for (var k in S.latest) seen[k] = S.latest[k]; saveSeen(); }
@@ -3082,18 +3195,42 @@
     if (!$("people").hidden) renderPeople();
   }
   var lastLoad = 0;
+  /* The last state and feed stay on this phone, so the app opens at once; fresh data follows a moment later. */
+  var CK = "ro_cache1";
+  function saveCache() {
+    try { localStorage.setItem(CK, JSON.stringify({ at: Date.now(), S: S, feed: chat.room && chat.room.id === "roomone" ? chat.msgs.slice(-60) : (readCache() || {}).feed || [], onit: chat.onit || {} })); } catch (e) { /* full or blocked */ }
+  }
+  function readCache() { try { var c = JSON.parse(localStorage.getItem(CK) || "null"); return c && c.S && c.S.me && Date.now() - c.at < 14 * 86400000 ? c : null; } catch (e) { return null; } }
+  function dropCache() { try { localStorage.removeItem(CK); } catch (e) { /* ignore */ } }
+  document.addEventListener("submit", function (e) { if (e.target && e.target.getAttribute("action") === "/logout") dropCache(); }, true);
   function load() {
     lastLoad = Date.now();
     return api("/api/state").then(function (j) {
+      var cached = readCache();
+      if (cached && cached.S.me.id !== j.me.id) dropCache();
       S = j;
       if (j.levels && j.levels.length) LEVEL = j.levels;
       for (var k in j.rooms || {}) ROOMS[k] = j.rooms[k];
       renderAll();
+      saveCache();
     });
   }
 
   function ready() { var sp = $("splash"); if (sp) sp.classList.add("gone"); }
-  var veryFirst = firstVisit;
+  var veryFirst = firstVisit, fromCache = false;
+  (function () {
+    // Open right away from what this phone knows, when you land on Home.
+    var c = readCache(), h = (location.hash || "").slice(1);
+    if (!c || (h && h !== "r/roomone") || preview) return;
+    try {
+      S = c.S;
+      if (S.levels && S.levels.length) LEVEL = S.levels;
+      for (var k in S.rooms || {}) ROOMS[k] = S.rooms[k];
+      renderAll(); ready(); fromCache = true;
+      openHomeRoom("roomone");
+      if (chat.room && chat.room.id === "roomone" && !chat.msgs.length && c.feed.length) { chat.msgs = c.feed; chat.onit = c.onit || {}; chat.last = 0; renderMsgs(true); }
+    } catch (e) { fromCache = false; }
+  })();
   load().then(function () {
     setStatus("");
     ready();
@@ -3104,7 +3241,7 @@
     else if (h.indexOf("u/") === 0 && h.length > 2) openProfile(h.slice(2));
     else if (h.indexOf("g/") === 0 && (x = team(Number(h.slice(2)))) && x.mine) openGroup(x);
     else if (h.indexOf("go/") === 0 && PAGES[h.slice(3)] && h !== "go/lesson" && ((h !== "go/members" && h !== "go/tasksadmin") || S.me.admin)) go(h.slice(3));
-    else openHomeRoom("roomone"); // the app always opens on the chat; only a link from a mail goes elsewhere
+    else if (!(fromCache && chat.room && chat.room.id === "roomone")) openHomeRoom("roomone"); // the app always opens on the chat; only a link from a mail goes elsewhere
   }, function (e) { ready(); fail(e); });
   setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 20000);
 })();
